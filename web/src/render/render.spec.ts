@@ -6,6 +6,7 @@
 } from './render';
 import {
   AsySymbol,
+  GraphicPrimitive,
   Orientation,
   Schematic,
   Symbol,
@@ -29,6 +30,16 @@ function schematic(overrides: Partial<Schematic> = {}): Schematic {
 
 function svgHost(): SVGElement {
   return document.createElementNS(SVG_NS, 'svg');
+}
+
+/**
+ * Einziges Kind des Hosts: das Viewport-`<g>` (Task 17; der Viewer wendet
+ * den Pan/Zoom-Transform auf **dieses** an, nicht auf den SVG-Root).
+ */
+function viewport(svg: SVGElement): SVGGElement {
+  const vp = svg.querySelector('g.viewport');
+  expect(vp).not.toBeNull();
+  return vp as SVGGElement;
 }
 
 /**
@@ -224,7 +235,7 @@ describe('render: Symbole (aufgelöst .asy und Fallback)', () => {
     const svg = svgHost();
     renderSchematic(ast, svg, symbols(), noToggles);
 
-    const group = svg.firstElementChild as SVGGElement;
+    const group = viewport(svg).firstElementChild as SVGGElement;
     expect(group).toEqualAttribute('transform', 'translate(0 0)');
     const line = group.querySelector('line');
     expect(line).not.toBeNull();
@@ -263,7 +274,7 @@ describe('render: Symbole (aufgelöst .asy und Fallback)', () => {
     const svg = svgHost();
     renderSchematic(ast, svg, undefined, noToggles);
 
-    const group = svg.firstElementChild as SVGGElement;
+    const group = viewport(svg).firstElementChild as SVGGElement;
     expect(group).toEqualAttribute('transform', 'translate(40 10)');
     const frame = group.firstElementChild as SVGRectElement;
     expect(frame.tagName).toBe('rect');
@@ -297,7 +308,7 @@ describe('render: Symbole (aufgelöst .asy und Fallback)', () => {
       const svg = svgHost();
       renderSchematic(ast, svg, symbols(), noToggles);
 
-      const group = svg.firstElementChild as SVGGElement;
+      const group = viewport(svg).firstElementChild as SVGGElement;
       expect(group).toEqualAttribute('transform', `translate(0 0)${outer ? ` ${outer}` : ''}`);
       const value = Array.from(group.querySelectorAll('text')).find(
         (t) => t.textContent === '10k',
@@ -313,7 +324,7 @@ describe('render: Symbole (aufgelöst .asy und Fallback)', () => {
     const svg = svgHost();
     renderSchematic(ast, svg, symbols(), noToggles);
 
-    const group = svg.firstElementChild as SVGGElement;
+    const group = viewport(svg).firstElementChild as SVGGElement;
     expect(group).toEqualAttribute(
       'transform',
       'translate(100 200) rotate(-180) scale(-1 1)',
@@ -340,7 +351,7 @@ describe('render: Symbole (aufgelöst .asy und Fallback)', () => {
     const svg = svgHost();
     renderSchematic(ast, svg, symbols(), noToggles);
 
-    const group = svg.firstElementChild as SVGGElement;
+    const group = viewport(svg).firstElementChild as SVGGElement;
     const vt = Array.from(group.querySelectorAll('text')).find(
       (t) => t.textContent === 'vt',
     ) as SVGTextElement;
@@ -655,7 +666,7 @@ describe('render: Blatt-Rahmen (SHEET)', () => {
       showGridPoints: false,
     });
 
-    const frame = svg.firstElementChild as SVGRectElement;
+    const frame = viewport(svg).firstElementChild as SVGRectElement;
     expect(frame.tagName).toBe('rect');
     expect(frame).toEqualAttribute('x', '0');
     expect(frame).toEqualAttribute('y', '0');
@@ -803,7 +814,7 @@ describe('Task 10: Render-Konfiguration', () => {
     renderSchematic(ast, svg, symbols(), config);
 
     // Blatt-Rahmen: wireColor + penThickness, zuerst gezeichnet.
-    const frame = svg.firstElementChild as SVGRectElement;
+    const frame = viewport(svg).firstElementChild as SVGRectElement;
     expect(frame.tagName).toBe('rect');
     expect(frame).toEqualAttribute('stroke', '#123456');
     expect(frame).toEqualAttribute('stroke-width', '3');
@@ -1315,5 +1326,269 @@ describe('Task 14: LTspice-Optik-Abgleich 2 (jtk3-Geometrie)', () => {
     );
     expect(val).toEqualAttribute('text-anchor', 'middle');
     expect(val).toEqualAttribute('dominant-baseline', 'text-after-edge');
+  });
+});
+
+describe('Task 17: Viewport-Wrapper', () => {
+  it('renderSchematic: genau ein <g class="viewport"> als Host-Kind', () => {
+    const ast = schematic({
+      wires: [{ x1: 0, y1: 10, x2: 50, y2: 10 }],
+      symbols: [sym(40, 10, 'R0')],
+      texts: [
+        { text: 'X', x: 80, y: 80, align: 'Left', size: 3, is_command: false },
+      ],
+    });
+    const svg = svgHost();
+    const vp = renderSchematic(ast, svg, symbols(), noToggles);
+
+    // Einziges Kind des Hosts = das viewport-`<g>`; der Host selbst
+    // trägt keinen Pan/Zoom-Transform (bleibt für `getScreenCTM()` rein).
+    expect(svg.childNodes.length).toBe(1);
+    expect(svg.firstElementChild).toBe(vp);
+    expect(vp).toEqualAttribute('class', 'viewport');
+    expect(svg.getAttribute('transform')).toBeNull();
+
+    // Wire, .asc-TEXT und Symbol-Geometrie liegen im Viewport.
+    expect(vp.querySelector('line')).not.toBeNull();
+    expect(vp.querySelector('text')).not.toBeNull();
+    const symGroups = Array.from(vp.querySelectorAll('g')).filter(
+      (g) => (g.getAttribute('transform') ?? '').startsWith('translate(40 10)'),
+    );
+    expect(symGroups).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task 18: .asy-Arc-Treue (LED/Spule, reale Korpus-Daten)
+// ---------------------------------------------------------------------------
+
+/** Eine ARC-Primitive (Style Normal) aus .asy-Zeilen-Daten. */
+function arcPrim(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  x3: number,
+  y3: number,
+  x4: number,
+  y4: number
+): GraphicPrimitive {
+  return { Arc: { x1, y1, x2, y2, x3, y3, x4, y4, style: 'Normal' } };
+}
+
+/**
+ * Parst `M x3 y3 A r r 0 large sweep x4 y4` (Task-18-Vertrag);
+ * jede andere Form (u. a. NaN, Gerade) schlägt fehl.
+ */
+function parseArcD(d: string): {
+  sx: number;
+  sy: number;
+  r1: number;
+  r2: number;
+  large: number;
+  sweep: number;
+  ex: number;
+  ey: number;
+} {
+  const m = d.match(
+    /^M\s+(-?[\d.]+)\s+(-?[\d.]+)\s+A\s+(-?[\d.]+)\s+(-?[\d.]+)\s+0\s+([01])\s+([01])\s+(-?[\d.]+)\s+(-?[\d.]+)$/
+  );
+  if (m === null) {
+    throw new Error(`erwartet M P3 A r r 0 <large> <sweep> P4, aber d="${d}"`);
+  }
+  const t = m.slice(1).map(Number);
+  return {
+    sx: t[0],
+    sy: t[1],
+    r1: t[2],
+    r2: t[3],
+    large: t[4],
+    sweep: t[5],
+    ex: t[6],
+    ey: t[7],
+  };
+}
+
+/** LED-Symbol (`sym/LED.asy`): die 4 realen `ARC`-Zeilen. */
+function ledAsy(): AsySymbol {
+  return {
+    version: '4',
+    symbolType: 'CELL',
+    properties: {},
+    windows: [],
+    graphics: [
+      arcPrim(40, 20, 56, 36, 56, 28, 40, 24), // ARC 40 20 56 36 56 28 40 24
+      arcPrim(56, 20, 72, 36, 56, 28, 72, 32), // ARC 56 20 72 36 56 28 72 32
+      arcPrim(40, 36, 56, 52, 56, 44, 40, 40), // ARC 40 36 56 52 56 44 40 40
+      arcPrim(56, 36, 72, 52, 56, 44, 72, 48), // ARC 56 36 72 52 56 44 72 48
+    ],
+    texts: [],
+    pins: [],
+  };
+}
+
+/** Spulen-Symbol (`sym/ind.asy`): die 3 realen `ARC`-Zeilen. */
+function coilAsy(): AsySymbol {
+  return {
+    version: '4',
+    symbolType: 'CELL',
+    properties: {},
+    windows: [],
+    graphics: [
+      arcPrim(0, 40, 32, 72, 4, 68, 4, 44), // ARC 0 40 32 72 4 68 4 44
+      arcPrim(0, 64, 32, 96, 16, 96, 4, 68), // ARC 0 64 32 96 16 96 4 68
+      arcPrim(0, 16, 32, 48, 4, 44, 16, 16), // ARC 0 16 32 48 4 44 16 16
+    ],
+    texts: [],
+    pins: [],
+  };
+}
+
+describe('Task 18 (Redo): .asy-Arc-Treue (LED/Spule, BBox-Ellipsen-Modell)', () => {
+  it('LED: 4 BBox-Ellipsen-Arcs (rx=ry=8), CCW (sweep=0), alle Majorbögen', () => {
+    const ast = schematic({
+      symbols: [
+        {
+          name: 'LED',
+          x: 0,
+          y: 0,
+          orientation: 'R0',
+          attributes: { InstName: 'D1', Value: 'LED' },
+          windows: [],
+        },
+      ],
+    });
+    const svg = svgHost();
+    renderSchematic(ast, svg, new Map([['led', ledAsy()]]), noToggles);
+
+    const group = viewport(svg).firstElementChild as SVGGElement;
+    const paths = Array.from(group.querySelectorAll('path'));
+    expect(paths).toHaveLength(4);
+
+    // Endpunkte = Ellipsenpunkte in Vektorrichtung (±8,∓4); Offsets
+    // 8·(2/√5, 1/√5) = (2K, K) mit K = 8/√5
+    const K = 8 / Math.sqrt(5);
+
+    const a = parseArcD(paths[0].getAttribute('d')!);
+    expect(a.r1).toBe(8); // rx = |x2−x1|/2
+    expect(a.r2).toBe(8); // ry = |y2−y1|/2
+    expect([a.large, a.sweep]).toEqual([0, 0]); // 153,43°, Minorbogen, CCW
+    expect([a.sx, a.sy]).toEqual([56, 28]); // Start auf der Ellipse, Richtung (8,0)
+    expect(a.ex).toBeCloseTo(48 - 2 * K, 9); // Endpunkt in Richtung (−8,−4)
+    expect(a.ey).toBeCloseTo(28 - K, 9);
+
+    const b = parseArcD(paths[1].getAttribute('d')!);
+    expect(b.r1).toBe(8);
+    expect(b.r2).toBe(8);
+    expect([b.large, b.sweep]).toEqual([0, 0]); // sweep-Richtung nicht vertauschbar
+    expect([b.sx, b.sy]).toEqual([56, 28]);
+    expect(b.ex).toBeCloseTo(64 + 2 * K, 9);
+    expect(b.ey).toBeCloseTo(28 + K, 9);
+
+    const c = parseArcD(paths[2].getAttribute('d')!);
+    expect(c.r1).toBe(8);
+    expect(c.r2).toBe(8);
+    expect([c.large, c.sweep]).toEqual([0, 0]);
+    expect([c.sx, c.sy]).toEqual([56, 44]);
+    expect(c.ex).toBeCloseTo(48 - 2 * K, 9);
+    expect(c.ey).toBeCloseTo(44 - K, 9);
+
+    const d = parseArcD(paths[3].getAttribute('d')!);
+    expect(d.r1).toBe(8);
+    expect(d.r2).toBe(8);
+    expect([d.large, d.sweep]).toEqual([0, 0]);
+    expect([d.sx, d.sy]).toEqual([56, 44]);
+    expect(d.ex).toBeCloseTo(64 + 2 * K, 9);
+    expect(d.ey).toBeCloseTo(44 + K, 9);
+  });
+
+  it('Spule (ind.asy): 3 Majorbögen (270°/225°/225°, rx=ry=16), sweep=0 (CCW)', () => {
+    const ast = schematic({
+      symbols: [
+        {
+          name: 'IND',
+          x: 0,
+          y: 0,
+          orientation: 'R0',
+          attributes: { InstName: 'L1', Value: '1H' },
+          windows: [],
+        },
+      ],
+    });
+    const svg = svgHost();
+    renderSchematic(ast, svg, new Map([['ind', coilAsy()]]), noToggles);
+
+    const group = viewport(svg).firstElementChild as SVGGElement;
+    const paths = Array.from(group.querySelectorAll('path'));
+    expect(paths).toHaveLength(3);
+
+    // Vektoren (±12,±12) → Ellipsenoffset 16/√2 = 8√2; Vektoren (0,±16) → exakt
+    const S = 8 * Math.SQRT2;
+
+    // ind1: Zentrum (16,56), CCW-Winkelbereich 270°
+    const a = parseArcD(paths[0].getAttribute('d')!);
+    expect(a.r1).toBe(16);
+    expect(a.r2).toBe(16);
+    expect([a.large, a.sweep]).toEqual([1, 0]); // Majorbogen, CCW (Screen)
+    expect(a.sx).toBeCloseTo(16 - S, 9);
+    expect(a.sy).toBeCloseTo(56 + S, 9);
+    expect(a.ex).toBeCloseTo(16 - S, 9);
+    expect(a.ey).toBeCloseTo(56 - S, 9);
+
+    // ind2: Zentrum (16,80), CCW-Winkelbereich 225°
+    const b = parseArcD(paths[1].getAttribute('d')!);
+    expect(b.r1).toBe(16);
+    expect(b.r2).toBe(16);
+    expect([b.large, b.sweep]).toEqual([1, 0]);
+    expect([b.sx, b.sy]).toEqual([16, 96]);
+    expect(b.ex).toBeCloseTo(16 - S, 9);
+    expect(b.ey).toBeCloseTo(80 - S, 9);
+
+    // ind3: Zentrum (16,32), CCW-Winkelbereich 225°
+    const c = parseArcD(paths[2].getAttribute('d')!);
+    expect(c.r1).toBe(16);
+    expect(c.r2).toBe(16);
+    expect([c.large, c.sweep]).toEqual([1, 0]);
+    expect(c.sx).toBeCloseTo(16 - S, 9);
+    expect(c.sy).toBeCloseTo(32 + S, 9);
+    expect([c.ex, c.ey]).toEqual([16, 16]);
+  });
+
+  it('P3/P4 = Winkelvektoren: radiale Skalierung → identisches d (nur Richtung zählt)', () => {
+    // LED arc 1, Zentrum (48,28): Vektoren (8,0) bzw. (−8,−4) mit Faktoren
+    // 3 bzw. 1.5 radial skaliert: (72,28) = Z + 3·(8,0), (36,22) = Z + 1.5·(−8,−4).
+    // Gleiche Richtungen → identischer Bogen, identisches d-Attribut.
+    const ref = schematic({ graphics: [arcPrim(40, 20, 56, 36, 56, 28, 40, 24)] });
+    const scaled = schematic({ graphics: [arcPrim(40, 20, 56, 36, 72, 28, 36, 22)] });
+
+    const svg1 = svgHost();
+    renderSchematic(ref, svg1, undefined, noToggles);
+    const svg2 = svgHost();
+    renderSchematic(scaled, svg2, undefined, noToggles);
+
+    const d1 = viewport(svg1).querySelector('path')!.getAttribute('d')!;
+    const d2 = viewport(svg2).querySelector('path')!.getAttribute('d')!;
+    expect(d2).toBe(d1);
+  });
+
+  it('degeneriert (Null-Breite der BBox) → Sehne als Gerade, kein NaN', () => {
+    const ast = schematic({ graphics: [arcPrim(20, 0, 20, 30, 20, 10, 20, 22)] });
+    const svg = svgHost();
+    renderSchematic(ast, svg, undefined, noToggles);
+
+    const p = viewport(svg).querySelector('path');
+    expect(p).not.toBeNull();
+    expect(p).toEqualAttribute('d', 'M 20 10 L 20 22');
+    expect(p!.getAttribute('d')!.includes('NaN')).toBe(false);
+
+    // Content-Box der degenerierten Arc = Sehnen-Endpunkte
+    expect(contentBox(ast)).toStrictEqual({ minX: 20, minY: 10, maxX: 20, maxY: 22 });
+  });
+
+  it('Content-Box = wörtliches BBox-Rechteck (wie bei CIRCLE), nicht Bogen-Vollkreis', () => {
+    // LED arc 2: BBox 56..72 × 20..36; der Umkreis-Vollkreis
+    // (Mittelpunkt (65.5,24), r = √106.25) und die Punkt-1-BBox wären falsch.
+    const ast = schematic({ graphics: [arcPrim(56, 20, 72, 36, 56, 28, 72, 32)] });
+    expect(contentBox(ast)).toStrictEqual({ minX: 56, minY: 20, maxX: 72, maxY: 36 });
   });
 });

@@ -10,6 +10,7 @@
  */
 
 import type {
+  ArcGraphic,
   AsySymbol,
   AsyText,
   GraphicPrimitive,
@@ -280,17 +281,22 @@ function graphicBBox(
     (g as { Rectangle?: { x1: number; y1: number; x2: number; y2: number } })
       .Rectangle ||
     (g as { Circle?: { x1: number; y1: number; x2: number; y2: number } }).Circle;
-  const arc = (g as { Arc?: { x1: number; y1: number; x2: number; y2: number } })
-    .Arc;
   if (p) {
     upd(Math.min(p.x1, p.x2), Math.min(p.y1, p.y2));
     upd(Math.max(p.x1, p.x2), Math.max(p.y1, p.y2));
   }
-  if (arc) {
-    const rx = Math.abs(arc.x2 - arc.x1) / 2;
-    const ry = Math.abs(arc.y2 - arc.y1) / 2;
-    upd(arc.x1 - rx, arc.y1 - ry);
-    upd(arc.x1 + rx, arc.y1 + ry);
+  if ('Arc' in g) {
+    const arc = g.Arc;
+    // Task 18 (Redo): das wörtliche BBox-Rechteck fließt in die Bounds ein
+    // (wie bei CIRCLE); degeneriert (Null-Breite oder Null-Höhe) →
+    // Sehnen-Endpunkte (Geraden-Fallback).
+    if (arc.x1 !== arc.x2 && arc.y1 !== arc.y2) {
+      upd(Math.min(arc.x1, arc.x2), Math.min(arc.y1, arc.y2));
+      upd(Math.max(arc.x1, arc.x2), Math.max(arc.y1, arc.y2));
+    } else {
+      upd(Math.min(arc.x3, arc.x4), Math.min(arc.y3, arc.y4));
+      upd(Math.max(arc.x3, arc.x4), Math.max(arc.y3, arc.y4));
+    }
   }
 }
 
@@ -443,6 +449,64 @@ function ascTextEl(t: TextDirective, cfg: RenderConfig): SVGElement {
   );
 }
 
+/**
+ * Task 18 (Redo): `.asy`-ARC = Bogen einer Ellipse (LTspice-Spezifikation):
+ * `(x1,y1)/(x2,y2)` = Bounding-Box der Ellipse → Mittelpunkt = Box-Mitte,
+ * `rx = |x2−x1|/2`, `ry = |y2−y1|/2`.
+ */
+function arcEllipse(a: ArcGraphic): {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+} {
+  return {
+    cx: (a.x1 + a.x2) / 2,
+    cy: (a.y1 + a.y2) / 2,
+    rx: Math.abs(a.x2 - a.x1) / 2,
+    ry: Math.abs(a.y2 - a.y1) / 2,
+  };
+}
+
+/**
+ * Task 18 (Redo): Bogenpunkt auf der Ellipse in Vektorrichtung — nur die
+ * Richtung von `(px,py)` vom Mittelpunkt zählt (die Länge wird ignoriert):
+ * `θ = atan2`, Punkt = `(cx + rx·cosθ, cy + ry·sinθ)`.
+ */
+function arcPoint(
+  e: { cx: number; cy: number; rx: number; ry: number },
+  px: number,
+  py: number
+): { x: number; y: number } {
+  const th = Math.atan2(py - e.cy, px - e.cx);
+  return { x: e.cx + e.rx * Math.cos(th), y: e.cy + e.ry * Math.sin(th) };
+}
+
+/**
+ * Task 18 (Redo): SVG-`large-arc`/`sweep`-Flags — Konvention (an den 7
+ * LED/ind-Arcs gegen die LTspice-Referenzimages `ref-led2.png`/`ref-ind.png`
+ * fixiert): der Bogen verläuft vom Start- zum Endvektor **gegen den
+ * Uhrzeigersinn (Screen, y-down)** → `sweep = 0`; `large = 1` genau dann,
+ * wenn der gezeichnete CCW-Winkelbereich > 180° ist. Beide Werte werden
+ * aus den Daten berechnet (keine Arc-weise Flag-Tabelle). Screen
+ * y-down: sinkender `atan2`-Winkel = CCW → Bereich = θ3 − θ4 (mod 2π).
+ */
+function arcFlags(
+  e: { cx: number; cy: number },
+  x3: number,
+  y3: number,
+  x4: number,
+  y4: number
+): { large: 0 | 1; sweep: 0 | 1 } {
+  const TWO_PI = Math.PI * 2;
+  const t3 = Math.atan2(y3 - e.cy, x3 - e.cx);
+  const t4 = Math.atan2(y4 - e.cy, x4 - e.cx);
+  let span = t3 - t4;
+  while (span < 0) span += TWO_PI;
+  while (span >= TWO_PI) span -= TWO_PI;
+  return { large: span > Math.PI ? 1 : 0, sweep: 0 };
+}
+
 /** .asc-Graphic-Primitive → SVG-Element (symbolColor). */
 function graphicEl(g: GraphicPrimitive, cfg: RenderConfig): SVGElement {
   if ('Line' in g) {
@@ -477,11 +541,22 @@ function graphicEl(g: GraphicPrimitive, cfg: RenderConfig): SVGElement {
   }
   if ('Arc' in g) {
     const A = g.Arc;
-    const rx = Math.abs(A.x2 - A.x1) / 2;
-    const ry = Math.abs(A.y2 - A.y1) / 2;
+    // Task 18 (Redo): ARC = Bogen der BBox-Ellipse; P3/P4 =
+    // Start-/End-Winkelvektoren (nur die Richtung zählt); degenerierte
+    // BBox (Null-Breite oder Null-Höhe) → Sehne als Gerade.
+    const e = arcEllipse(A);
+    if (e.rx === 0 || e.ry === 0) {
+      return el('path', {
+        ...lineAttrs(A.style, cfg, cfg.symbolColor),
+        d: `M ${A.x3} ${A.y3} L ${A.x4} ${A.y4}`,
+      });
+    }
+    const p3 = arcPoint(e, A.x3, A.y3);
+    const p4 = arcPoint(e, A.x4, A.y4);
+    const fl = arcFlags(e, A.x3, A.y3, A.x4, A.y4);
     return el('path', {
       ...lineAttrs(A.style, cfg, cfg.symbolColor),
-      d: `M ${A.x2} ${A.y2} A ${rx} ${ry} 0 0 1 ${A.x4} ${A.y4}`,
+      d: `M ${p3.x} ${p3.y} A ${e.rx} ${e.ry} 0 ${fl.large} ${fl.sweep} ${p4.x} ${p4.y}`,
     });
   }
   return document.createElementNS(SVG_NS, 'g');
@@ -765,7 +840,13 @@ function unconnectedPinEls(
 // ---------------------------------------------------------------------------
 
 /**
- * Render den Schematic-AST ins Host-Element (SVG-Rahmen).
+ * Render den Schematic-AST ins Host-Element (SVG-Rahmen) — der Inhalt wird
+ * in ein einzelnes `<g class="viewport">` unter dem Host gelegt und **das**
+ * wird zurückgegeben. Der Viewer wendet den Pan/Zoom-Transform
+ * (`translate(…) scale(k)`) auf dieses `<g>` an (Task 17); so bleibt die
+ * `getScreenCTM()` des SVG-Roots ein reines viewBox-Mapping
+ * (keine Viewport-Transformation) und Pan/Zoom/Anker-Mathematik sind
+ * unabhängig vom Zoom-Faktor 1:1 mit der Maus (docs „Verhalten").
  *
  * Reihenfolge: (1) SHEET-Rahmen (bei `showTitleBlocks`, hinten), (2) Wires,
  * (3) Flags (Erd-Symbol/Netlabel), (4) BUSTAPs, (5) `.asc`-TEXTs, (6)
@@ -787,9 +868,13 @@ export function renderSchematic(
   host.innerHTML = '';
   host.setAttribute('viewBox', viewBoxFor(ast));
 
+  // Viewport-`<g>` (Task 17): einziges Kind des Hosts, Träger des
+  // Pan/Zoom-Transforms — `svg.getScreenCTM()` bleibt rein (viewBox).
+  const viewport = el('g', { class: 'viewport' });
+
   // (1) SHEET-Rahmen (Task 10): wireColor, hinten, nicht in viewBox.
   if (cfg.showTitleBlocks && ast.sheet) {
-    host.appendChild(
+    viewport.appendChild(
       el('rect', {
         ...lineAttrs('Normal', cfg, cfg.wireColor),
         x: '0',
@@ -801,36 +886,37 @@ export function renderSchematic(
   }
 
   // (2) Wires.
-  for (const w of ast.wires) host.appendChild(wireEl(w, cfg));
+  for (const w of ast.wires) viewport.appendChild(wireEl(w, cfg));
 
   // (3) Flags (Erd-Symbol oder Netlabel).
-  for (const f of ast.flags) host.appendChild(flagEl(f.name, f.x, f.y, cfg));
+  for (const f of ast.flags) viewport.appendChild(flagEl(f.name, f.x, f.y, cfg));
 
   // (4) BUSTAPs.
-  for (const b of ast.bustaps) host.appendChild(bustapEl(b.x, b.y, cfg));
+  for (const b of ast.bustaps) viewport.appendChild(bustapEl(b.x, b.y, cfg));
 
   // (5) .asc-TEXTs.
-  for (const t of ast.texts) host.appendChild(ascTextEl(t, cfg));
+  for (const t of ast.texts) viewport.appendChild(ascTextEl(t, cfg));
 
   // (6) .asc-Grafik.
-  for (const g of ast.graphics) host.appendChild(graphicEl(g, cfg));
+  for (const g of ast.graphics) viewport.appendChild(graphicEl(g, cfg));
 
   // (7) Symbole (aufgelöst .asy oder Fallback-Box).
   for (const s of ast.symbols) {
     const key = s.name.trim().toLowerCase();
     const asy = symbols?.get(key);
-    host.appendChild(asy ? asySymbolEl(s, asy, cfg) : fallbackSymbolEl(s, cfg));
+    viewport.appendChild(asy ? asySymbolEl(s, asy, cfg) : fallbackSymbolEl(s, cfg));
   }
 
   // (8) Grid-Punkte (nur bei > 2 Verbindungsenden: Wire-Enden + Pins).
   if (cfg.showGridPoints) {
-    for (const e of gridPointEls(ast, symbols, cfg)) host.appendChild(e);
+    for (const e of gridPointEls(ast, symbols, cfg)) viewport.appendChild(e);
   }
 
   // (9) Unverdrahtete Pins.
   if (cfg.markUnconnectedPins && symbols) {
-    for (const e of unconnectedPinEls(ast, symbols, cfg)) host.appendChild(e);
+    for (const e of unconnectedPinEls(ast, symbols, cfg)) viewport.appendChild(e);
   }
 
-  return host;
+  host.appendChild(viewport);
+  return viewport;
 }

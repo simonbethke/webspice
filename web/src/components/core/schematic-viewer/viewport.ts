@@ -1,0 +1,110 @@
+/**
+ * Viewport-Mathematik des `<schematic-viewer>` (Task 17).
+ *
+ * Reines Modell — kein DOM, keine Browser-Globals:
+ *   screen = S * (k * x + t)
+ * mit `S` = CTM-Skala (Client-Pixel pro viewBox-Einheit), `k` = Zoom-Faktor,
+ * `t` = Translation in viewBox-Einheiten. Alle Funktionen dieser Datei
+ * arbeiten in **viewBox-Einheiten** (vor dem Viewport-Transform, nach dem
+ * `svg.getScreenCTM()`-Mapping).
+ *
+ * Konsequenzen (docs „Verhalten" → Pan/Zoom, „Required test cases"):
+ * - Pan 1:1 mit der Maus bei **jedem** `k`: ein Mausegang `Δclient` (px)
+ *   verschiebt `t` um `Δclient / S` — unabhängig von `k` (weil der
+ *   Transform `screen = S*(k*x + t)` ist).
+ * - Zoom mit Anker `r` (Punkt unter dem Cursor in viewBox-Einheiten):
+ *   der invariant ist: `(r - t) / k` bleibt gleich über alle
+ *   Zoom-Schritte   ⇒   `t' = r - (k1/k0) * (r - t0)`.
+ * - 1:1/Fit: der Content-Mittelpunkt `cc` soll in den viewBox-
+ *   Mittelpunkt wandern: `t = vbCenter - k * cc`.
+ */
+
+export const MIN_K = 0.1;
+export const MAX_K = 50;
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** viewBox-Eckpunkt + Ausdehnung (in viewBox-Einheiten). */
+export interface ViewBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Klemmt den Zoom-Faktor auf `[MIN_K, MAX_K]`; nicht-finite Werte
+ * (NaN/±Infinity) werden auf 1 normalisiert, damit `transform` nie
+ * `NaN`-haltig wird (Viewport-Bruch).
+ */
+export function clampK(k: number): number {
+  if (!Number.isFinite(k)) return 1;
+  return Math.min(MAX_K, Math.max(MIN_K, k));
+}
+
+/**
+ * Pan-Delta: Mausegang in Client-Pixel → Translation-Delta in
+ * viewBox-Einheiten. `pxPerUnit` = Client-Pixel pro viewBox-Einheit
+ * (Skala aus `svg.getScreenCTM()`, z. B. `Math.hypot(ctm.a, ctm.c)`).
+ *
+ * Unabhängig vom aktuellen Zoom-Faktor: das Ergebnis wird DIREKT in
+ * `t` addiert (siehe Modell-Formel oben) ⇒ 1:1 bei jedem `k`.
+ */
+export function panDelta(
+  dxClientPx: number,
+  dyClientPx: number,
+  pxPerUnit: number
+): Point {
+  const s = pxPerUnit > 0 ? pxPerUnit : 1;
+  return { x: dxClientPx / s, y: dyClientPx / s };
+}
+
+/**
+ * Neues Translation-Ziel `t'` für Zoom `k0 → k1` bei festem Anker `r`
+ * (beide in viewBox-Einheiten): `t' = r - (k1/k0)·(r - t0)` — erhält
+ * die Invariante `(r - t)/k` (Wheel-Zoom hält den Cursor-Punkt fix).
+ */
+export function zoomTarget(
+  t0: Point,
+  k0: number,
+  k1: number,
+  r: Point
+): Point {
+  const ratio = k1 / k0;
+  return {
+    x: r.x - ratio * (r.x - t0.x),
+    y: r.y - ratio * (r.y - t0.y),
+  };
+}
+
+/**
+ * Translation, die den Content-Punkt `(ccx, ccy)` auf den viewBox-
+ * Mittelpunkt `(vbCx, vbCy)` bei Zoom `k` bringt: `t = vbCenter - k·cc`.
+ */
+export function centerContent(
+  vbCx: number,
+  vbCy: number,
+  k: number,
+  ccx: number,
+  ccy: number
+): Point {
+  return { x: vbCx - k * ccx, y: vbCy - k * ccy };
+}
+
+/**
+ * Zoom-Faktor, der die Box `box` (Breite/Höhe in Content-Einheiten) in
+ * den viewBox `vb` möglichst groß einpaßt: `min(vb.w/cw, vb.h/ch)`.
+ * Degenerate Boxes (Breite/Höhe ≤ 0) werden als 1×1 behandelt (kein
+ * NaN). Ergebnis vorher klemmen mit `clampK()`.
+ */
+export function fitZoom(
+  vb: ViewBox,
+  box: { w: number; h: number }
+): number {
+  const cw = box.w > 0 ? box.w : 1;
+  const ch = box.h > 0 ? box.h : 1;
+  return Math.min(vb.w / cw, vb.h / ch);
+}

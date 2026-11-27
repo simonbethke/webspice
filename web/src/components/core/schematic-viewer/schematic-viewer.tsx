@@ -1,48 +1,40 @@
 import { Component, Element, h } from '@stencil/core';
 import { Box, contentBox, renderSchematic } from '../../../render/render';
+import {
+  LibraryMeta,
+  StoredSymbol,
+  clearLibrary,
+  loadLibrary,
+} from '../../../symbol-library/idb';
+import {
+  buildSymbolsMap,
+  importFromDirectory,
+  importFromZip,
+} from '../../../symbol-library/symbol-library';
 import { AsySymbol, Schematic } from '../../../types/ast';
 import { parseAsc, parseAsy } from '../../../wasm';
-
-const MIN_K = 0.1;
-const MAX_K = 50;
+import {
+  Point,
+  ViewBox,
+  centerContent,
+  clampK,
+  fitZoom,
+  panDelta,
+  zoomTarget,
+} from './viewport';
 
 /**
- * Statische Kurzbibliothek `web/webspice-symbols/` (committed, docs
- * „Web-Frontend“): Basenamen (ohne Erweiterung) der beim Start geladenen
- * `.asy`-Dateien; SYMBOL-Namen aus `.asc` werden case-insensitiv dagegen
- * aufgelöst (unauflösbar → Platzhalter-Box).
+ * `window.showDirectoryPicker()` (File System Access API; Chromium —
+ * Secure Context). `null`, wenn nicht verfügbar (dann ist der
+ * „Verzeichnis…" Button ausgeblendet; der Zip-Weg ist immer verfügbar,
+ * docs „Nutzer-Symbolbibliothek (Web)" → „Quellen (Import)").
  */
-const SYMBOL_LIBRARY: readonly string[] = [
-  'cap',
-  'diode',
-  'EuropeanPolcap',
-  'EuropeanResistor',
-  'ind',
-  'ind2',
-  'LED',
-  'nmos',
-  'npn',
-  'pjf',
-  'pot',
-  'pot_log',
-  'res',
-  'spdt',
-  'spst',
-  'triode',
-  'voltage',
-  'zener',
-];
-
-interface ViewBox {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-interface Point {
-  x: number;
-  y: number;
+function pickDirectory(): Promise<FileSystemDirectoryHandle> | null {
+  if (typeof window === 'undefined') return null;
+  const pw = window as Window & {
+    showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
+  };
+  return typeof pw.showDirectoryPicker === 'function' ? pw.showDirectoryPicker() : null;
 }
 
 /**
@@ -50,8 +42,11 @@ interface Point {
  * als SVG rendern. `.asy`-Symbol-Dateien (Picker/Drag&Drop) ersetzen den
  * Kurzbibliotheks-Eintrag mit demselben Basenamen (höhere Priorität) und
  * lösen damit echte Symbol-Geometrien statt Platzhalter-Boxen (docs
- * „Web-Frontend“). Pan (Drag) + Zoom (Wheel, `+`/`−`/`1:1`/`Fit`) über
- * einen `transform: translate scale` auf `<g class="viewport">`.
+ * „Web-Frontend“). Pan (freies Drag mit Maus/Stift/Touch, primäre
+ * Button, ohne Space; Cursor `grab`→`grabbing`; 1:1 zu jedem
+ * Zoom-Faktor) + Zoom (Wheel um den Cursor, `+`/`−`/`1:1`/`Fit`) über
+ * einen `transform: translate scale` auf `<g class="viewport">`
+ * (Task 17, Space-Gating in Task 19 rückgebaut).
  *
  * Hinweis: Status/Error-Domänen werden imperativ aktualisiert, nicht über
  * `@State`. Ein Re-Render würde den imperativ in das `<svg>` gerenderten
@@ -72,14 +67,164 @@ export class SchematicViewer {
   private k = 1;
   private tx = 0;
   private ty = 0;
-  private dragging = false;
+  private panning = false;
   private lastClient: Point | null = null;
   private statusEl: HTMLElement | null = null;
   private errorEl: HTMLElement | null = null;
-  /** Kurzbibliothek `webspice-symbols/`: lowercased Basename → `.asy`-Symbol. */
+  /**
+   * Einziger Auflösungszugriff des Renderers (`render.ts` bleibt pure):
+   * Bibliothek (IndexedDB) + Session-Überschreibung; Priorität laut docs
+   * „Nutzer-Symbolbibliothek (Web)".
+   */
   private symbols = new Map<string, AsySymbol>();
+  /** Speicherstand der Bibliothek (IndexedDB `webspice-symbols`). */
+  private librarySymbols: StoredSymbol[] = [];
+  /** `meta` der Bibliothek (Import-Label/`parsed`) — `null` = leere DB. */
+  private libraryMeta: LibraryMeta | null = null;
+  /**
+   * Einzel-`.asy`-Upload (Session, höchste Priorität; docs „Quellen
+   * (Import)"); ersetzt den Bibliotheks-Eintrag mit demselben Namen.
+   */
+  private sessionSymbol: { name: string; symbol: AsySymbol } | null = null;
+  /** File System Access API vorhanden? (Chromium, Secure Context). */
+  private readonly canPickDirectory: boolean =
+    typeof window !== 'undefined' &&
+    typeof (window as Window & { showDirectoryPicker?: unknown }).showDirectoryPicker ===
+      'function';
+  /** Verstecktes File-Input für den „Zip…" Button (`.zip`). */
+  private zipInputEl: HTMLInputElement | null = null;
+  /** Start-Prompt-Overlay (Task 20), imperativ per `hidden` umgeschaltet. */
+  private promptEl: HTMLElement | null = null;
+  /** Rote Fehler-Zeile im Start-Prompt (Import-Fehler, docs „Start-Prompt (Task 20)"). */
+  private promptErrorEl: HTMLElement | null = null;
   /** Zuletzt erfolgreich geladenes Schematic (Re-Render bei `.asy`-Austausch). */
   private ast: Schematic | null = null;
+
+  /**
+   * App-Start: Bibliothek aus IndexedDB vor dem ersten Render laden
+   * (docs „Nutzer-Symbolbibliothek (Web)" → „Import-Semantik"); leere DB
+   * ist kein Fehlerzustand (Platzhalter-Boxen).
+   */
+  private async startLibrary(): Promise<void> {
+    try {
+      await this.reloadLibrary();
+      // Ausgangszustand (docs „Verhalten"): Bibliotheks-Label bzw.
+      // „keine Symbol-Bibliothek" (leere DB ist kein Fehlerzustand).
+      this.setStatus(this.libraryTail() + this.resolutionTail());
+      // Start-Prompt (Task 20, docs „Start-Prompt (Task 20)"): nur am
+      // App-Start und nur ohne Bibliothek (leere DB → `meta === null`).
+      if (this.libraryMeta === null) {
+        this.showPrompt();
+      }
+    } catch (err) {
+      // IDB-/I/O-Fehler: bestehendes Fehler-Panel; vorheriger Zustand bleibt.
+      this.setError(typeof err === 'string' ? err : String(err));
+    }
+  }
+
+  /**
+   * Lädt die Bibliothek (IndexedDB) neu in die `symbols`-Map (Session-
+   * Überschreibung bleibt wirksam) und rendert ein geladenes Schematic neu.
+   */
+  private async reloadLibrary(): Promise<void> {
+    const load = await loadLibrary();
+    this.librarySymbols = load.symbols;
+    this.libraryMeta = load.meta;
+    this.symbols = buildSymbolsMap(load.symbols, this.sessionSymbol);
+    this.refreshSchematic();
+  }
+
+  /**
+   * Gemeinsamer Abschluss eines Imports (docs „Bibliotheks-Aktionen"):
+   * Volle-Ersatz-Schreibvorgang → Bibliothek neu laden → Statuszeile
+   * `Bibliothek: <source> · <n> Symbole`. Fehler (defekte Datei, IDB, I/O):
+   * bestehendes Fehler-Panel; der vorherige Zustand (Bibliothek, letztes
+   * Rendering) bleibt sichtbar.
+   */
+  private async finalizeImport(importRun: () => Promise<LibraryMeta>): Promise<void> {
+    try {
+      const meta = await importRun();
+      await this.reloadLibrary();
+      this.setError(null);
+      // Start-Prompt (Task 20): erfolgreicher Import schließt den Dialog
+      // (einziger Ausweg neben „Später").
+      this.hidePrompt();
+      this.setStatus(`Bibliothek: ${meta.source} · ${meta.parsed} Symbole` + this.resolutionTail());
+    } catch (err) {
+      // Kein harter Fehlerzustand für den Viewer (docs „Import-Semantik").
+      const message = typeof err === 'string' ? err : String(err);
+      this.setError(message);
+      // Start-Prompt (Task 20): Prompt bleibt offen + rote Fehler-Zeile
+      // im Dialog (neben „Später"); Nutzer kann erneut wählen.
+      if (this.promptEl !== null && !this.promptEl.hidden) {
+        this.setPromptError(message);
+      }
+    }
+  }
+
+  /**
+   * „Verzeichnis…": Ordner-Import via File System Access API (rekursiv,
+   * nur `.asy`; docs „Quellen (Import)"). Abbruch durch den Nutzer ist
+   * kein Fehler.
+   */
+  private async chooseDirectory(): Promise<void> {
+    const pick = pickDirectory();
+    if (pick === null) return;
+    let dir: FileSystemDirectoryHandle;
+    try {
+      dir = await pick;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      this.setError(typeof err === 'string' ? err : String(err));
+      return;
+    }
+    await this.finalizeImport(() => importFromDirectory(dir));
+  }
+
+  /**
+   * Bibliotheks-Label für die Statuszeile (docs „Verhalten" + „UI"):
+   * `Bibliothek: <source> · <n> Symbole` bzw. `keine Symbol-Bibliothek`,
+   * wenn keine importiert.
+   */
+  private libraryTail(): string {
+    const meta = this.libraryMeta;
+    if (meta === null) return 'keine Symbol-Bibliothek';
+    return `Bibliothek: ${meta.source} · ${meta.parsed} Symbole`;
+  }
+
+  /** „Zip…" Button: öffnet das versteckte `.zip`-File-Input. */
+  private openZipPicker(): void {
+    this.zipInputEl?.click();
+  }
+
+  /** „Zip…": `.zip` via verstecktem File-Input (docs „Quellen (Import)"). */
+  private onZipChange = (ev: Event): void => {
+    const input = ev.target as HTMLInputElement;
+    const file =
+      input.files !== null && input.files.length > 0 ? input.files[0] : null;
+    input.value = '';
+    if (file !== null) {
+      void this.finalizeImport(() => importFromZip(file));
+    }
+  };
+
+  /**
+   * „Bibliothek entfernen": leert beide ObjectStores (docs „Cache");
+   * die Session-Überschreibung bleibt erhalten (eigene Ebene).
+   */
+  private async removeLibrary(): Promise<void> {
+    try {
+      await clearLibrary();
+      this.librarySymbols = [];
+      this.libraryMeta = null;
+      this.symbols = buildSymbolsMap([], this.sessionSymbol);
+      this.refreshSchematic();
+      this.setError(null);
+      this.setStatus(`Bibliothek entfernt` + this.resolutionTail());
+    } catch (err) {
+      this.setError(typeof err === 'string' ? err : String(err));
+    }
+  }
 
   componentDidLoad(): void {
     const root = this.el.shadowRoot;
@@ -88,7 +233,9 @@ export class SchematicViewer {
     this.svgEl = svg !== null ? (svg as SVGSVGElement) : null;
     this.statusEl = root.querySelector('.status');
     this.errorEl = root.querySelector('.error-panel');
-    void this.loadSymbolLibrary();
+    this.promptEl = root.querySelector('[data-prompt]');
+    this.promptErrorEl = root.querySelector('[data-prompt-error]');
+    void this.startLibrary();
   }
 
   private setStatus(text: string): void {
@@ -103,6 +250,48 @@ export class SchematicViewer {
       this.errorEl.hidden = message === null;
       this.errorEl.textContent = message !== null ? message : '';
     }
+  }
+
+  /** Start-Prompt (Task 20) einblenden; zuvor gezeigte Fehler-Zeile löschen. */
+  private showPrompt(): void {
+    if (this.promptEl !== null) {
+      this.promptEl.hidden = false;
+    }
+    this.setPromptError(null);
+  }
+
+  /** Start-Prompt (Task 20) ausblenden (Erfolg oder „Später"); Fehler-Zeile löschen. */
+  private hidePrompt(): void {
+    if (this.promptEl !== null) {
+      this.promptEl.hidden = true;
+    }
+    this.setPromptError(null);
+  }
+
+  /** Rote Fehler-Zeile im Start-Prompt (Task 20); `null` = ausblenden. */
+  private setPromptError(message: string | null): void {
+    if (this.promptErrorEl !== null) {
+      this.promptErrorEl.hidden = message === null;
+      this.promptErrorEl.textContent = message !== null ? message : '';
+    }
+  }
+
+  /**
+   * „Später" (Task 20, docs „Start-Prompt (Task 20)"): Dialog ausblenden.
+   * Session-only — kein IDB-Schreibzugriff, kein Flag: nächster App-Start
+   * mit leerer DB zeigt den Prompt erneut.
+   */
+  private onPromptSkip = (): void => {
+    this.hidePrompt();
+  };
+
+  /** Laufenden Pan beenden: `panning`-Klasse entfernen, Zustand leeren. */
+  private endPan(): void {
+    if (!this.panning) return;
+    this.panning = false;
+    this.lastClient = null;
+    const svg = this.svgEl;
+    if (svg !== null) svg.classList.remove('panning');
   }
 
   private parseViewBox(): ViewBox {
@@ -134,14 +323,18 @@ export class SchematicViewer {
     }
   }
 
-  /** Zoom um einen Punkt in viewBox-Koordinaten (k wird in 0.1…50 geklemmt). */
+  /**
+   * Zoom um einen Anker `c` in viewBox-Koordinaten; `k` wird auf
+   * 0.1…50 geklemmt. Invariante `(r−t)/k` über Zoom-Schritte — der
+   * Cursor-Punkt bleibt fix (Task 17, `zoomTarget` in `viewport.ts`).
+   */
   private zoomAt(c: Point, factor: number): void {
     const k0 = this.k;
-    const k1 = Math.max(MIN_K, Math.min(MAX_K, k0 * factor));
+    const k1 = clampK(k0 * factor);
     if (k1 === k0) return;
-    const ratio = k1 / k0;
-    this.tx = c.x - ratio * (c.x - this.tx);
-    this.ty = c.y - ratio * (c.y - this.ty);
+    const t = zoomTarget({ x: this.tx, y: this.ty }, k0, k1, c);
+    this.tx = t.x;
+    this.ty = t.y;
     this.k = k1;
     this.applyTransform();
   }
@@ -151,7 +344,7 @@ export class SchematicViewer {
     this.zoomAt({ x: vb.x + vb.w / 2, y: vb.y + vb.h / 2 }, factor);
   }
 
-  /** Ansicht auf Faktor `k` zurücksetzen, Inhalt zentriert. */
+  /** Ansicht auf Faktor `k` zurücksetzen, Inhalt zentriert (`centerContent`). */
   private resetView(k: number): void {
     const vb = this.parseViewBox();
     const vbCx = vb.x + vb.w / 2;
@@ -159,22 +352,21 @@ export class SchematicViewer {
     const b = this.box;
     const ccx = b !== null ? (b.minX + b.maxX) / 2 : 0;
     const ccy = b !== null ? (b.minY + b.maxY) / 2 : 0;
-    this.k = Math.max(MIN_K, Math.min(MAX_K, k));
-    this.tx = vbCx - this.k * ccx;
-    this.ty = vbCy - this.k * ccy;
+    this.k = clampK(k);
+    const t = centerContent(vbCx, vbCy, this.k, ccx, ccy);
+    this.tx = t.x;
+    this.ty = t.y;
     this.applyTransform();
   }
 
-  /** Alles Sichtbare in den viewBox-Rand (Inhalt zentriert). */
+  /** Alles Sichtbare in den viewBox (Faktor via `fitZoom`, Inhalt zentriert). */
   private fitView(): void {
     const vb = this.parseViewBox();
     const b = this.box;
-    let k = 1;
-    if (b !== null) {
-      const cw = Math.max(1, b.maxX - b.minX);
-      const ch = Math.max(1, b.maxY - b.minY);
-      k = Math.min(vb.w / cw, vb.h / ch);
-    }
+    const k =
+      b !== null
+        ? clampK(fitZoom(vb, { w: b.maxX - b.minX, h: b.maxY - b.minY }))
+        : 1;
     this.resetView(k);
   }
 
@@ -202,7 +394,8 @@ export class SchematicViewer {
           `wires: ${ast.wires.length}, flags: ${ast.flags.length}, ` +
           `bustaps: ${ast.bustaps.length}, symbols: ${ast.symbols.length}, ` +
           `texts: ${ast.texts.length}, graphics: ${ast.graphics.length} · ` +
-          `Symbole: ${r.resolved}/${r.total}`
+          `Symbole: ${r.resolved}/${r.total} · ` +
+          `${this.libraryTail()}`
       );
     } catch (err) {
       // Fehler-Vertrag (docs): geworfener String enthält `line N: …`.
@@ -212,10 +405,11 @@ export class SchematicViewer {
   }
 
   /**
-   * `.asy`-Datei laden (Picker/Drop): ersetzt den Kurzbibliotheks-Eintrag
-   * mit demselben Basenamen (höhere Priorität als die Kurzbibliothek,
-   * docs „Web-Frontend“). Ist ein Schematic geladen, Re-Render mit der
-   * aktualisierten Bibliothek; aktueller Pan/Zoom-Bestand bleibt erhalten.
+   * `.asy`-Datei laden (Picker/Drop): Session-Überschreibung — ersetzt
+   * den Bibliotheks-Eintrag mit demselben Basenamen (höchste Priorität,
+   * nur diese Session; docs „Nutzer-Symbolbibliothek (Web)" → „Quellen
+   * (Import)"). Ist ein Schematic geladen, Re-Render mit der aktualisierten
+   * Auflösung; aktueller Pan/Zoom-Bestand bleibt erhalten.
    */
   private async loadAsyFile(file: File): Promise<void> {
     try {
@@ -223,7 +417,8 @@ export class SchematicViewer {
       const json = await parseAsy(bytes);
       const sym = JSON.parse(json) as AsySymbol;
       const key = file.name.replace(/\.asy$/i, '').toLowerCase();
-      this.symbols.set(key, sym);
+      this.sessionSymbol = { name: key, symbol: sym };
+      this.symbols = buildSymbolsMap(this.librarySymbols, this.sessionSymbol);
       this.setError(null);
       this.refreshSchematic();
       const r = this.resolution();
@@ -241,8 +436,9 @@ export class SchematicViewer {
 
   /**
    * Re-Render des zuletzt geladenen Schematics mit der aktuellen
-   * Kurzbibliothek. Der neue Viewport-`<g>` startet unvertransformiert,
-   * daher `applyTransform()`, um k/tx/ty neu anzuwenden.
+   * Symbol-Auflösung (Bibliothek + Session-Überschreibung). Der neue
+   * Viewport-`<g>` startet unvertransformiert, daher `applyTransform()`,
+   * um k/tx/ty neu anzuwenden.
    */
   private refreshSchematic(): void {
     const ast = this.ast;
@@ -264,35 +460,11 @@ export class SchematicViewer {
     return { resolved, total: ast.symbols.length };
   }
 
-  /**
-   * Statische Kurzbibliothek `webspice-symbols/` via WASM `parse_asy()` ins
-   * `symbols`-Register laden (docs „Web-Frontend“). Fehlende oder defekte
-   * Dateien werden still übersprungen — betroffene SYMBOLs bleiben
-   * Platzhalter-Boxen; hier ist kein Fehlerzustand des Viewers.
-   */
-  private async loadSymbolLibrary(): Promise<void> {
-    for (const name of SYMBOL_LIBRARY) {
-      try {
-        const sym = await this.fetchAsySymbol(name);
-        if (sym !== null) this.symbols.set(name.toLowerCase(), sym);
-      } catch {
-        // Datei fehlt (404) oder Parse-Fehler → Platzhalter-Box bleibt Fallback.
-      }
-    }
-    this.refreshSchematic();
-  }
-
-  /**
-   * `webspice-symbols/<name>.asy` laden und parsen → `AsySymbol`;
-   * `null` bei HTTP-Fehlern (Datei fehlt, z. B. in manchen Dev-Setups).
-   */
-  private async fetchAsySymbol(name: string): Promise<AsySymbol | null> {
-    const base = typeof document !== 'undefined' ? document.baseURI : 'http://localhost:8080/';
-    const res = await fetch(new URL(`webspice-symbols/${name}.asy`, base).href);
-    if (!res.ok) return null;
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    const json = await parseAsy(bytes);
-    return JSON.parse(json) as AsySymbol;
+  /** Status-Anhang mit Symbol-Auflösung; leer, wenn kein Schematic geladen. */
+  private resolutionTail(): string {
+    if (this.ast === null) return '';
+    const r = this.resolution();
+    return ` · Symbole: ${r.resolved}/${r.total}`;
   }
 
   private onFileChange = (ev: Event): void => {
@@ -319,32 +491,52 @@ export class SchematicViewer {
   };
 
   private onPointerDown = (ev: PointerEvent): void => {
-    if (ev.button !== 0 || this.svgEl === null) return;
-    this.dragging = true;
+    if (ev.button !== 0 || this.svgEl === null || this.panning) return;
+    // Docs „Verhalten" → Pan/Zoom (Task 19): freies Drag-Pan für
+    // Maus/Stift/Touch mit der primären Button — die Space-Taste
+    // (Task-17-Gating) ist entfallen.
+    ev.preventDefault();
+    this.panning = true;
     this.lastClient = { x: ev.clientX, y: ev.clientY };
-    try {
-      this.svgEl.setPointerCapture(ev.pointerId);
-    } catch (_err) {
-      // setPointerCapture nicht verfügbar → Drag läuft trotzdem über Pointermove.
+    const svg = this.svgEl;
+    svg.classList.add('panning');
+    if (typeof svg.setPointerCapture === 'function') {
+      try {
+        svg.setPointerCapture(ev.pointerId);
+      } catch (_err) {
+        // setPointerCapture nicht verfügbar → Drag läuft trotzdem.
+      }
     }
   };
 
   private onPointerMove = (ev: PointerEvent): void => {
-    if (!this.dragging || this.lastClient === null || this.svgEl === null) {
+    if (!this.panning || this.lastClient === null || this.svgEl === null) {
       return;
     }
-    const p0 = this.clientToViewBox(this.lastClient);
-    const p1 = this.clientToViewBox({ x: ev.clientX, y: ev.clientY });
-    this.tx += p1.x - p0.x;
-    this.ty += p1.y - p0.y;
+    // 1:1 mit der Maus bei JEDEM Zoom-Faktor (Task 17): der Transform
+    // hängt am `<g class="viewport">`, also ist die CTM des SVG-Roots
+    // rein (nur viewBox→Screen). Δt in viewBox-Einheiten = Δclient / S,
+    // unabhängig von k (`panDelta` in `viewport.ts`).
+    const ctm = this.svgEl.getScreenCTM();
+    if (ctm === null) return;
+    const d = panDelta(
+      ev.clientX - this.lastClient.x,
+      ev.clientY - this.lastClient.y,
+      Math.hypot(ctm.a, ctm.c)
+    );
+    this.tx += d.x;
+    this.ty += d.y;
     this.lastClient = { x: ev.clientX, y: ev.clientY };
     this.applyTransform();
   };
 
   private onPointerUp = (ev: PointerEvent): void => {
-    this.dragging = false;
-    this.lastClient = null;
-    if (this.svgEl !== null && this.svgEl.hasPointerCapture(ev.pointerId)) {
+    this.endPan();
+    if (
+      this.svgEl !== null &&
+      typeof this.svgEl.hasPointerCapture === 'function' &&
+      this.svgEl.hasPointerCapture(ev.pointerId)
+    ) {
       this.svgEl.releasePointerCapture(ev.pointerId);
     }
   };
@@ -369,6 +561,38 @@ export class SchematicViewer {
             <input type="file" accept=".asy" onChange={this.onFileChange} />
           </label>
           <span class="hint">oder hierher ziehen (.asc / .asy)</span>
+          <span class="library">
+            {this.canPickDirectory ? (
+              <button
+                type="button"
+                onClick={() => {
+                  void this.chooseDirectory();
+                }}
+              >
+                Verzeichnis…
+              </button>
+            ) : null}
+            <button type="button" onClick={() => this.openZipPicker()}>
+              Zip…
+            </button>
+            <input
+              type="file"
+              accept=".zip"
+              hidden
+              ref={(el) => {
+                this.zipInputEl = el;
+              }}
+              onChange={this.onZipChange}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                void this.removeLibrary();
+              }}
+            >
+              Bibliothek entfernen
+            </button>
+          </span>
           <div class="zoom">
             <button type="button" title="Hineinzoomen" onClick={() => this.zoomCenter(1.25)}>
               +
@@ -398,6 +622,46 @@ export class SchematicViewer {
             onPointerUp={this.onPointerUp}
             onWheel={this.onWheel}
           ></svg>
+        </div>
+        {/* Start-Prompt (Task 20): nur am App-Start ohne Bibliothek sichtbar —
+            imperativ via `data-prompt`-Ref umgeschaltet (kein @State). */}
+        <div class="prompt-overlay" data-prompt hidden>
+          <div
+            class="prompt"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="prompt-title"
+          >
+            <h2 class="prompt-title" id="prompt-title">
+              Keine Symbol-Bibliothek geladen
+            </h2>
+            <p class="prompt-text">
+              Noch keine .asy-Symbole importiert — .asc-Schematics sehen
+              ohne Bibliothek nur Platzhalter-Boxen. Jetzt importieren:
+            </p>
+            <div class="prompt-actions">
+              {this.canPickDirectory ? (
+                <button
+                  type="button"
+                  class="prompt-primary"
+                  onClick={() => {
+                    void this.chooseDirectory();
+                  }}
+                >
+                  Verzeichnis öffnen
+                </button>
+              ) : null}
+              <button type="button" onClick={() => this.openZipPicker()}>
+                Zip bereitstellen
+              </button>
+            </div>
+            <div class="prompt-footer">
+              <span class="prompt-error" data-prompt-error hidden></span>
+              <button type="button" class="prompt-skip" onClick={this.onPromptSkip}>
+                Später
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     );

@@ -85,8 +85,9 @@ TypeScript (`web/`):
   (docs section "WASM / Web-Export").
 
 ## Testing
-- Rust unit tests next to code in `#[cfg(test)] mod tests`; integration tests use
-  `tests/fixtures/` and `tests/asy-fixtures/`.
+- Rust unit tests next to code in `#[cfg(test)] mod tests`; `.asc` integration
+  tests use `tests/fixtures/`; `.asy` integration tests are hermetic
+  (inline synthetic definitions in `tests/integration.rs`, no fixture files).
 - Web unit tests live in `web/src/render/render.spec.ts` (jsdom).
 - Use small synthetic data generated in the test.
 - Cover every case listed in the docs section "Required test cases" when touching related logic.

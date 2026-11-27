@@ -16,8 +16,11 @@ export namespace Components {
      * als SVG rendern. `.asy`-Symbol-Dateien (Picker/Drag&Drop) ersetzen den
      * Kurzbibliotheks-Eintrag mit demselben Basenamen (höhere Priorität) und
      * lösen damit echte Symbol-Geometrien statt Platzhalter-Boxen (docs
-     * „Web-Frontend“). Pan (Drag) + Zoom (Wheel, `+`/`−`/`1:1`/`Fit`) über
-     * einen `transform: translate scale` auf `<g class="viewport">`.
+     * „Web-Frontend“). Pan (freies Drag mit Maus/Stift/Touch, primäre
+     * Button, ohne Space; Cursor `grab`→`grabbing`; 1:1 zu jedem
+     * Zoom-Faktor) + Zoom (Wheel um den Cursor, `+`/`−`/`1:1`/`Fit`) über
+     * einen `transform: translate scale` auf `<g class="viewport">`
+     * (Task 17, Space-Gating in Task 19 rückgebaut).
      * Hinweis: Status/Error-Domänen werden imperativ aktualisiert, nicht über
      * `@State`. Ein Re-Render würde den imperativ in das `<svg>` gerenderten
      * Inhalt entfernen (Stencil patcht nur deklarative VNodes); so bleibt das
@@ -41,8 +44,11 @@ declare global {
      * als SVG rendern. `.asy`-Symbol-Dateien (Picker/Drag&Drop) ersetzen den
      * Kurzbibliotheks-Eintrag mit demselben Basenamen (höhere Priorität) und
      * lösen damit echte Symbol-Geometrien statt Platzhalter-Boxen (docs
-     * „Web-Frontend“). Pan (Drag) + Zoom (Wheel, `+`/`−`/`1:1`/`Fit`) über
-     * einen `transform: translate scale` auf `<g class="viewport">`.
+     * „Web-Frontend“). Pan (freies Drag mit Maus/Stift/Touch, primäre
+     * Button, ohne Space; Cursor `grab`→`grabbing`; 1:1 zu jedem
+     * Zoom-Faktor) + Zoom (Wheel um den Cursor, `+`/`−`/`1:1`/`Fit`) über
+     * einen `transform: translate scale` auf `<g class="viewport">`
+     * (Task 17, Space-Gating in Task 19 rückgebaut).
      * Hinweis: Status/Error-Domänen werden imperativ aktualisiert, nicht über
      * `@State`. Ein Re-Render würde den imperativ in das `<svg>` gerenderten
      * Inhalt entfernen (Stencil patcht nur deklarative VNodes); so bleibt das
@@ -70,8 +76,11 @@ declare namespace LocalJSX {
      * als SVG rendern. `.asy`-Symbol-Dateien (Picker/Drag&Drop) ersetzen den
      * Kurzbibliotheks-Eintrag mit demselben Basenamen (höhere Priorität) und
      * lösen damit echte Symbol-Geometrien statt Platzhalter-Boxen (docs
-     * „Web-Frontend“). Pan (Drag) + Zoom (Wheel, `+`/`−`/`1:1`/`Fit`) über
-     * einen `transform: translate scale` auf `<g class="viewport">`.
+     * „Web-Frontend“). Pan (freies Drag mit Maus/Stift/Touch, primäre
+     * Button, ohne Space; Cursor `grab`→`grabbing`; 1:1 zu jedem
+     * Zoom-Faktor) + Zoom (Wheel um den Cursor, `+`/`−`/`1:1`/`Fit`) über
+     * einen `transform: translate scale` auf `<g class="viewport">`
+     * (Task 17, Space-Gating in Task 19 rückgebaut).
      * Hinweis: Status/Error-Domänen werden imperativ aktualisiert, nicht über
      * `@State`. Ein Re-Render würde den imperativ in das `<svg>` gerenderten
      * Inhalt entfernen (Stencil patcht nur deklarative VNodes); so bleibt das
@@ -97,8 +106,11 @@ declare module "@stencil/core" {
              * als SVG rendern. `.asy`-Symbol-Dateien (Picker/Drag&Drop) ersetzen den
              * Kurzbibliotheks-Eintrag mit demselben Basenamen (höhere Priorität) und
              * lösen damit echte Symbol-Geometrien statt Platzhalter-Boxen (docs
-             * „Web-Frontend“). Pan (Drag) + Zoom (Wheel, `+`/`−`/`1:1`/`Fit`) über
-             * einen `transform: translate scale` auf `<g class="viewport">`.
+             * „Web-Frontend“). Pan (freies Drag mit Maus/Stift/Touch, primäre
+             * Button, ohne Space; Cursor `grab`→`grabbing`; 1:1 zu jedem
+             * Zoom-Faktor) + Zoom (Wheel um den Cursor, `+`/`−`/`1:1`/`Fit`) über
+             * einen `transform: translate scale` auf `<g class="viewport">`
+             * (Task 17, Space-Gating in Task 19 rückgebaut).
              * Hinweis: Status/Error-Domänen werden imperativ aktualisiert, nicht über
              * `@State`. Ein Re-Render würde den imperativ in das `<svg>` gerenderten
              * Inhalt entfernen (Stencil patcht nur deklarative VNodes); so bleibt das

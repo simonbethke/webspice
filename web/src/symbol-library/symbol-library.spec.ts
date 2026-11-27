@@ -1,0 +1,590 @@
+/**
+ * Unit-Tests Nutzer-Symbolbibliothek (Task 15; docs „Nutzer-Symbolbibliothek
+ * (Web)“ + „Required test cases“ → „Ab Task 15“).
+ *
+ * Test-Doppeln (alles ohne Browser-APIs, laufen unter `stencil test --spec`):
+ * - Wasm-Mock (`../wasm`): `parseAsy` „parst“ per Konvention — Inhalt mit
+ *   `PARSE_ERROR` simuliert eine defekte Datei (Parsefehler), sonst wird ein
+ *   minimales gültiges `AsySymbol` geliefert.
+ * - In-Memory-IndexedDB-Fake: unterstützt genau die API-Fläche aus `idb.ts`
+ *   (open v1, Stores, Transaktionen, put/get/getAll/clear/delete); Anfragen
+ *   werden asynchron ausgeliefert, die Transaktion kommittiert nach allen
+ *   eingereichten Anfragen (wie echte IndexedDB).
+ * - Synthetische Zip-Fixtures: lokale Bytes + `zlib.deflateRawSync`,
+ *   hand-assembled LFH/Central-Directory/EOCD-Records.
+ * - Directory-Handle-Fake (File System Access API) für den Verzeichnis-Import.
+ */
+
+import { deflateRawSync } from 'zlib';
+import { AsySymbol } from '../types/ast';
+import {
+  SYMBOLS_DB_NAME,
+  LibraryMeta,
+  StoredSymbol,
+  clearLibrary,
+  importLibrary,
+  loadLibrary,
+} from './idb';
+import * as wasmApi from '../wasm';
+import { buildSymbolsMap, importFromDirectory, importFromZip } from './symbol-library';
+import { readZip } from './zip';
+
+/* ------------------------------------------------------------------ *
+ * Wasm-Mock: `parseAsy` deterministisch statt echt (spec hat kein
+ * Build-Artefakt); `PARSE_ERROR`-Marker im Text = defekte Datei.
+ *
+ * Kein `jest.mock()`: Stencils TS-Preprocessor hoistet `jest.mock`
+ * nicht (der echte `../wasm`-Modul wird durch den Import *vor* der
+ * Registrierung geladen; out-of-scope-Referenzen im Factory werden
+ * nur stillschweigend nicht validiert). Stattdessen wird das Mock
+ * direkt auf das schreibbare CJS-Exports-Objekt gesetzt — `symbol-library.ts`
+ * liest `parseAsy` zur Aufrufzeit dynamisch und sieht so den Mock.
+ * ------------------------------------------------------------------ */
+
+const PARSE_ERROR = 'PARSE_ERROR';
+
+function minimalSymbol(): AsySymbol {
+  return {
+    version: '4',
+    symbolType: 'CELL',
+    properties: {},
+    windows: [],
+    graphics: [],
+    texts: [],
+    pins: [],
+  };
+}
+
+function toText(bytes: Uint8Array | number[]): string {
+  const u = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
+  return new TextDecoder('utf-8').decode(u);
+}
+
+const wasmExports = wasmApi as unknown as Record<string, unknown>;
+wasmExports.parseAsy = (bytes: Uint8Array | number[]): Promise<string> => {
+  const text = toText(bytes);
+  if (text.includes(PARSE_ERROR)) {
+    return Promise.reject(new Error(`line 1: ${PARSE_ERROR} (Mock)`));
+  }
+  return Promise.resolve(JSON.stringify(minimalSymbol()));
+};
+
+/* ------------------------------------------------------------------ *
+ * In-Memory-IndexedDB-Fake
+ * ------------------------------------------------------------------ */
+
+interface FakeRequest<T> {
+  result: T;
+  error: Error | undefined;
+  onsuccess: (() => void) | undefined;
+  onerror: (() => void) | undefined;
+}
+
+function createRequest<T>(initial: T): FakeRequest<T> {
+  return { result: initial, error: undefined, onsuccess: undefined, onerror: undefined };
+}
+
+/** ObjektStore mit genau den Operationen, die `idb.ts` nutzt. */
+class FakeObjectStore {
+  constructor(
+    private readonly keyPath: string | null,
+    private readonly data: Map<string, unknown>,
+  ) {}
+
+  private keyFor(value: unknown, explicit?: unknown): string {
+    const key = this.keyPath !== null ? (value as Record<string, unknown>)[this.keyPath] : explicit;
+    if (typeof key !== 'string' && typeof key !== 'number') {
+      throw new Error('IndexedDB-Fake: Key fehlt (keyPath oder expliziter Key)');
+    }
+    return String(key);
+  }
+
+  put(value: unknown, key?: unknown): FakeRequest<unknown> {
+    const req = createRequest<unknown>(undefined);
+    queueMicrotask(() => {
+      try {
+        req.result = this.keyFor(value, key);
+        this.data.set(String(req.result), value);
+        req.onsuccess?.();
+      } catch (err) {
+        req.error = err instanceof Error ? err : new Error(String(err));
+        req.onerror?.();
+      }
+    });
+    return req;
+  }
+
+  get(key: unknown): FakeRequest<unknown> {
+    const req = createRequest<unknown>(undefined);
+    queueMicrotask(() => {
+      req.result = this.data.get(String(key));
+      req.onsuccess?.();
+    });
+    return req;
+  }
+
+  getAll(): FakeRequest<unknown> {
+    const req = createRequest<unknown>(undefined);
+    queueMicrotask(() => {
+      req.result = [...this.data.values()];
+      req.onsuccess?.();
+    });
+    return req;
+  }
+
+  clear(): FakeRequest<unknown> {
+    const req = createRequest<unknown>(undefined);
+    queueMicrotask(() => {
+      this.data.clear();
+      req.onsuccess?.();
+    });
+    return req;
+  }
+
+  delete(key: unknown): FakeRequest<unknown> {
+    const req = createRequest<unknown>(undefined);
+    queueMicrotask(() => {
+      this.data.delete(String(key));
+      req.onsuccess?.();
+    });
+    return req;
+  }
+}
+
+interface FakeTransaction {
+  oncomplete: (() => void) | undefined;
+  onerror: (() => void) | undefined;
+  onabort: (() => void) | undefined;
+  error: Error | undefined;
+  objectStore(name: string): FakeObjectStore;
+}
+
+/**
+ * Transaktions-Proxy: `oncomplete` läuft als Macrotask — damit nach allen
+ * asynchron ausgelieferten Store-Anfragen (Microtasks) „kommittert“ wird.
+ */
+function createTransaction(stores: Map<string, FakeObjectStore>): FakeTransaction {
+  const tx: FakeTransaction = {
+    oncomplete: undefined,
+    onerror: undefined,
+    onabort: undefined,
+    error: undefined,
+    objectStore: (name: string): FakeObjectStore => {
+      const store = stores.get(name);
+      if (store === undefined) {
+        throw new Error(`IndexedDB-Fake: ObjectStore „${name}“ nicht in Transaktion`);
+      }
+      return store;
+    },
+  };
+  setTimeout(() => {
+    tx.oncomplete?.();
+  }, 0);
+  return tx;
+}
+
+interface FakeDatabase {
+  objectStoreNames: { contains: (name: string) => boolean };
+  createObjectStore(name: string, options?: { keyPath?: string }): FakeObjectStore;
+  transaction(storeNames: string | string[]): FakeTransaction;
+  close(): void;
+}
+
+function createDatabase(stores: Map<string, FakeObjectStore>): FakeDatabase {
+  return {
+    objectStoreNames: { contains: (name: string): boolean => stores.has(name) },
+    createObjectStore: (
+      name: string,
+      options?: { keyPath?: string },
+    ): FakeObjectStore => {
+      const store = new FakeObjectStore(options?.keyPath ?? null, new Map());
+      stores.set(name, store);
+      return store;
+    },
+    transaction: (_storeNames: string | string[]): FakeTransaction =>
+      createTransaction(stores),
+    close: (): void => {
+      // Im Fake ohne Wirkung (Zustand bleibt im Factory-Memory erhalten).
+    },
+  };
+}
+
+interface FakeOpenRequest {
+  result: unknown;
+  error: Error | undefined;
+  onupgradeneeded: (() => void) | undefined;
+  onsuccess: (() => void) | undefined;
+  onerror: (() => void) | undefined;
+  onblocked: (() => void) | undefined;
+}
+
+/** IDBFactory mit geteilter DB-Basis (pro Name); `reset()` = leere Basis. */
+class FakeIDBFactory {
+  private readonly dbs = new Map<string, { version: number; stores: Map<string, FakeObjectStore> }>();
+
+  reset(): void {
+    this.dbs.clear();
+  }
+
+  open(name: string, version: number): FakeOpenRequest {
+    const existing = this.dbs.get(name);
+    let record: { version: number; stores: Map<string, FakeObjectStore> };
+    if (existing !== undefined) {
+      record = existing;
+    } else {
+      record = { version: 0, stores: new Map<string, FakeObjectStore>() };
+      this.dbs.set(name, record);
+    }
+    const req: FakeOpenRequest = {
+      result: undefined,
+      error: undefined,
+      onupgradeneeded: undefined,
+      onsuccess: undefined,
+      onerror: undefined,
+      onblocked: undefined,
+    };
+    queueMicrotask(() => {
+      const db = createDatabase(record.stores);
+      const needUpgrade = record.version < version;
+      if (needUpgrade) {
+        req.result = db;
+        req.onupgradeneeded?.();
+        record.version = version;
+      }
+      req.result = db;
+      req.onsuccess?.();
+    });
+    return req;
+  }
+}
+
+const idbFactory = new FakeIDBFactory();
+
+beforeAll((): void => {
+  (globalThis as unknown as { indexedDB: unknown }).indexedDB = idbFactory;
+});
+
+beforeEach((): void => {
+  idbFactory.reset();
+});
+
+/* ------------------------------------------------------------------ *
+ * Synthetische Zip-Fixtures (LFH + Central Directory + EOCD)
+ * ------------------------------------------------------------------ */
+
+interface ZipFileSpec {
+  name: string;
+  data: Uint8Array;
+  /** 0 = store (Default 8 = deflate in diesem Spec-Builder). */
+  method?: 0 | 8 | number;
+}
+
+function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+/** Baut ein lesbares klassisches Zip (CRC-Fields = 0; `readZip` prüft keine CRC). */
+function buildZip(specs: readonly ZipFileSpec[]): Uint8Array {
+  const locals: Uint8Array[] = [];
+  const central: Uint8Array[] = [];
+  let offset = 0;
+  for (const spec of specs) {
+    const method = spec.method ?? 8;
+    const data = method === 8 ? deflateRawSync(spec.data) : spec.data;
+    const nameBytes = new TextEncoder().encode(spec.name);
+
+    const lfh = new DataView(new ArrayBuffer(30));
+    lfh.setUint32(0, 0x04034b50, true);
+    lfh.setUint16(4, 20, true);
+    lfh.setUint16(8, method, true);
+    lfh.setUint32(14, 0, true); // CRC (wird hier nicht verifiziert)
+    lfh.setUint32(18, data.length, true);
+    lfh.setUint32(22, spec.data.length, true);
+    lfh.setUint32(26, nameBytes.length, true);
+    locals.push(new Uint8Array(lfh.buffer), nameBytes, data);
+
+    const cdh = new DataView(new ArrayBuffer(46));
+    cdh.setUint32(0, 0x02014b50, true);
+    cdh.setUint16(4, 20, true);
+    cdh.setUint16(6, 20, true);
+    cdh.setUint16(10, method, true);
+    cdh.setUint32(16, 0, true); // CRC
+    cdh.setUint32(20, data.length, true);
+    cdh.setUint32(24, spec.data.length, true);
+    cdh.setUint16(28, nameBytes.length, true);
+    cdh.setUint32(42, offset, true);
+    central.push(new Uint8Array(cdh.buffer), nameBytes);
+
+    offset += 30 + nameBytes.length + data.length;
+  }
+  const cdStart = offset;
+  const cdParts = central;
+  const cdBytes = concatBytes(cdParts);
+  const eocd = new DataView(new ArrayBuffer(22));
+  eocd.setUint32(0, 0x06054b50, true);
+  eocd.setUint16(8, specs.length, true);
+  eocd.setUint16(10, specs.length, true);
+  eocd.setUint32(12, cdBytes.length, true);
+  eocd.setUint32(16, cdStart, true);
+  return concatBytes([...locals, cdBytes, new Uint8Array(eocd.buffer)]);
+}
+
+const ASCII = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+/* ------------------------------------------------------------------ *
+ * Datei-/Verzeichnis-Handles (File System Access API, Fake)
+ * ------------------------------------------------------------------ */
+
+/** `File`-Double: `importFromZip`/`getFile` nutzen nur `name` + `arrayBuffer()`. */
+function fileLike(name: string, content: string | Uint8Array): File {
+  const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content;
+  return {
+    name,
+    arrayBuffer: async (): Promise<ArrayBuffer> => bytes.slice().buffer,
+  } as unknown as File;
+}
+
+interface FileHandleFake {
+  kind: 'file';
+  name: string;
+  getFile: () => Promise<File>;
+}
+
+interface DirHandleFake {
+  kind: 'directory';
+  name: string;
+  values: () => AsyncIterableIterator<HandleFake>;
+}
+
+type HandleFake = FileHandleFake | DirHandleFake;
+
+function fileHandle(name: string, content: string): FileHandleFake {
+  const file = fileLike(name, content);
+  return { kind: 'file', name, getFile: async (): Promise<File> => file };
+}
+
+function dirHandle(name: string, children: readonly HandleFake[]): DirHandleFake {
+  return {
+    kind: 'directory',
+    name,
+    values: (): AsyncIterableIterator<HandleFake> =>
+      (async function* (): AsyncGenerator<HandleFake, void, unknown> {
+        for (const child of children) {
+          yield child;
+        }
+      })(),
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * Test-Hilfen (IDB-Einträge/Meta direkt für `idb.ts`-Tests)
+ * ------------------------------------------------------------------ */
+
+function storedEntry(name: string, source: string, importedAt: number): StoredSymbol {
+  return {
+    name,
+    raw: `// ${name}.asy (Raw)`,
+    symbol: minimalSymbol(),
+    source,
+    importedAt,
+  };
+}
+
+function metaFor(source: string, importedAt: number, total: number, parsed: number): LibraryMeta {
+  return { source, importedAt, total, parsed, skipped: total - parsed, schemaVersion: 1 };
+}
+
+/* ------------------------------------------------------------------ *
+ * Tests
+ * ------------------------------------------------------------------ */
+
+describe('symbol-library (Task 15)', () => {
+  describe('DB-Name-Guard (Doku-Wert `webspice-symbols`)', () => {
+    it('ist exakt der dokumentierte Name (Zeichen-Codes, Tippfehler-fest)', () => {
+      // 119 101 98 115 112 105 99 101  45  115 121 109 98 111 108 115
+      const expected = [119, 101, 98, 115, 112, 105, 99, 101, 45, 115, 121, 109, 98, 111, 108, 115];
+      expect(Array.from(SYMBOLS_DB_NAME).map((c) => c.charCodeAt(0))).toEqual(expected);
+    });
+  });
+
+  describe('zip.ts `readZip`', () => {
+    it('entpackt store- + deflate-Einträge, verschachtelte Pfade; Verzeichnisse entfallen', async () => {
+      const bytes = buildZip([
+        { name: 'root/README.txt', data: ASCII('fremd'), method: 0 },
+        { name: 'corpus/diode.asy', data: ASCII('DIODE_INHALT'), method: 8 },
+        { name: 'corpus/cap.asy', data: ASCII('CAP_INHALT'), method: 0 },
+        { name: 'corpus/sub/', data: new Uint8Array(0) },
+      ]);
+      const { files, unsupported } = await readZip(bytes);
+      expect(unsupported).toBe(0);
+      expect(files).toEqual([
+        { name: 'root/README.txt', data: ASCII('fremd') },
+        { name: 'corpus/diode.asy', data: ASCII('DIODE_INHALT') },
+        { name: 'corpus/cap.asy', data: ASCII('CAP_INHALT') },
+      ]);
+    });
+
+    it('zählt nicht unterstützte Methoden; die übrigen Einträge bleiben unangetastet', async () => {
+      const bytes = buildZip([
+        { name: 'ok.asy', data: ASCII('GUT'), method: 8 },
+        { name: 'bzip.asy', data: ASCII('ZIPPT_NICHT'), method: 9 },
+      ]);
+      const { files, unsupported } = await readZip(bytes);
+      expect(unsupported).toBe(1);
+      expect(files).toEqual([{ name: 'ok.asy', data: ASCII('GUT') }]);
+    });
+
+    it('wirft fehlendes EOCD als klare, abfängbare Fehlermeldung', async () => {
+      await expect(readZip(ASCII('das ist kein zip-archiv'))).rejects.toThrow(
+        /defekte Zip-Datei: EOCD/,
+      );
+    });
+  });
+
+  describe('idb.ts: Import-/Lade-/Lösch-Semantik', () => {
+    it('Load ohne Import: leer + `meta` null (kein Fehlerzustand)', async () => {
+      const load = await loadLibrary();
+      expect(load.symbols).toEqual([]);
+      expect(load.meta).toBeNull();
+    });
+
+    it('kompletter Ersatz: B nach A → nur B-Einträge + meta B', async () => {
+      await importLibrary(
+        [storedEntry('diode', 'korpus-a', 1), storedEntry('res', 'korpus-a', 1)],
+        metaFor('korpus-a', 1, 2, 2),
+      );
+      await importLibrary([storedEntry('cap', 'korpus-b', 2)], metaFor('korpus-b', 2, 1, 1));
+
+      const load = await loadLibrary();
+      expect(load.symbols.map((s) => s.name)).toEqual(['cap']);
+      expect(load.meta).toEqual(metaFor('korpus-b', 2, 1, 1));
+      expect(load.symbols[0]?.symbol).toEqual(minimalSymbol());
+    });
+
+    it('`clearLibrary` leert Store + meta (danach: kein Import-Zustand)', async () => {
+      await importLibrary(
+        [storedEntry('diode', 'korpus-a', 1)],
+        metaFor('korpus-a', 1, 1, 1),
+      );
+      await clearLibrary();
+
+      const load = await loadLibrary();
+      expect(load.symbols).toEqual([]);
+      expect(load.meta).toBeNull();
+    });
+  });
+
+  describe('Verzeichnis-Import (`importFromDirectory`)', () => {
+    it('verschachtelte Verzeichnisse; nur gültige `.asy`; total/parsed/skipped korrekt', async () => {
+      const dir = dirHandle('my-lib', [
+        fileHandle('diode.asy', 'DIODE'),
+        fileHandle('LED.ASY', 'LED (große Endung)'),
+        fileHandle('readme.txt', 'fremd'),
+        fileHandle('broken.asy', `PARSE_ERROR: defekte Datei`),
+        fileHandle('notes.asx', 'fremde Endung'),
+        dirHandle('sub', [fileHandle('res.asy', 'RES')]),
+      ]);
+      const meta = await importFromDirectory(dir as unknown as FileSystemDirectoryHandle);
+
+      // `importedAt` ist ein Zeitstempel → nur Felder prüfen, die determiniert sind.
+      expect(meta).toEqual(
+        expect.objectContaining({
+          source: 'my-lib',
+          total: 6,
+          parsed: 3,
+          skipped: 3,
+          schemaVersion: 1,
+        }),
+      );
+      expect(meta.importedAt).toBeGreaterThan(0);
+
+      const load = await loadLibrary();
+      const names = load.symbols.map((s) => s.name).sort();
+      expect(names).toEqual(['diode', 'led', 'res']);
+      expect(load.symbols.every((s) => s.source === 'my-lib')).toBe(true);
+      expect(load.meta).not.toBeNull();
+    });
+  });
+
+  describe('Zip-Import (`importFromZip`)', () => {
+    it('verschachtelte `.asy` aus store + deflate; fremde/defekte Einträge gezählt', async () => {
+      const zipBytes = buildZip([
+        { name: 'corpus/diode.asy', data: ASCII('DIODE'), method: 8 },
+        { name: 'corpus/cap.asy', data: ASCII('CAP'), method: 0 },
+        { name: 'corpus/bad.asy', data: ASCII('PARSE_ERROR'), method: 8 },
+        { name: 'docs/readme.txt', data: ASCII('fremd'), method: 0 },
+        { name: 'bzip/other.asy', data: ASCII('ZIPPT_NICHT'), method: 9 },
+      ]);
+      const meta = await importFromZip(fileLike('korpus.zip', zipBytes));
+
+      // total = 5 Einträge (4 geladene + 1 nicht unterstützte Methode);
+      // parsed = diode/cap; skipped = bad.asy + readme.txt + other.asy.
+      // `importedAt` ist ein Zeitstempel → nur Felder prüfen, die determiniert sind.
+      expect(meta).toEqual(
+        expect.objectContaining({
+          source: 'korpus.zip',
+          total: 5,
+          parsed: 2,
+          skipped: 3,
+          schemaVersion: 1,
+        }),
+      );
+
+      const load = await loadLibrary();
+      expect(load.symbols.map((s) => s.name).sort()).toEqual(['cap', 'diode']);
+      expect(load.symbols.every((s) => s.source === 'korpus.zip')).toBe(true);
+      expect(load.meta?.source).toBe('korpus.zip');
+    });
+
+    it('defektes Zip (kein EOCD) → klarer Fehler, vorheriger Zustand bleibt erhalten', async () => {
+      await importLibrary(
+        [storedEntry('diode', 'vorher', 7)],
+        metaFor('vorher', 7, 1, 1),
+      );
+      const badZip = fileLike('defekt.zip', 'keine zip-bytes');
+      await expect(importFromZip(badZip)).rejects.toThrow(/defekte Zip-Datei/);
+
+      const load = await loadLibrary();
+      expect(load.symbols.map((s) => s.name)).toEqual(['diode']);
+      expect(load.meta?.source).toBe('vorher');
+    });
+  });
+
+  describe('Priorität + App-Start (docs „Priorität“/„Import-Semantik“)', () => {
+    it('Bibliothek → Map; fehlende Namen fehlen (Platzhalter-Pfad im Viewer)', () => {
+      const lib: StoredSymbol[] = [storedEntry('diode', 'korpus', 1), storedEntry('cap', 'korpus', 1)];
+      const map = buildSymbolsMap(lib, null);
+      expect(map.has('diode')).toBe(true);
+      expect(map.has('cap')).toBe(true);
+      expect(map.has('res')).toBe(false);
+    });
+
+    it('Einzel-`.asy`-Upload (Session) überschreibt den Bibliotheks-Eintrag', () => {
+      const libSymbol = minimalSymbol();
+      const sessionSymbol = { ...minimalSymbol(), properties: { Value: 'Session' } };
+      const lib: StoredSymbol[] = [
+        { name: 'diode', raw: '', symbol: libSymbol, source: 'korpus', importedAt: 1 },
+      ];
+      const map = buildSymbolsMap(lib, { name: 'diode', symbol: sessionSymbol });
+      expect(map.get('diode')).toBe(sessionSymbol);
+    });
+
+    it('App-Start: Bibliothek steht vor dem ersten Render bereit (Load → Map)', async () => {
+      await importLibrary(
+        [storedEntry('diode', 'korpus-start', 3), storedEntry('cap', 'korpus-start', 3)],
+        metaFor('korpus-start', 3, 2, 2),
+      );
+      const load = await loadLibrary();
+      expect(load.meta).not.toBeNull();
+      const map = buildSymbolsMap(load.symbols, null);
+      expect([...map.keys()].sort()).toEqual(['cap', 'diode']);
+    });
+  });
+});

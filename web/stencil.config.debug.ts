@@ -7,10 +7,7 @@ export const config: Config = {
     {
       type: 'www',
       serviceWorker: null,
-      copy: [
-        { src: '../wasm', dest: 'wasm' },
-        { src: '../webspice-symbols', dest: 'webspice-symbols' },
-      ],
+      copy: [{ src: '../wasm', dest: 'wasm' }],
     },
   ],
   testing: {

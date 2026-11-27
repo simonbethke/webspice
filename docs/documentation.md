@@ -14,15 +14,19 @@ das strukturierte AST `Schematic` (siehe Abschnitt "Model / AST").
 - Im Scope: Zeilen-Parsing, AST, Fehler-Reporting (mit Zeilennummern);
   Rendering läuft im Web-Frontend (siehe „Web-Frontend (MVP)")
 - **Nicht** im Scope: CLI, Netlist-Erzeugung, Simulation
-- Aktueller Stand: **Tasks 01–12 + 14 abgeschlossen** (Parsing, Robustheit,
+- Aktueller Stand: **Tasks 01–12 + 14, 15 abgeschlossen** (Parsing, Robustheit,
   WASM, Web-Frontend MVP, `.asy`-Symbol-Rendering, LTspice-Optik,
-  LTspice-Referenz-Korrekturen, LTspice-Abgleich 2, GitHub-Pages-Deployment);
+  LTspice-Referenz-Korrekturen, LTspice-Abgleich 2, GitHub-Pages-Deployment,
+  Nutzer-Symbolbibliothek (Verzeichnis/Zip → IndexedDB));
   Backlog (unnummeriert, nicht als Nächstes): Build+Deploy via
   GitHub Actions — s. Tasklog.
 
 ## Projektstruktur
 - `src/` — Rust-Library (Parser, AST, Fehler); `src/wasm.rs` = WASM-Export
-- `tests/fixtures/*.asc`, `tests/asy-fixtures/*.asy` — Integrations-Fixtures
+- `tests/fixtures/*.asc` — Integrations-Fixtures (`.asc`); die
+  `.asy`-Integrationstests sind hermetisch (Inline-Synthetische Inhalte
+  in `tests/integration.rs`, keine Fixture-Dateien; s. „Required test
+  cases", Block „Ab Task 09")
 - `sym/` — LTspice-Original-Symbolkorpus (~4800 `.asy`), nur lesen
 - `web/` — Web-Frontend (Stencil + TypeScript), siehe „Web-Frontend (MVP)“ → „Struktur“
 - `docs/documentation.md` — diese Datei; `docs/spec/` — Format-Spezifikationen
@@ -208,15 +212,13 @@ gilt das in dieser Sektion Beschriebene.
 
 - **Schlüssel:** Name des `.asc`-`SYMBOL` ↔ **Dateiname (Basename, ohne
   Endung, case-insensiv)** der `.asy`.
-- **Priorität:** (1) vom Nutzer hochgeladene `.asy` (Filepicker),
-  (2) statische Kurzbibliothek `web/webspice-symbols/*.asy` (committed;
-  Standard-Bibliothek = `sym/`-Originale: `res` (europäisches
-  Rechteck, byte-identisch zu `EuropeanResistor.asy`/`sym/res.asy`),
-  `cap`, `ind`, `diode`, `voltage`, `current`; dazu jtk3-Einträge
-  `pot`, `pot_log`, `EuropeanPolcap`, `EuropeanResistor`, `triode`,
-  `npn`, `LED`, `nmos`, `pjf`, `spdt`, `spst`, `zener`, `ind2`;
-  `sym/` hat **kein** `gnd.asy` → FLAG `0` bleibt code-gezeichnetes
-  Erd-Symbol), (3) Platzhalter-Box (Task 08).
+- **Priorität:** (1) einzelnes vom Nutzer hochgeladenes `.asy`
+  (Filepicker/Drop, Session — höchste), (2) Nutzer-Symbolbibliothek in
+  IndexedDB (Abschnitt „Nutzer-Symbolbibliothek (Web)"; Task 15),
+  (3) Platzhalter-Box (Task 08). Die statische Kurzbibliothek wurde mit
+  Task 15 entfernt (keine `.asy` im Build/Output/Commit mehr); `sym/`
+  hat **kein** `gnd.asy` → FLAG `0` bleibt code-gezeichnetes Erd-Symbol.
+
 - **Geometrie:** im Local-Frame des `SYMBOL` — `translate(x y)` plus
   Orientation-Transform (dasselbe Mapping für aufgelöste `.asy`-Symbole
   und Platzhalter-Box; empirisch abgeleitet und per Pin↔Wire-Endpunkte
@@ -232,6 +234,28 @@ gilt das in dieser Sektion Beschriebene.
    Blatt-Rahmen (Sheet) bleibt bewusst **außerhalb** der viewBox
    (die SHEET-Größe würde sonst den Content überlagern —
    dokumentierte Ausnahme).
+- **ARC (Task 18, Redo 2026-11-27):** `.asy`-`ARC`
+  (`<style> x1 y1 x2 y2 x3 y3 x4 y4`) ist ein **Bogen einer Ellipse**
+  (LTspice-Spezifikation): `(x1,y1)/(x2,y2)` = Bounding-Box-Rechteck der
+  Ellipse → Mittelpunkt `(cx,cy)` = Box-Mitte, `rx = |x2−x1|/2`,
+  `ry = |y2−y1|/2`; `(x3,y3)/(x4,y4)` = **Start-/End-Winkelvektoren** —
+  nur die Richtung zählt (die Länge wird ignoriert), Bogenpunkte auf der
+  Ellipse: `(cx + rx·cosθ, cy + ry·sinθ)` mit `θ = atan2(y−cy, x−cx)`.
+  Rendering: `<path>` = `M x3' y3' A rx ry 0 <large> <sweep> x4' y4'`;
+  Konvention (an den 7 LED/ind-Arcs gegen die LTspice-Referenz-Images
+  `ref-led2.png`/`ref-ind.png` per Navy-Pixel-Maske fixiert):
+  `sweep = 0` — der Bogen verläuft vom Start- zum Endvektor **gegen den
+  Uhrzeigersinn (Screen, y-down)**; `large = 1` genau dann, wenn der
+  gezeichnete (CCW-)Winkelbereich zwischen den Vektoren > 180° ist.
+  Beide Flags werden aus den Daten berechnet — keine Arc-weise
+  Flag-Tabelle. Alle 7 Arcs von `sym/LED.asy` (4× 153,43°, `large=0`)
+  und `sym/ind.asy` (270°, 225°, 225°, `large=1`) sind damit gegen die
+  Referenz pixelgenau reproduziert. Degenerierter Fall (Null-Breite oder
+  Null-Höhe der BBox): Sehne als Gerade `M x3 y3 L x4 y4`.
+  Content-viewBox: das **wörtliche** BBox-Rechteck
+  `[min(x1,x2) … max(x1,x2)] × [min(y1,y2) … max(y1,y2)]` fließt in die
+  Bounds ein (wie bei `CIRCLE`); der degenerierte Fall nutzt die
+  Sehnen-Endpunkte.
 - Instanz-`WINDOW`-Positionen (World) werden zusätzlich
   in die Bounding-Box eingerechnet (Task 11: Window-Labels
   nicht clippen).
@@ -396,41 +420,159 @@ web/
 ├── normalize-wasm.cjs                  # WASM-Build → web/wasm/ normalisieren
 ├── copy-index.cjs                      # index.html → web/www/ kopieren (nach stencil build)
 ├── wasm/                               # normalisiertes WASM-Paket (committed)
-├── webspice-symbols/                   # statische Kurzbibliothek (committed, `.asy`)
+├── webspice-symbols/                   # lokale Import-Quelle (untracked, gitignored; s. „Nutzer-Symbolbibliothek (Web)")
 └── src/
     ├── app.tsx                         # <app-root> → <schematic-viewer>
     ├── wasm.ts                         # lazy WASM-Loader (einmalig, gecacht)
     ├── types/ast.ts                    # TS-Interfaces = JSON-Vertrag (Abschnitt „WASM / Web-Export")
+    ├── symbol-library/                 # Task 15: Nutzer-Symbolbibliothek (Verzeichnis/Zip → IndexedDB)
+    │   ├── idb.ts                      # IndexedDB-Wrapper (DB `webspice-symbols` v1, Stores `symbols`/`meta`)
+    │   ├── zip.ts                      # reiner Zip-Reader (EOCD + Central Directory; store + deflate-raw)
+    │   ├── symbol-library.ts           # Import-Orchestrierung (Verzeichnis/Zip → IDB; Parse beim Import)
+    │   └── symbol-library.spec.ts      # Unit-Tests (synth. Zip-Fixtures, in-memory IDB-Fake, Priorität)
     ├── render/
     │   ├── render-config.json          # LTspice-Theme/-Toggles (JSON, Task 10; Default-Config für render.ts)
     │   ├── render.ts                   # PURE: AST → SVG-DOM
     │   └── render.spec.ts              # jsdom-Unit-Tests
     └── components/core/schematic-viewer/
-        ├── schematic-viewer.tsx        # Filepicker, DropZone, Status, Error-Panel, Pan/Zoom
-        └── schematic-viewer.css
+        ├── schematic-viewer.tsx        # Filepicker, DropZone, Bibliothek-Buttons (Verzeichnis/Zip/entfernen), Status, Error-Panel, Pan/Zoom (freies Drag, Task 19)
+        ├── schematic-viewer.css
+        ├── schematic-viewer.spec.ts    # Spec-Tests: freies Pan-Start/Ende, 1:1-Pan-Mathematik (Task 17, 19), Start-Prompt (Task 20)
+        ├── viewport.ts                 # PURE: Pan/Zoom-Viewport-Mathmetik (Task 17)
+        └── viewport.spec.ts            # Unit-Tests: Pan-Delta, Zoom-Anker, Fit (Task 17)
 ```
 
 ### Verhalten `<schematic-viewer>`
 - Filepicker (`accept=".asc"`) + DropZone; Laden:
   `file.arrayBuffer()` → `Uint8Array` → WASM `parse()` → `JSON.parse`
-- `.asy`-Symbolauflösung (Abschnitt „Symbol-Rendering (.asy)"): beim Start
-  werden die Dateien der statischen Kurzbibliothek `webspice-symbols/`
-  via WASM `parse_asy()` geladen und geparst; eine per
+- `.asy`-Symbolauflösung (Abschnitte „Symbol-Rendering (.asy)" und
+  „Nutzer-Symbolbibliothek (Web)"): beim Start wird die
+  Nutzer-Symbolbibliothek aus IndexedDB in die `symbols`-Map geladen
+  (leere DB → Platzhalter-Boxen, kein Fehlerzustand); eine per
   Filepicker/Drop geladene `.asy` ersetzt den Eintrag mit demselben
-  Namen (höhere Priorität); nicht auflösbare `SYMBOL`s bleiben
-  Platzhalter-Boxen
+  Namen (höchste Priorität, nur diese Session)
 - Statuszeile: Dateiname, Bytes, Parse-Dauer (ms),
   Zählungen wires/flags/bustaps/symbols/texts/graphics, zusätzlich
-  Symbol-Auflösung: `<aufgelöst>/<gesamt>`
+  Symbol-Auflösung: `<aufgelöst>/<gesamt>`, und am Ende das
+  Bibliotheks-Label (`Bibliothek: <source> · <n> Symbole`, bzw.
+  `keine Symbol-Bibliothek`, wenn keine importiert)
+- Bibliotheks-Aktionen (Task 15): Buttons „Verzeichnis…" (nur wenn
+  `showDirectoryPicker` existiert), „Zip…" (`accept=".zip"`) und
+  „Bibliothek entfernen"; Status nach Import:
+  `Bibliothek: <source> · <n> Symbole`; App-Start: leere DB →
+  `keine Symbol-Bibliothek`, sonst das Bibliotheks-Label; Details
+  s. Abschnitt „Nutzer-Symbolbibliothek (Web)"
 - Fehler-Panel: roter Block mit `String(e)` (geworfener String enthält
   `line N: …`, siehe Fehler-Vertrag in „WASM / Web-Export");
   das zuletzt erfolgreiche Rendering bleibt sichtbar
 - `viewBox` = BoundingBox aller Elemente ± 10 px; ohne Elemente =
   SHEET-Größe; ohne SHEET = 100×100; dazu FLAG `0` (Erd-Symbol) +18
   LE unten, Sheet-Rahmen ausgenommen (Task 10, s. „Geometrie")
-- Pan/Zoom: Pointer-Drag, Wheel um den Cursor, Buttons `+`, `−`, `1:1`,
-  `Fit`; umgesetzt als `transform: translate(…) scale(k)` auf
-  `<g class="viewport">` (k geklemmt auf 0.1 … 50)
+- Pan/Zoom: **freies Drag-Pan** mit Maus/Stift/Touch (primäre Button,
+  Space-Taste **nicht** nötig — Space-Gating aus Task 17 rückgebaut,
+  Task 19): Drag mit Button 0 beginnt einen Pan (Cursor `grab`),
+  Pointer-Up beendet ihn; Drag bewegt die Ansicht **1:1 mit der Maus**,
+  unabhängig vom Zoom-Faktor und überall auf der Canvas (auch weiße
+  Ränder); nicht-primäre Buttons (1/2) pannen nicht (Task 17/19).
+  Wheel um den Cursor, Buttons `+`, `−`, `1:1`, `Fit`;
+  umgesetzt als `transform: translate(…) scale(k)` auf
+  `<g class="viewport">` (k geklemmt auf 0.1 … 50). Die Viewport-
+  Mathematik (Pan-Delta, Zoom-Target, Fit/Center) liegt in der puren
+  `viewport.ts`-Funktion (s. „Struktur"); Wheel-Zoom hält den
+  Cursor-Punkt fix (Invariant `(r−t)/k` über Zoom-Schritte, Task 17).
+
+### Start-Prompt (Task 20)
+- **Nur am App-Start** und **nur wenn IndexedDB keine
+  Symbol-Bibliothek enthält** (`loadLibrary().meta === null` nach dem
+  sauberen Start-Laden): ein zentriertes, modales Dialog-Fenster über
+  der Canvas — Titel „Keine Symbol-Bibliothek geladen", Text mit den
+  zwei Aktionen **„Verzeichnis öffnen"** (Button, nur wenn
+  `showDirectoryPicker` verfügbar, wie der Toolbar-Button
+  „Verzeichnis…") und **„Zip bereitstellen"** (Button, `accept=".zip"`)
+  + ein kleiner Skip-Link „Später" unten im Dialog (einziger Ausweg
+  neben einem erfolgreichen Import).
+- „Verzeichnis öffnen" = exakt derselbe Pfad wie der Toolbar-Button
+  (`chooseDirectory`); „Zip bereitstellen" = `openZipPicker()` (geheimes
+  `<input type="file" accept=".zip">`); beide nutzen das bereits
+  bestehende Import-Fehler-Verhalten der Library.
+- Erfolgreicher Import (Verzeichnis **oder** Zip) → Prompt wird
+  ausgeblendet, Statuszeile zeigt `Bibliothek: <source> · <n> Symbole`.
+- Fehlgeschlagener Import (z. B. „defekte Zip-Datei") → Prompt **bleibt
+  offen**; zusätzlich eine rote Fehler-Zeile
+  (`[data-prompt-error]`, `String(err)`) direkt in der Dialog-Fußzeile
+  neben „Später"; das Haupt-Fehler-Panel bleibt unverändert. Der Nutzer
+  kann direkt erneut wählen oder auf „Später" klicken.
+- „Später" → Dialog wird ausgeblendet (Session-only, **kein** IDB-Flag):
+  der Viewer arbeitet im leeren-Bibliotheks-Zustand weiter
+  (Platzhalter-Boxen, Status `keine Symbol-Bibliothek`); der Prompt
+  erscheint beim **nächsten App-Start** wieder, wenn die DB immer noch
+  leer ist. Kein Backdrop-Klick, keine Escape-Entbindung.
+- Kein automatisches Reöffnen nach „Bibliothek entfernen" (Trigger ist
+  ausschließlich der App-Start).
+- Umsetzung: statisches Overlay-Element `.prompt-overlay`
+  (`[hidden]`, `position:absolute` über die `.canvas`-Area,
+  `position:relative` an `.viewer`), imperativ per Refs aus
+  `componentDidLoad` umgeschaltet (kein `@State` — ein Re-Render würde
+  das imperativ gerenderte SVG überschreiben).
+
+### Nutzer-Symbolbibliothek (Web, Task 15)
+
+Die statische Kurzbibliothek ist entfernt (Task 15): Symbole kommen
+ausschließlich aus der Nutzer-Symbolbibliothek (IndexedDB) oder einem
+Einzel-Upload (Session). Code-Layout: `web/src/symbol-library/`
+(s. „Struktur").
+
+**Quellen (Import)**
+1. **Lokales Verzeichnis** — File System Access API
+   `window.showDirectoryPicker()` (Chromium, Secure Context). Nicht
+   verfügbar → Button „Verzeichnis…" ausgeblendet (der Zip-Weg ist
+   immer verfügbar). Alle Einträge rekursiv; aufgenommen werden nur
+   Dateien mit Endung `.asy` (case-insensitive).
+2. **Zip-Archiv** (`.zip`, File Picker) — gleicher Inhalt wie beim
+   Verzeichnis (verschachtelte Ordner erlaubt, z. B. ein kompletter
+   LTspice-`sym`-Baum). Entpacken **im Browser, ohne neue npm-
+   Abhängigkeit** (`zip.ts`): manuelles Parsing von `EOCD` +
+   `Central Directory`; Methoden 0 (store) und 8 (deflate) via
+   `DecompressionStream('deflate-raw')`.
+3. **Einzel-`.asy`-Datei** (bestehender Picker/DropZone) — Session-
+   Eintausch, **höchste Priorität**; Semantik unverändert.
+
+**Zip-Grenzen (v1):** klassisches Zip — **kein zip64, keine
+Verschlüsselung, keine Data Descriptors**; Einträge mit anderen
+Methoden (z. B. BZIP2) werden übersprungen und in `skipped` gezählt.
+Fehlendes/ungültiges EOCD → klarer Fehler (Fehler-Panel), keine
+Uncaught-Exception.
+
+**Cache (IndexedDB, `idb.ts`)**
+- DB `webspice-symbols` (Version 1)
+- ObjectStore `symbols`, keyPath `name`; Key = Basename der `.asy`
+  (ohne Endung, lowercased):
+  `{ name: string, raw: string (`.asy`-Quelltext), symbol: AsySymbol
+    (via WASM `parseAsy()` geparst), source: string (Import-Label),
+    importedAt: number (epoch ms) }` — beim Laden wird das
+    geparste `symbol` direkt verwendet (kein Parse nötig); `raw`
+    bleibt für spätere Nutzung;
+- ObjectStore `meta`, Key `meta`:
+  `{ source, importedAt, total, parsed, skipped, schemaVersion: 1 }`.
+
+**Import-Semantik (`symbol-library.ts`)**
+- Import = **kompletter Ersatz**: eine `readwrite`-Transaction über
+  beide ObjectStores (alle alten Einträge löschen + alle neuen
+  schreiben + `meta`); letzter Import gewinnt (ein Korpus ist ein
+  vollständiger Satz, keine Merge-Semantik).
+- Nicht parsebare Dateien werden übersprungen und in `skipped`
+  gezählt (kein harter Fehler — reale Korpora können defekte
+  Dateien enthalten).
+- Nach Import: `navigator.storage?.persist?.()` (best-effort).
+- App-Start: DB öffnen; `meta` vorhanden → alle `symbols` in die
+  `symbols`-Map des Viewers laden (vor erstem Render) + Statuszeile
+  `Bibliothek: <source> · <n> Symbole`; kein `meta` → Statuszeile
+  `keine Symbol-Bibliothek` (eine geladene Schematic zeigt
+  Platzhalter-Boxen), kein Fehlerzustand; zusätzlich das zentrale
+  Start-Prompt (s. Abschnitt „Start-Prompt (Task 20)").
+- Fehler (defektes Zip, I/O, IDB): bestehendes Fehler-Panel
+  (`String(err)`); der vorherige Zustand (Bibliothek, letztes
+  Rendering) bleibt sichtbar.
 
 ### AST → SVG-Mapping
 | AST-Element | SVG |
@@ -442,7 +584,7 @@ web/
 | `line` (Graphic) | `<line>` stroke `symbolColor`; `Bold` → `stroke-width: penThickness·2`, `Dashed` → `stroke-dasharray:6 3`, `Dotted` → `stroke-dasharray:2 2`, `Normal`/unbekannt → `penThickness` |
 | `rectangle` | `<rect x=min(x1,x2) y=min(y1,y2) w=\|x2-x1\| h=\|y2-y1\|>`, ohne Füllung |
 | `circle` | `<ellipse cx=(x1+x2)/2 cy=(y1+y2)/2 rx=\|x2-x1\|/2 ry=\|y2-y1\|/2>` |
-| `arc` | `<path>` mit `A`-Kommando von (x3,y3)→(x4,y4), Ellipsen-Achsen aus BBox (K1–K4); **dokumentierte Näherung** (`large-arc=0`, `sweep=1`; LTspice-Bogenrichtung nicht 1:1 reproduzierbar) |
+| `arc` | `<path>` = `M x3' y3' A rx ry 0 <large> <sweep> x4' y4'` — Bogen der BBox-Ellipse: Mitte = Box-Mitte, `rx = |x2−x1|/2`, `ry = |y2−y1|/2`; Start/Endpunkt = Punkt auf der Ellipse in Vektorrichtung `(x3,y3)` bzw. `(x4,y4)` (nur die Richtung zählt); `sweep = 0` (CCW, Screen), `large` = gezeichneter Winkelbereich > 180° — beide aus den Daten berechnet (s. „Auflösung & Rendering (Web)" → ARC (Task 18)); Null-Breite/-Höhe der BBox → Gerade `M x3 y3 L x4 y4` |
 | `symbol` (aufgelöst) | `<g translate(x,y) [Orientation-Transform]>` mit dem Transform laut „Geometrie"-Punkt unter „Auflösung & Rendering (Web)" + Geometrie der auflösenden `.asy`: Primitive wie `line`/`rectangle`/`circle`/`arc` (Style `Bold` = `Wide` → `penThickness·2`), stroke `symbolColor`; keine Pin-Punkte; `.asy`-`TEXT` wie `text` (Anchor-Mapping, **upright**, `textColor`); Labels laut Bullet „**Labels via WINDOW-Slots (Task 11)**“ (Slot 0/3/39, `.asy`-Fallback, Skip-Regeln, Window-Justification, SpiceLine non-bold) — **upright** |
 | `symbol` (Fallback) | Placeholder: `<g translate(x,y) [Orientation-Transform]>` mit `<rect 32×14>` zentriert, Rahmen `symbolColor`; Label = `InstName` (aus `attributes`), sonst `Value`, sonst `?` — **upright**; Orientation-Transform laut „Geometrie"-Punkt — nur wenn keine `.asy` auflösbar |
 | `grid-points` (Task 11) | gefüllte `gridPointSize`×`gridPointSize`-Quadrate (Default 6) in `gridPointColor` **nur an echten Junctions** (> 2 Verbindungsenden am exakten Punkt: Wire-Enden + aufgelöste Pin-World-Enden) — wenn `showGridPoints` |
@@ -453,10 +595,10 @@ web/
 | Script | Wirkung |
 |---|---|
 | `npm run build-wasm` | `wasm-pack build --target web --dev` + `normalize-wasm.cjs` → `web/wasm/{wasm.js,wasm_bg.wasm,wasm.d.ts}` |
-| `npm run build` | `build-wasm` + `stencil build` + `copy-index.cjs` → Output `web/www/` (inkl. `index.html`, `build/`, `wasm/`, `webspice-symbols/`) |
+| `npm run build` | `build-wasm` + `stencil build` + `copy-index.cjs` → Output `web/www/` (inkl. `index.html`, `build/`, `wasm/` — **keine** .asy-Dateien und kein Symbolverzeichnis, Task 15) |
 | `npm run dev` | `build` + `serve -l 8080 www` |
 | `npm run serve` | statischer Server `serve -l 8080 www` |
-| `npm run test` | `stencil test --spec` (Unit-Tests für `render.ts`) |
+| `npm run test` | `stencil test --spec` (Unit-Tests für `render.ts`, `symbol-library/`, `deploy`) |
 
 Rebuild-Skript (außerhalb von npm): `web/build.ps1` (Windows) bzw.
 `web/build.sh` (bash) — idempotent, in einem Aufruf `npm run build`
@@ -487,17 +629,16 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
   - `web/index.html`: `src="./build/ascviewer.esm.js"` (kein `/build/…`),
   - Stencil-ESM-Bundle: relative `./p-…`-Imports, `resourcesUrl` aus
     `import.meta.url` (Bundle intern, keine Änderung nötig),
-  - WASM (`web/src/wasm.ts`) und `webspice-symbols/*.asy`
-    (`schematic-viewer.tsx`): relativ zu `document.baseURI` aufgelöst,
+  - WASM (`web/src/wasm.ts`): relativ zu `document.baseURI` aufgelöst,
   - CSS: keine absoluten `url()`/Fonts.
   Guard-Test: `web/src/deploy.spec.ts` (assertet, dass `index.html`
   keine absoluten `src="/…"`, `href="/…"`, `url(/…)`-Referenzen trägt).
 - **Git**: `web/.gitignore` ignoriert `www/` nicht mehr (Build-Output wird
   committed; erzeugt nur über das Build-Skript); Root-`.gitignore`: `target/`.
 - **Acceptance**: öffentliche URL `https://<user>.github.io/<repo>/` lädt
-  ohne Konsolen-Fehler; `wasm/wasm_bg.wasm` und `webspice-symbols/*.asy`
-  werden nicht mit 404 ausgeliefert (Pfad-Check); eine `.asc`-Fixture lädt
-  und rendert; Screenshot der Live-Seite → "Evidence (GUI-Abnahme)".
+  ohne Konsolen-Fehler; `wasm/wasm_bg.wasm` wird nicht mit 404 ausgeliefert;
+  eine `.asc`-Fixture lädt und rendert; Screenshot der Live-Seite →
+  "Evidence (GUI-Abnahme)".
 
 ### Evidence (GUI-Abnahme)
 - `web/screenshots/mvp-success.png` — gültige Fixture: Wires/Flags/Texte/
@@ -546,11 +687,61 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
   (https://simonbethke.github.io/webspice/): `jtk3.asc` gerendert
   (Status `… symbols: 192 … Symbole: 188/192`), alle 26 Requests mit 200
   (Bundle, `wasm.js`, 18× `.asy`), keine Konsolenfehler
+- `web/screenshots/task15-01-keine-bibliothek.png` — Task 15 (lokale
+  Symbolbibliothek, frisches Browser-Profil/leere IDB): `jtk3.asc` ohne
+  Bibliothek → alle 192 Symbole als Platzhalter-Boxen, Statuszeile
+  `… Symbole: 0/192 · keine Symbol-Bibliothek`; Toolbar mit „Verzeichnis…",
+  „Zip…", „Bibliothek entfernen"; kein Fehlerzustand
+- `web/screenshots/task15-02-zip-import-192.png` — Task 15: nach Zip-Import
+  des lokalen Korpus (`web/webspice-symbols/`, 65 `.asy`, inkl. generischer
+  `fuse`/`L7809`/`triode`/`EuropeanPolcap`/`EuropeanResistor`) — `jtk3.asc`
+  vollständig aufgelöst: `Bibliothek: symbols.zip · 65 Symbole · Symbole:
+  192/192`, Schematic mit echter `.asy`-Geometrie (LTspice-Look)
+- `web/screenshots/task15-03-reload-persistenz.png` — Task 15: Reload —
+  die Bibliothek kommt aus IndexedDB (kein Neu-Import nötig), App-Start-
+  Statuszeile zeigt bereits `Bibliothek: symbols.zip · 65 Symbole`
+- `web/screenshots/task15-04-reload-192.png` — Task 15: `jtk3.asc` erneut
+  geladen nach Reload → `… Symbole: 192/192 · Bibliothek: symbols.zip · 65
+  Symbole` (Persistenz der Auflösung über Reload)
+- `web/screenshots/task17-pan-1to1.png` — Task 17 (Space-Pan 1:1 + stabiler
+  Zoom-Anker): `resistor-bridge.asc` im Default-Rendering (k=1, Cursor
+  `default`); Verhalten im Browser verifiziert: 100 px Drag = 100 px
+  Inhaltsweg bei k=0.8/1/1.5625 (auch Start in weißem Rand), Cursor-Folge
+  `default` → `grab` (Space) → `grabbing` (Drag), Touch-Pan ohne Space,
+  Wheel-Zoom mit exakt fixem Cursor-Anker (Drift ≤ 8,5·10⁻¹⁴ bei echten
+  (ganzzahligen) Cursor-Koordinaten, zwei Cursor-Positionen, rein/runt),
+  Clamp k auf 0.1 … 50
+
+- `web/screenshots/task18-01-led-arcs.png` — Task 18 (`.asy`-ARC-Treue,
+  Redo 2026-11-27, BBox-Ellipsen-Modell): `LED1` (LED, R0) im Zoom —
+  Lichtpfeile als **4 Ellipsenbogen** (`rx = ry = 8`, 153,43°, `large=0`)
+  + Diode; gegen `ref-led2.png` pixelgenau abgeglichen
+- `web/screenshots/task18-02-coil-led-arcs.png` — Task 18 (Redo): `L1`
+  (ind, **3 Majorbögen** 270°/225°/225°, `large=1`, `sweep=0`) + `LED2`
+  (LED, M0 — Spiegelung) im Zoom; gegen `ref-ind.png` pixelgenau
+  abgeglichen; beide ARC-Sets exakt wie im LTspice-Referenzpaar
+
+- `web/screenshots/task19-pan-freidrag.png` — Task 19 (Space-Gating
+  rückgebaut): geladenes Schematic, Canvas-Cursor `grab` **ohne**
+  gehaltene Space-Taste; Drag-Verhalten (Cursor `grabbing`, 1:1-
+  Inhaltsweg) im Browser verifiziert
+
+- `web/screenshots/task20-prompt-start.png` — Task 20 (Start-Prompt):
+  leere IndexedDB nach reload → zentriertes Dialog-Fenster
+  „Keine Symbol-Bibliothek geladen" über der Canvas, Buttons
+  „Verzeichnis öffnen" + „Zip bereitstellen", kleiner „Später"-
+  Link unten; Statuszeile `keine Symbol-Bibliothek`
+- `web/screenshots/task20-prompt-skip.png` — Task 20: nach Klick auf
+  „Später" ist der Dialog ausgeblendet, Viewer im leeren-
+  Bibliotheks-Zustand (Toolbar + Status `keine Symbol-Bibliothek`)
 
 ### Grenzen
 - `.asy`: keine `SYMKEY`-/Parameter-Bindung, Window-Slots nur {0,3,39},
   keine `DRAW`-Varianten, keine `.lib`/`.inc`
 - keine Multi-Page (SHEET > 1), keine Hover-/Klick-Interaktion, kein Netlist-Export
+- Web-Symbolbibliothek (Task 15): kein Zip64, keine verschlüsselten Zips, keine
+  Data-Descriptor-Besonderheiten (nicht unterstützte Einträge = übersprungen + gezählt);
+- Verzeichnis-Import nur, wo `window.showDirectoryPicker` existiert
 
 ## Required test cases
 **Ab Task 01**
@@ -645,9 +836,11 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
   `Dotted`/`Dashed`-Style → `InvalidToken`
 - UTF-8-BOM am Datei-Anfang → ignoriert; unbekannte Zeilen → still ignoriert
 - Case-insensitive Keywords: `line normal …`, `symattr …` parsen
-- Integration: `tests/asy-fixtures/*.asy` (mind. `res`, `cap`, `diode`,
-  `npn`, `pot`, `pot_log`, `opamp`, `EuropeanPolcap`, `EuropeanResistor`)
-  via `parse_asy_bytes`; `asy_to_json` → erwartetes JSON
+- Integration (hermetisch seit Task 16): Inline-Synthetische `.asy`-Inhalte
+  in `tests/integration.rs` — `res`, `cap`, `diode`, `npn`, `pot`,
+  `pot_log`, `opamp`, `EuropeanPolcap`, `EuropeanResistor` (je ein
+  Minimal-Inhalt mit genau den geprüften Merkmalen, keine Fixture-Dateien,
+  AGENTS.md §Testing) via `parse_asy_bytes`; `asy_to_json` → erwartetes JSON
 - Web-Renderer: Orientation-Transform je Token — `R0` → kein Zusatztransform,
   `R90` → `rotate(90)`, `R180` → `rotate(180)`, `R270` → `rotate(270)`,
   `M0` → `scale(-1 1)`, `M90` → `rotate(-90) scale(-1 1)`,
@@ -768,7 +961,200 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
 - Rebuild-Skript erzeugt `www/.nojekyll` (idempotent; Build-Skript erzeugt
   es nach jedem `npm run build`, s. Sektion „Deployment")
 
+**Ab Task 15 (Nutzer-Symbolbibliothek)**
+- Zip: gültiges store- + deflate-Archiv (synth. Fixture: `deflateRawSync` + hand-
+  assembled Central Directory/EOCD) → `.asy`-Einträge geparst, verschachtelte
+  Pfade; Fremde-Dateien werden übersprungen + gezählt
+- Zip: kein/gültiges EOCD → klare, abgefangene Fehlermeldung; nicht unterstützte
+  Methode → Einträge übersprungen + gezählt, die anderen werden geparst
+- IDB (In-Memory-Fake): Volle-Ersatz (B nach A importieren → nur B-Einträge); `clear()`
+  → leer + `meta` weg; App-Start: Bibliothek vor dem ersten Render geladen
+- Priorität-Assert: Einzel-`.asy`-Upload > Bibliothek > Platzhalter
+- Verzeichnis-Import (Handle-Fake: verschachtelt + `.asx` + fehlerhaftes `.asy`):
+  nur gültige `.asy` im Map; `total`/`parsed`/`skipped` korrekt
+- Build: `web/www/` enthält nach `npm run build` keine `.asy`-Dateien und kein
+  Symbolverzeichnis
+
+**Ab Task 17 (Pan/Zoom Viewport, `viewport.spec.ts` + `schematic-viewer.spec.ts`)**
+- Pan-Delta: `panDelta(dxp,dyPx,pxPerUnit)` = Δt in viewBox-Einheiten;
+  100 px Drag → ~100 px content-bewegung im Screen bei jedem k
+  (Skala-unabhängig, Task-Regression)
+- Zoom-Anker: `zoomTarget(t0,k0,k1,r)` → Invariant `(r−t')/k1 = (r−t0)/k0`
+  über mehrere Wheel-Zoom-Schritte (nicht-1 k0 = der Regressionsfall)
+- Fit/Center: `fitZoom(vb,box)` = `min(vb.w/cw, vb.h/ch)`;
+  `centerContent(vbCx,vbCy,k,ccx,ccy)` mappt Content-Mitte auf viewBox-Mitte
+- Freies Pan-Start/Ende (Spec-Tests `schematic-viewer.spec.ts`,
+  Task 19 — ersetzt den früheren Space-Gating-Block):
+  - Maus-`pointerdown` (Button 0, **kein** Space) → Pan beginnt
+    (`panning`-Klasse, `lastClient` gesetzt)
+  - `pointerdown` mit Button 1 resp. 2 → kein Pan
+  - Touch-`pointerdown` (Button 0) → Pan beginnt
+  - `pointerup` beendet den Pan (`panning`-Klasse weg, `lastClient` null)
+  - gestubbeltes `getScreenCTM` (Skala 2): 100 px Drag = 50 Δtx bei
+    k=2 ohne Space (Skalaunabhängigkeit, Regressions-Schritt)
+
+**Ab Task 18 (`.asy`-Arc-Fidelity, `render.spec.ts`)** — BBox-Ellipsen-Modell:
+- LED (`sym/LED.asy`, echte Korpus-Daten, 4 Arcs — alle `large=0`,
+  `sweep=0`, `rx = ry = 8`):
+  - `ARC Normal 40 20 56 36 56 28 40 24`
+    → `M 56 28 A 8 8 0 0 0 40.8446 24.4223` (Zentrum (48,28); Endpunkt
+    = Ellipsenpunkt in Vektorrichtung `(-8,-4)`)
+  - `ARC Normal 56 20 72 36 56 28 72 32`
+    → `M 56 28 A 8 8 0 0 0 71.1554 31.5777` (Zentrum (64,28))
+  - `ARC Normal 40 36 56 52 56 44 40 40`
+    → `M 56 44 A 8 8 0 0 0 40.8446 40.4223` (Zentrum (48,44))
+  - `ARC Normal 56 36 72 52 56 44 72 48`
+    → `M 56 44 A 8 8 0 0 0 71.1554 47.5777` (Zentrum (64,44))
+- Spule (`sym/ind.asy`, echte Korpus-Daten, 3 Majorbögen — alle
+  `large=1`, `sweep=0`, `rx = ry = 16`):
+  - `ARC Normal 0 40 32 72 4 68 4 44`
+    → `M (16−8√2) (56+8√2) A 16 16 0 1 0 (16−8√2) (56−8√2)` (Zentrum
+    (16,56), CCW-Winkelbereich 270°)
+  - `ARC Normal 0 64 32 96 16 96 4 68`
+    → `M 16 96 A 16 16 0 1 0 (16−8√2) (80−8√2)` (Zentrum (16,80), CCW-
+    Winkelbereich 225°)
+  - `ARC Normal 0 16 32 48 4 44 16 16`
+    → `M (16−8√2) (32+8√2) A 16 16 0 1 0 16 16` (Zentrum (16,32), CCW-
+    Winkelbereich 225°)
+- Alle 7 Arcs: Start/Endpunkt liegen **auf der Ellipse** in Richtung der
+  Vektoren; `sweep = 0` (CCW auf dem Screen) und `large` = CCW-
+  Winkelbereich > 180° — beide aus den Daten berechnet, keine
+  Arc-weise Flag-Tabelle (Regression: `large`/`sweep`-Vertauschung
+  und `rx ≠ ry` müssen auffallen)
+- P3/P4 sind Winkelvektoren: radiale Skalierung von `(x3,y3)/(x4,y4)`
+  (Richtung unverändert) darf die Ausgabe **nicht** ändern — gleicher
+  Bogen, identisches `d` (Regression für „nur die Richtung zählt")
+- Degeneriert (x1 = x2 oder y1 = y2, Null-Radius): Gerade
+  `M x3 y3 L x4 y4` (kein NaN im `d`-Attribut)
+- Content-Box: das **wörtliche** BBox-Rechteck `[x1 … x2] × [y1 … y2]`
+  bestimmt die Bounds (wie bei `CIRCLE`), nicht die Bogenpunkte
+
+**Ab Task 20 (Start-Prompt, `schematic-viewer.spec.ts`)** — Prompt-Logik:
+- Leere Bibliotheks-DB → Prompt sichtbar (nicht `hidden`), Titel
+  „Keine Symbol-Bibliothek geladen", Buttons „Verzeichnis öffnen"
+  (nur wenn `showDirectoryPicker` geshimmt) und „Zip bereitstellen"
+  vorhanden, Skip-Link „Später" vorhanden; Statuszeile zeigt
+  `keine Symbol-Bibliothek`; Fehler-Panel bleibt ausgeblendet.
+- „Später" → Prompt wird `hidden`; Toolbar und Statuszeile bleiben
+  unverändert; kein IDB-Schreibzugriff (skip ist session-only).
+- „Verzeichnis öffnen" → `showDirectoryPicker`-Aufruf; erfolgreicher
+  Import (Fake-IDB) → Prompt wird geschlossen, Statuszeile zeigt
+  `Bibliothek: mylib · 2 Symbole`, IDB enthält die neuen Einträge +
+  `meta`.
+- „Zip bereitstellen" → Zip-Picker-Aufruf; defekte Zip-Datei → Prompt
+  **bleibt sichtbar** und die rote Fehler-Zeile `[data-prompt-error]`
+  im Dialog zeigt den Fehler („defekte Zip-Datei"); erfolgreicher
+  Import → Prompt geschlossen + Status-Label.
+- `showDirectoryPicker`-Abort (Nutzer schließt Picker) → Prompt bleibt
+  sichtbar, keine Fehler-Zeile im Dialog.
+- Vorbestückte Bibliotheks-DB (meta + Symbole) → Prompt ist vom
+  Start an `hidden`.
+
 ## Changelog
+- 2026-11-27 - Task 20: Start-Prompt (Web) — User-Request: beim App-
+  Start ohne Symbol-Bibliothek in IndexedDB ein zentriertes Dialog-
+  Fenster mit den Optionen „Verzeichnis öffnen" / „Zip bereitstellen"
+  zeigen; kleines „Später"-Link unten als Skip-Weg (session-only, kein
+  IDB-Flag), danach normaler `.asc`-Flow. Umsetzung: statisches
+  `.prompt-overlay` in der `.viewer` (absolute, `[hidden]`,
+  `position:relative` an `.viewer`), imperativ per Refs aus
+  `componentDidLoad` (kein `@State`); Trigger = `startLibrary()`-
+  Erfolgs-Branch bei `libraryMeta === null`; Import-Erfolg = Prompt
+  wird ausgeblendet, Defekt = Prompt bleibt offen + rote `data-prompt-
+  error`-Zeile im Dialog (neben „Später"), AbortError = Prompt
+  offen, ohne Fehler-Zeile. Spec: eigener
+  self-contained `describe`-Block in `schematic-viewer.spec.ts` (Fake-
+  IDB + `showDirectoryPicker`-Shim auf der MockWindow-Prototyp-Ebene — sonst würde Stencils `resetWindow()` ihn zu jedem `newSpecPage` entfernen — `File`/`FileHandle`-Doubles), 7 `it`s (6
+  Fälle s. „Required test cases", erfolgreiche und defekte Zip als je eigene `it`). `npm run test` 98/98, `npm run build`
+  sauber; keine Rust-Änderungen. GUI: `web/screenshots/task20-prompt-
+  start.png` + `task20-prompt-skip.png`. Doku: „Struktur", neuer
+  Abschnitt „Start-Prompt (Task 20)", „Nutzer-Symbolbibliothek (Web)"
+  (Import-Semantik), „Required test cases", Evidence, Changelog.
+- 2026-11-27 - Task 19: Space-Gating (Task 17) rückbaut — User-Request:
+  Pannen soll ohne Leertaste gehen. Pann ist jetzt **freies Drag**
+  (primäre Button, Maus/Stift/Touch, ohne Space). Entfernt: Space-
+  keydown/keyup-Handler (inkl. `e.repeat`- und Textfeld-Guard),
+  `spaceHeld`-State, `setSpaceHeld`, `isTextFieldTarget`, `onWindowBlur`
+  und die `svg.space-held`-CSS-Regel; svg-Basis-Cursor ist jetzt `grab`
+  (vorher `default`), `grabbing` beim Drag unverändert. Spec: Space-
+  Tests durch freier-Drag-Tests ersetzt (Button 0 startest Pan, Buttons
+  1/2 nicht, Touch ja, `pointerup` beendete ihn). `npm run test` /
+  `npm run build` sauber; keine Rust-Änderungen. GUI:
+  `web/screenshots/task19-pan-freidrag.png` (Cursor `grab` ohne Space,
+  Drag im Browser bestätigt) → "Evidence (GUI-Abnahme)". Doku:
+  "Struktur", "Verhalten <schematic-viewer>" (Pan/Zoom), "Required test
+  cases", "Evidence", Changelog.
+- 2026-11-27 - Task 18 Redo: `.asy`-ARC-Rendering wechselt auf das
+  LTspice-BBox-Ellipsen-Modell (ersetzt das Umkreis-Modell des
+  ursprünglichen Task 18): `(x1,y1)/(x2,y2)` = Ellipse-Bounding-Box
+  (Mitte = Box-Mitte, `rx = |x2−x1|/2`, `ry = |y2−y1|/2`),
+  `(x3,y3)/(x4,y4)` = Start-/End-Winkelvektoren (nur Richtung zählt),
+  Bogenpunkte auf der Ellipse `(cx+rx·cosθ, cy+ry·sinθ)`; `sweep = 0`
+  (CCW auf dem Screen), `large` = gezeichneter CCW-Winkelbereich > 180° —
+  beide aus den Daten berechnet (`arcEllipse`/`arcFlags`); degenerierte
+  Box (Null-Breite/-Höhe) → Sehne als Gerade; `graphicBBox` nutzt das
+  wörtliche BBox-Rechteck. Alle 7 `ARC`-Primitiven von `sym/LED.asy`
+  (4× minor) und `sym/ind.asy` (3× major) gegen die LTspice-
+  Referenzimages `ref-led2.png`/`ref-ind.png` (Navy-Pixel-Maske)
+  pixelgenau. Regression: `render.spec.ts` (7 fixe Pfade, radiale
+  Skalierung P3/P4 → identisches `d`, degenerierte Sehne, Content-Box =
+  BBox-Rechteck). `npm run test`/`npm run build` sauber. GUI: 2 neue
+  Screenshots → „Evidence (GUI-Abnahme)". Doku: „Auflösung & Rendering
+  (Web)" (ARC-Abschnitt), „AST → SVG-Mapping" (ARC-Zeile), „Required
+  test cases", „Evidence", Changelog.
+- 2026-11-27 - Task 18: `.asy`-ARC-Rendering-Treue (Web) — `ARC`-Primitiven
+  wurden als Bogen mit dem falschen Startpunkt/Radius + hartkodierten
+  Flags ausgegeben (Lichtpfeile/Spulenwölbungen krumm- und gerad-falsch).
+  Fix in `web/src/render/render.ts`: Umkreis durch die Punkte 1, 3, 4
+  (`arcCircle`, degeneriert → `M x3 y3 L x4 y4`), gezogene Seite =
+  Sehnenseite von Punkt 2 (Chord-Side-Cross Produkt, `arcFlags`),
+  Ausgabebogen `M x3 y3 A r r 0 <large> <sweep> x4 y4`; `graphicBBox` nutzt
+  den eingepassten Vollkreis (kein Clipping). Alle 9 Korpus-Arcs (LED×4,
+  ind×3, AmericanPolcap, FerriteBead) exakt, `large`=0 für jedes.
+  Regression: `render.spec.ts` (LED/Spule mit echten `.asy`-Arcs, ind1
+  exakt `M 4 68 A 20 20 0 0 0 4 44`, degeneriert Kollinear, Major-Arc,
+  Content-Box = Vollkreis). `npm run test` 97/97 (inkl. 5 neuer
+  Arc-Treue-Tests); `npm run build` OK. GUI-Acceptance: `jtk3.asc` + lokale Bibliothek im
+  Browser gegen das LTspice-Referenzpaar (Diode `LED1`, Spule `L1`/`LED2`)
+  abgeglichen; Screenshots → "Evidence (GUI-Abnahme)". Doku:
+  "Symbol-Rendering" (ARC-Abschnitt), "AST → SVG-Mapping" (ARC-Zeile),
+  "Required test cases", "Evidence (GUI-Abnahme)", Changelog.
+- 2026-11-27 - Task 17: Pan 1:1 mit der Maus, gated auf Space (Maus/Stift;
+  Touch ohne Space), Cursor-Feedback `default`/`grab`/`grabbing`; Wheel-
+  Zoom-Anker exakt unter dem Cursor stabil. Root Cause: die Viewport-
+  Transform saß auf dem SVG-Root → Root-CTM enthielt k → client→Δ wurde mit
+  k multipliziert (Pan "nur im Plan", geschwindigkeits-verzerrt) + Wheel-
+  Anker-Drift. Fix: `renderSchematic` (web/src/render/render.ts) hängte alle
+  Lagen unter genau ein `<g class="viewport">`; Root-CTM ist jetzt reine
+  viewBox-Skalierung S → Δvx = Δclient/S. Reines Viewport-Modul
+  `web/src/components/core/schematic-viewer/viewport.ts` (panDelta,
+  zoomTarget mit Invariant `(r−t)/k`, clampK 0.1 … 50, centerContent,
+  fitZoom) + `schematic-viewer.tsx` (Space-Gating inkl. Textfeld-Guard und
+  `e.repeat`, keyup/blur-Pan-Abort, Wheel mit `preventDefault` am Cursor,
+  Buttons `1:1`/`Fit`/`+`/`−`). Browser-Acceptance: 1:1 bei k=0.8/1/1.5625
+  (auch Start in weißem Rand), Wheel-Anker Drift ≤ 8,5·10⁻¹⁴ (zwei Cursors,
+  rein/runt), Clamp 50/0.1; `npm run test` 92/92; Screenshot →
+  "Evidence (GUI-Abnahme)". Doku: "Struktur", "Verhalten <schematic-viewer>"
+  (Pan/Zoom), "Required test cases", Evidence, Changelog.
+- 2026-11-27 - Task 16: `.asy`-Integrationstests hermetisch über
+  Inline-Synthetische Daten (AGENTS.md §Testing) — die 9 Fixture-Dateien in
+  `tests/asy-fixtures/` werden durch Inline-`.asy`-Strings in
+  `tests/integration.rs` ersetzt (`parse_asy_bytes`); Verzeichnis aus dem
+  Working Tree entfernt (`.gitignore`-Eintrag bleibt als Schutz).
+  Code: `tests/integration.rs`; Doku „Projektstruktur" + „Required test
+  cases"; AGENTS.md (Testing).
+- 2026-11-27 - Task-15-Abschluss: Statuszeile trägt auch beim `.asc`-Laden
+  und beim App-Start das Bibliotheks-Label (`Bibliothek: <source> · <n>
+  Symbole` bzw. `keine Symbol-Bibliothek` bei leerer DB); lokale
+  Import-Quelle `web/webspice-symbols/` um generische Versionen der in `sym/`
+  fehlenden Symbole ergänzte (`fuse`, `L7809`, `triode`, `EuropeanPolcap`,
+  `EuropeanResistor` — Version-4-Format, Parser-kompatibel). Code:
+  `web/src/components/core/schematic-viewer/schematic-viewer.tsx`; Doku
+  „Verhalten" + „Nutzer-Symbolbibliothek (Web)".
+- 2026-11-26 - Nutzer-Symbolbibliothek (Task 15): Bibliothek über
+  Verzeichnis-/Zip-Import in IndexedDB (`webspice-symbols` v1; Import = Volle-Ersatz;
+  store + deflate-raw via `DecompressionStream`); statische Kurzbibliothek und
+  die `web/www/`-Kopie entfernt; Priorität: Einzel-`.asy` > Bibliothek > Platzhalter
 - 2026-11-14 — GitHub-Pages-Deployment (Task 12): **Relative-Path-Audit**
   (`web/index.html`: `src="/build/…"` → `src="./build/ascviewer.esm.js"`;
   Bundle/WASM/Symbol-Fetch waren bereits relativ); **Rebuild-Skripte**
@@ -921,3 +1307,4 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
   (inkl. Argument- und Wert-Validierung)
 - 2026-11-11 — initial: Skeleton (API, Fehlermodell, AST, Parser-Schleife);
   Token-Logik folgt in Task 02–05
+

@@ -1,6 +1,9 @@
 //! Integrationstests: synthetische `.asc`-Fixtures (in `tests/fixtures/`)
 //! werden via `parse_file` gelesen und strukturell geprüft; die
 //! Fehler-Fixtures liefern die exakte Fehler-Variante mit Zeilennummer.
+//! Die `.asy`-Integrationstests sind hermetisch (Inline-Synthetische
+//! Inhalte via `parse_asy_bytes`, keine Fixture-Dateien; s. AGENTS.md
+//! §Testing).
 //!
 //! Siehe `docs/documentation.md` (Abschnitt "Required test cases",
 //! Block "Ab Task 06").
@@ -236,20 +239,249 @@ fn bad_orientation_fixture_reports_line_and_token() {
 }
 
 // ---------------------------------------------------------------------------
-// `.asy`-Symbol-Definitionen (Task 09)
+// `.asy`-Symbol-Definitionen (Task 09; hermetisch seit Task 16 —
+// Inline-Synthetische Inhalte statt Fixture-Dateien)
 // ---------------------------------------------------------------------------
 
-fn asy_fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/asy-fixtures")
-        .join(name)
+/// Parst eine Inline-`.asy`-Definition (hermetisch: jede Definition enthält
+/// genau die Merkmale, die die jeweilige Assertion prüft; s. AGENTS.md
+/// §Testing).
+fn parse_asy(src: &str) -> Result<AsySymbol, Error> {
+    webspice::parse_asy_bytes(src.as_bytes())
 }
 
-/// Liest eine `.asy`-Fixture per `parse_asy_bytes` ein und parst sie.
-fn parse_asy_fixture(name: &str) -> Result<AsySymbol, Error> {
-    let bytes = std::fs::read(asy_fixture(name)).unwrap();
-    webspice::parse_asy_bytes(&bytes)
-}
+/// `res` — 6 Linien, 2 Windows, 2 Pins mit `PINATTR`-Bindung
+/// (wird auch von `asy_json_contract_for_res` genutzt).
+const RES_ASY: &str = r"Version 4
+SymbolType CELL
+LINE Normal 16 88 16 96
+LINE Normal 16 16 16 24
+LINE Normal 27 24 5 24
+LINE Normal 5 88 5 24
+LINE Normal 5 88 27 88
+LINE Normal 27 24 27 88
+WINDOW 0 31 40 Left 2
+WINDOW 3 31 76 Left 2
+SYMATTR Value R
+SYMATTR Prefix R
+SYMATTR Description A Resistor(European style graphic)
+PIN 16 16 NONE 0
+PINATTR PinName A
+PINATTR SpiceOrder 1
+PIN 16 96 NONE 0
+PINATTR PinName B
+PINATTR SpiceOrder 2
+";
+
+/// `cap` — 2 Linien + 2 Rechtecke, 2 Pins.
+const CAP_ASY: &str = r"Version 4
+SymbolType CELL
+LINE Normal 16 44 16 64
+LINE Normal 16 0 16 20
+RECTANGLE Normal 0 36 32 44
+RECTANGLE Normal 0 20 32 28
+WINDOW 0 24 4 Left 2
+WINDOW 3 24 64 Left 2
+SYMATTR Value C
+SYMATTR Prefix C
+SYMATTR Description Polarized Capacitor
+PIN 16 0 NONE 0
+PINATTR PinName A
+PINATTR SpiceOrder 1
+PIN 16 64 NONE 0
+PINATTR PinName B
+PINATTR SpiceOrder 2
+";
+
+/// `diode` — 6 Linien, Pins `+`/`-`.
+const DIODE_ASY: &str = r"Version 4
+SymbolType CELL
+LINE Normal 0 44 32 44
+LINE Normal 0 20 32 20
+LINE Normal 32 20 16 44
+LINE Normal 0 20 16 44
+LINE Normal 16 0 16 20
+LINE Normal 16 44 16 64
+WINDOW 0 24 0 Left 2
+WINDOW 3 24 64 Left 2
+SYMATTR Value D
+SYMATTR Prefix D
+SYMATTR Description Diode
+PIN 16 0 NONE 0
+PINATTR PinName +
+PINATTR SpiceOrder 1
+PIN 16 64 NONE 0
+PINATTR PinName -
+PINATTR SpiceOrder 2
+";
+
+/// `npn` — 7 Linien, 3 Pins `C`/`B`/`E` mit `SpiceOrder`.
+const NPN_ASY: &str = r"Version 4
+SymbolType CELL
+LINE Normal 44 76 36 84
+LINE Normal 64 96 44 76
+LINE Normal 64 96 36 84
+LINE Normal 40 80 16 64
+LINE Normal 16 80 16 16
+LINE Normal 16 32 64 0
+LINE Normal 16 48 0 48
+WINDOW 0 56 32 Left 2
+WINDOW 3 56 68 Left 2
+SYMATTR Value NPN
+SYMATTR Prefix QN
+SYMATTR Description Bipolar NPN transistor
+PIN 64 0 NONE 0
+PINATTR PinName C
+PINATTR SpiceOrder 1
+PIN 0 48 NONE 0
+PINATTR PinName B
+PINATTR SpiceOrder 2
+PIN 64 96 NONE 0
+PINATTR PinName E
+PINATTR SpiceOrder 3
+";
+
+/// `pot` — 10 Linien, 3 `TEXT`-Zeilen, negative Koordinaten, `SpiceLine`
+/// (3. Text = `lin`).
+const POT_ASY: &str = r"Version 4
+SymbolType CELL
+LINE Normal 16 104 16 112
+LINE Normal 16 16 16 24
+LINE Normal 27 24 5 24
+LINE Normal 5 104 5 24
+LINE Normal 5 104 27 104
+LINE Normal 27 24 27 104
+LINE Normal -11 54 5 64
+LINE Normal -11 72 -11 54
+LINE Normal 5 64 -11 72
+LINE Normal -32 64 -11 64
+TEXT 13 32 Left 0 1
+TEXT 13 96 Left 0 3
+TEXT 16 71 VLeft 1 lin
+WINDOW 0 39 16 Left 2
+WINDOW 39 124 39 Center 1
+SYMATTR SpiceLine R=1Meg Val=50
+SYMATTR Description Potentiometer
+PIN 16 16 NONE 0
+PINATTR PinName 1
+PINATTR SpiceOrder 1
+PIN -32 64 NONE 8
+PINATTR PinName 2
+PINATTR SpiceOrder 2
+PIN 16 112 NONE 8
+PINATTR PinName 3
+PINATTR SpiceOrder 3
+";
+
+/// `pot_log` — wie `pot`, aber 3. Text = `log`.
+const POT_LOG_ASY: &str = r"Version 4
+SymbolType CELL
+LINE Normal 16 104 16 112
+LINE Normal 16 16 16 24
+LINE Normal 27 24 5 24
+LINE Normal 5 104 5 24
+LINE Normal 5 104 27 104
+LINE Normal 27 24 27 104
+LINE Normal -11 54 5 64
+LINE Normal -11 72 -11 54
+LINE Normal 5 64 -11 72
+LINE Normal -32 64 -11 64
+TEXT 13 32 Left 0 1
+TEXT 13 96 Left 0 3
+TEXT 15 74 VLeft 1 log
+WINDOW 0 39 16 Left 2
+WINDOW 39 124 39 Center 1
+SYMATTR SpiceLine R=1Meg Val=50
+SYMATTR Description Potentiometer
+PIN 16 16 NONE 0
+PINATTR PinName 1
+PINATTR SpiceOrder 1
+PIN -32 64 NONE 8
+PINATTR PinName 2
+PINATTR SpiceOrder 2
+PIN 16 112 NONE 8
+PINATTR PinName 3
+PINATTR SpiceOrder 3
+";
+
+/// `opamp` — 1 `WINDOW` (Index 0), 3 Pins, `SpiceLine`/`SpiceLine2`,
+/// negative X-Koordinaten.
+const OPAMP_ASY: &str = r"Version 4
+SymbolType CELL
+LINE Normal -32 32 32 64
+LINE Normal -32 96 32 64
+LINE Normal -32 32 -32 96
+LINE Normal -28 48 -20 48
+LINE Normal -28 80 -20 80
+LINE Normal -24 84 -24 76
+WINDOW 0 0 32 Left 2
+SYMATTR Prefix X
+SYMATTR Description Ideal single-pole operational amplifier. You must .lib opamp.sub
+SYMATTR Value opamp
+SYMATTR SpiceLine Aol=100K
+SYMATTR SpiceLine2 GBW=10Meg
+PIN -32 48 NONE 0
+PINATTR PinName invin
+PINATTR SpiceOrder 1
+PIN -32 80 NONE 0
+PINATTR PinName noninvin
+PINATTR SpiceOrder 2
+PIN 32 64 NONE 0
+PINATTR PinName out
+PINATTR SpiceOrder 3
+";
+
+/// `EuropeanPolcap` — 14 Primitive (13 Linien + 1 Rechteck), 2 Pins.
+const EURO_POLCAP_ASY: &str = r"Version 4
+SymbolType CELL
+LINE Normal 16 44 16 64
+LINE Normal 16 0 16 20
+LINE Normal 0 28 32 28
+LINE Normal 0 20 32 20
+LINE Normal 32 28 32 20
+LINE Normal 0 28 0 20
+LINE Normal 32 37 0 37
+LINE Normal 32 38 0 38
+LINE Normal 32 39 0 39
+LINE Normal 32 40 0 40
+LINE Normal 32 41 0 41
+LINE Normal 32 42 0 42
+LINE Normal 32 43 0 43
+RECTANGLE Normal 0 36 32 44
+WINDOW 0 24 4 Left 2
+WINDOW 3 24 64 Left 2
+SYMATTR Value C
+SYMATTR Prefix C
+SYMATTR Description Polarized Capacitor
+PIN 16 0 NONE 0
+PINATTR PinName A
+PINATTR SpiceOrder 1
+PIN 16 64 NONE 0
+PINATTR PinName B
+PINATTR SpiceOrder 2
+";
+
+/// `EuropeanResistor` — identisch zu `res` (6 Linien, 2 Pins).
+const EURO_RESISTOR_ASY: &str = r"Version 4
+SymbolType CELL
+LINE Normal 16 88 16 96
+LINE Normal 16 16 16 24
+LINE Normal 27 24 5 24
+LINE Normal 5 88 5 24
+LINE Normal 5 88 27 88
+LINE Normal 27 24 27 88
+WINDOW 0 31 40 Left 2
+WINDOW 3 31 76 Left 2
+SYMATTR Value R
+SYMATTR Prefix R
+SYMATTR Description A Resistor(European style graphic)
+PIN 16 16 NONE 0
+PINATTR PinName A
+PINATTR SpiceOrder 1
+PIN 16 96 NONE 0
+PINATTR PinName B
+PINATTR SpiceOrder 2
+";
 
 fn line(style: LineStyle, x1: i32, y1: i32, x2: i32, y2: i32) -> GraphicPrimitive {
     GraphicPrimitive::Line {
@@ -276,7 +508,7 @@ fn rect(style: LineStyle, x1: i32, y1: i32, x2: i32, y2: i32) -> GraphicPrimitiv
 /// `res.asy` → 6 Linien, 2 Windows, 2 Pins mit `PINATTR`-Bindung.
 #[test]
 fn asy_res_fixture_structure() {
-    let s = parse_asy_fixture("res.asy").unwrap();
+    let s = parse_asy(RES_ASY).unwrap();
     assert_eq!(s.version, "4");
     assert_eq!(s.symbol_type.as_deref(), Some("CELL"));
     assert_eq!(s.properties.get("Value").map(String::as_str), Some("R"));
@@ -318,7 +550,7 @@ fn asy_res_fixture_structure() {
 /// `cap.asy` → 2 Linien + 2 Rechtecke, 2 Pins.
 #[test]
 fn asy_cap_fixture_structure() {
-    let s = parse_asy_fixture("cap.asy").unwrap();
+    let s = parse_asy(CAP_ASY).unwrap();
     assert_eq!(s.version, "4");
     assert_eq!(s.symbol_type.as_deref(), Some("CELL"));
     assert_eq!(s.windows.len(), 2);
@@ -339,7 +571,7 @@ fn asy_cap_fixture_structure() {
 /// `diode.asy` → 6 Linien, Pins `+`/`-` werfen keine Fehler.
 #[test]
 fn asy_diode_fixture_pin_names_with_polarity() {
-    let s = parse_asy_fixture("diode.asy").unwrap();
+    let s = parse_asy(DIODE_ASY).unwrap();
     assert_eq!(s.version, "4");
     assert_eq!(s.symbol_type.as_deref(), Some("CELL"));
     assert_eq!(s.windows.len(), 2);
@@ -363,7 +595,7 @@ fn asy_diode_fixture_pin_names_with_polarity() {
 /// `npn.asy` → 7 Linien, 3 Pins `C`/`B`/`E` mit `SpiceOrder`.
 #[test]
 fn asy_npn_fixture_three_pinned_transistor() {
-    let s = parse_asy_fixture("npn.asy").unwrap();
+    let s = parse_asy(NPN_ASY).unwrap();
     assert_eq!(s.version, "4");
     assert_eq!(s.symbol_type.as_deref(), Some("CELL"));
     assert_eq!(s.windows.len(), 2);
@@ -394,8 +626,8 @@ fn asy_npn_fixture_three_pinned_transistor() {
 /// negative Koordinaten und `SpiceLine*`-Attribute.
 #[test]
 fn asy_pot_fixtures_with_texts_and_spicelines() {
-    for name in ["pot.asy", "pot_log.asy"] {
-        let s = parse_asy_fixture(name).unwrap();
+    for src in [POT_ASY, POT_LOG_ASY] {
+        let s = parse_asy(src).unwrap();
         assert_eq!(s.version, "4");
         assert_eq!(s.symbol_type.as_deref(), Some("CELL"));
         assert_eq!(s.windows.len(), 2);
@@ -416,21 +648,21 @@ fn asy_pot_fixtures_with_texts_and_spicelines() {
             }
             _ => false,
         });
-        assert!(any_negative, "{name}: erwartete negative Koordinate");
+        assert!(any_negative, "pot/pot_log: erwartete negative Koordinate");
         assert_eq!(s.texts.len(), 3);
         assert_eq!(s.pins.len(), 3);
     }
-    // `pot.asy`: 3. Text = `linear` über die `lin`-Textzeile.
-    let pot = parse_asy_fixture("pot.asy").unwrap();
+    // `pot`: 3. Text = `linear` über die `lin`-Textzeile.
+    let pot = parse_asy(POT_ASY).unwrap();
     assert_eq!(pot.texts[2].text, "lin");
-    let pot_log = parse_asy_fixture("pot_log.asy").unwrap();
+    let pot_log = parse_asy(POT_LOG_ASY).unwrap();
     assert_eq!(pot_log.texts[2].text, "log");
 }
 
 /// `opamp.asy` → 1 `WINDOW` (Index 0), 3 Pins, `SpiceLine`/`SpiceLine2`.
 #[test]
 fn asy_opamp_fixture_spice_lines() {
-    let s = parse_asy_fixture("opamp.asy").unwrap();
+    let s = parse_asy(OPAMP_ASY).unwrap();
     assert_eq!(s.version, "4");
     assert_eq!(s.symbol_type.as_deref(), Some("CELL"));
     assert_eq!(s.windows.len(), 1);
@@ -467,7 +699,7 @@ fn asy_opamp_fixture_spice_lines() {
 /// `EuropeanPolcap.asy` → 14 Primitive (13 Linien + 1 Rechteck), 2 Pins.
 #[test]
 fn asy_european_polcap_fixture_many_lines_plus_rect() {
-    let s = parse_asy_fixture("EuropeanPolcap.asy").unwrap();
+    let s = parse_asy(EURO_POLCAP_ASY).unwrap();
     assert_eq!(s.version, "4");
     assert_eq!(s.symbol_type.as_deref(), Some("CELL"));
     assert_eq!(s.windows.len(), 2);
@@ -491,7 +723,7 @@ fn asy_european_polcap_fixture_many_lines_plus_rect() {
 /// `EuropeanResistor.asy` → identisch zu `res.asy` (6 Linien, 2 Pins).
 #[test]
 fn asy_european_resistor_fixture_matches_res_shape() {
-    let s = parse_asy_fixture("EuropeanResistor.asy").unwrap();
+    let s = parse_asy(EURO_RESISTOR_ASY).unwrap();
     assert_eq!(s.version, "4");
     assert_eq!(s.symbol_type.as_deref(), Some("CELL"));
     assert_eq!(s.windows.len(), 2);
@@ -511,7 +743,7 @@ fn asy_european_resistor_fixture_matches_res_shape() {
 /// `LineStyle` = Token-String; Pin ohne `name`-Schlüssel.
 #[test]
 fn asy_json_contract_for_res() {
-    let s = parse_asy_fixture("res.asy").unwrap();
+    let s = parse_asy(RES_ASY).unwrap();
     let json = webspice::asy_to_json(&s).unwrap();
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
     let expected = serde_json::json!({

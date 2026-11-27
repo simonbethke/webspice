@@ -1,2 +1,4 @@
 target/
 sym/
+webspice-symbols/
+tests/asy-fixtures/
