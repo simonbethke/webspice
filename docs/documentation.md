@@ -687,6 +687,14 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
   (https://simonbethke.github.io/webspice/): `jtk3.asc` gerendert
   (Status `… symbols: 192 … Symbole: 188/192`), alle 26 Requests mit 200
   (Bundle, `wasm.js`, 18× `.asy`), keine Konsolenfehler
+- `web/screenshots/gh-pages-live-2026-11-28.png` — Live-Abnahme nach Re-Publish (2026-11-28,
+  Tasks 15–20 auf https://simonbethke.github.io/webspice/): Start mit leerer
+  IDB → zentriertes Task-20-Prompt „Keine Symbol-Bibliothek geladen" mit
+  „Verzeichnis öffnen" (primär), „Zip bereitstellen", „Später"; Statuszeile
+  `keine Symbol-Bibliothek`; Toolbar `.asc`/`.asy` + „Verzeichnis…"; keine
+  Konsolenfehler; Hinweis: kurz nach dem subtree-Push lief noch ein
+  CDN-Cache-Altzustand (404 auf alten Chunk-Namen), nach Cache-Propagation
+  voll funktionsfähig
 - `web/screenshots/task15-01-keine-bibliothek.png` — Task 15 (lokale
   Symbolbibliothek, frisches Browser-Profil/leere IDB): `jtk3.asc` ohne
   Bibliothek → alle 192 Symbole als Platzhalter-Boxen, Statuszeile
@@ -1051,6 +1059,22 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
   Start an `hidden`.
 
 ## Changelog
+- 2026-11-28 - Publish/Deployment (User-Request): kompletter
+  Haupt-Stand (Tasks 15–20, inkl. gh-pages-fähigem `web/www/`-Rebuild via
+  `web/build.ps1`, `.nojekyll` durch Build) auf `main` gepusht (Commit
+  `853b52a`) und per `git subtree push --prefix web/www origin gh-pages`
+  neu veröffentlicht — dabei Force-Push nötig, da der alte gh-pages-Tip
+  (`8fc9b5c`, nur „webspice-symbols entfernt"-Commits, dessen einziger
+  Zusatzinhalt war ein root-`.gitignore` mit `webspice-symbols/`-Marker)
+  nicht Vorfahre des neuen Split-Tips war; Baum-Vergleich zeigte
+  Inhaltsäquivalenz, kein Content-Loss. Live-Abnahme auf
+  https://simonbethke.github.io/webspice/ (neues Browser-Profil/leere
+  IDB): Task-20-Prompt mit „Verzeichnis öffnen"/„Zip bereitstellen"/
+  „Später", Status `keine Symbol-Bibliothek`, keine Konsolenfehler
+  (Screenshot `web/screenshots/gh-pages-live-2026-11-28.png`, s.
+  „Evidence (GUI-Abnahme)"). Kurz nach dem Push lief ein
+  CDN-Cache-Altzustand (404 auf alten Chunk-Namen, gemischte
+  Entry-/Chunk-Version), nach Cache-Propagation alles korrekt.
 - 2026-11-27 - Task 20: Start-Prompt (Web) — User-Request: beim App-
   Start ohne Symbol-Bibliothek in IndexedDB ein zentriertes Dialog-
   Fenster mit den Optionen „Verzeichnis öffnen" / „Zip bereitstellen"
