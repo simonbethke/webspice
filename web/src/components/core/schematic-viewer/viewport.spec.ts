@@ -1,5 +1,5 @@
 /**
- * Unit-Tests der Viewport-Mathematik (Task 17).
+ * Unit-Tests der Viewport-Mathematik (Task 17) + `pinchStep` (Task 21).
  *
  * Modell: `screen = S * (k * x + t)` (S = CTM-Skala, k = Zoom, t =
  * Translation in viewBox-Einheiten). Daraus folgen die drei
@@ -18,6 +18,7 @@ import {
   clampK,
   fitZoom,
   panDelta,
+  pinchStep,
   zoomTarget,
 } from './viewport';
 
@@ -98,5 +99,73 @@ describe('viewport-Mathematik (Task 17)', () => {
     /** Degenerate Box (0×0) → als 1×1 behandelt (kein NaN), dann klemmen. */
     expect(fitZoom(vb, { w: 0, h: 0 })).toBe(100);
     expect(clampK(fitZoom(vb, { w: 0, h: 0 }))).toBe(MAX_K);
+  });
+});
+
+describe('pinchStep (Task 21)', () => {
+  it('(a) Anker-Invariante: mid === prevMid hält den Mittelpunkt fix', () => {
+    const t0 = { x: 5, y: -3 };
+    const mid = { x: 40, y: 30 };
+    const t1 = pinchStep(t0, 2, mid, mid, 5);
+    // Invariante: (mid − t)/k konstant über den Zoom-Schritt (k0 = 2 → k1 = 5).
+    expect((mid.x - t1.x) / 5).toBeCloseTo((mid.x - t0.x) / 2, 10);
+    expect((mid.y - t1.y) / 5).toBeCloseTo((mid.y - t0.y) / 2, 10);
+    // Handrechnung: t' = mid − (5/2)·(mid − t0) = (40 − 87.5, 30 − 82.5).
+    expect(t1.x).toBeCloseTo(-47.5, 10);
+    expect(t1.y).toBeCloseTo(-52.5, 10);
+  });
+
+  it('(b) k1 = k0 → reine Translation um die Mittelpunkts-Differenz', () => {
+    const t0 = { x: 0, y: 0 };
+    const prevMid = { x: 10, y: 5 };
+    const mid = { x: 12, y: 8 };
+    const t1 = pinchStep(t0, 3, prevMid, mid, 3);
+    expect(t1.x).toBeCloseTo(2, 10);
+    expect(t1.y).toBeCloseTo(3, 10);
+  });
+
+  it('(c) kombiniert: Zoom UND Mittelpunkts-Verschiebung', () => {
+    const t0 = { x: 6, y: -2 };
+    const prevMid = { x: 20, y: 10 };
+    const mid = { x: 23, y: 11 };
+    const t1 = pinchStep(t0, 1, prevMid, mid, 2);
+    // Handrechnung: Zoom-Anteil (Anker prevMid, Ratio 2) = (−8, −14);
+    // Plus Mittelpunkts-Delta (3, 1) ⇒ (−5, −13).
+    expect(t1.x).toBeCloseTo(-5, 10);
+    expect(t1.y).toBeCloseTo(-13, 10);
+    // Anker-Invariante gilt für den gesamten Schritt (k 1 → 2).
+    expect((mid.x - t1.x) / 2).toBeCloseTo((prevMid.x - t0.x) / 1, 10);
+    expect((mid.y - t1.y) / 2).toBeCloseTo((prevMid.y - t0.y) / 1, 10);
+  });
+
+  it('(d) Klemm-Grenzen: Anker gilt für den tatsächlichen k-Verhältniswert', () => {
+    // k1 = 1000 → clampK → MAX_K: Verhältnis = 50/1 (kein 1000).
+    const prevMid = { x: 10, y: 0 };
+    const t0 = { x: 0, y: 0 };
+    const t1 = pinchStep(t0, 1, prevMid, prevMid, 1000);
+    expect(t1.x).toBeCloseTo(10 - MAX_K * 10, 10);
+    expect((prevMid.x - t1.x) / MAX_K).toBeCloseTo(prevMid.x, 10);
+    // k1 = 0.001 → clampK → MIN_K, k0 = 50: Verhältnis = 0.1/50.
+    const t2 = pinchStep({ x: 0, y: 0 }, 50, prevMid, prevMid, 0.001);
+    const ratio = MIN_K / 50;
+    expect(t2.x).toBeCloseTo(prevMid.x - ratio * prevMid.x, 10);
+    expect((prevMid.x - t2.x) / MIN_K).toBeCloseTo((prevMid.x - 0) / 50, 10);
+  });
+
+  it('(e) nicht-finite k-Werte → clampK normalisiert, kein NaN', () => {
+    const t0 = { x: 1, y: 2 };
+    const mid = { x: 5, y: 6 };
+    const t1 = pinchStep(t0, Number.NaN, mid, mid, Number.POSITIVE_INFINITY);
+    // clampK normalisiert *jeden* nicht-finiten Wert (NaN/±Inf) auf 1
+    // ⇒ Ratio = 1/1 = 1, endliches Ergebnis; mit mid === prevMid ist
+    // t' = t0 (keine Bewegung).
+    expect(Number.isFinite(t1.x)).toBe(true);
+    expect(Number.isFinite(t1.y)).toBe(true);
+    expect(t1.x).toBe(1);
+    expect(t1.y).toBe(2);
+    // NaN in k1 → 1: Verhältnis = 1/k0.
+    const t2 = pinchStep(t0, 2, mid, mid, Number.NaN);
+    expect(Number.isFinite(t2.x)).toBe(true);
+    expect(t2.x).toBeCloseTo(5 - (1 / 2) * (5 - 1), 10);
   });
 });

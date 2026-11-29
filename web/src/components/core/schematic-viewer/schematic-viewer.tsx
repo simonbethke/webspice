@@ -20,6 +20,7 @@ import {
   clampK,
   fitZoom,
   panDelta,
+  pinchStep,
   zoomTarget,
 } from './viewport';
 
@@ -68,7 +69,26 @@ export class SchematicViewer {
   private tx = 0;
   private ty = 0;
   private panning = false;
+  /**
+   * Alle aktiven Pointer (Task 21): `pointerId →` letzte Position
+   * (Client-Pixel). Einfüge-Reihenfolge = Reihenfolge der Berührung —
+   * die **ersten beiden** bilden den Pinch-Gestus (docs „Verhalten"
+   * → Pinch-Zoom); drei+ Pointer sind für `k`/`t` wirkungslos.
+   */
+  private pointers = new Map<number, Point>();
+  /** Position des ältesten aktiven Pointer (Pan-Startreferenz, Bestand). */
   private lastClient: Point | null = null;
+  /**
+   * Pinch-Referenz des laufenden 2-Pointer-Gestus (Task 21):
+   * Mittelpunkt (viewBox-Einheiten), Distanz (Client-Pixel) und `k`
+   * des letzten Schritts — beim 2. Finger-Down gesetzt, bei jedem
+   * Pinch-Schritt fortgeschrieben, `null` außerhalb eines Pinchs.
+   */
+  private pinchState: {
+    prevMid: Point;
+    dist: number;
+    k: number;
+  } | null = null;
   private statusEl: HTMLElement | null = null;
   private errorEl: HTMLElement | null = null;
   /**
@@ -93,10 +113,50 @@ export class SchematicViewer {
       'function';
   /** Verstecktes File-Input für den „Zip…" Button (`.zip`). */
   private zipInputEl: HTMLInputElement | null = null;
-  /** Start-Prompt-Overlay (Task 20), imperativ per `hidden` umgeschaltet. */
-  private promptEl: HTMLElement | null = null;
-  /** Rote Fehler-Zeile im Start-Prompt (Import-Fehler, docs „Start-Prompt (Task 20)"). */
-  private promptErrorEl: HTMLElement | null = null;
+  /** Verstecktes File-Input für „Open…" im File-Menü (`.asc`, Task 22). */
+  private ascInputEl: HTMLInputElement | null = null;
+  /** Verstecktes File-Input für „Open Symbol…" im File-Menü (`.asy`, Task 22). */
+  private asyInputEl: HTMLInputElement | null = null;
+  /** Splash-Karte (Task 25, `data-splash`), imperativ per `hidden` umgeschaltet. */
+  private splashEl: HTMLElement | null = null;
+  /** Hero-Strip (Task 25): bei `<img>`-Fehlschlag (onerror) `hidden`. */
+  private splashHeroEl: HTMLElement | null = null;
+  /** Primäre Splash-CTA (Task 25, „Schematic öffnen"; A11y-Fokus bei Anzeige). */
+  private splashCtaEl: HTMLButtonElement | null = null;
+  /** „Bibliothek einrichten" (Task 25): sichtbar, wenn keine Bibliothek vorliegt. */
+  private setupBtnEl: HTMLButtonElement | null = null;
+  /** Setup-Wizard über dem Splash (Task 25, `data-wizard`), imperativ per `hidden`. */
+  private wizardEl: HTMLElement | null = null;
+  /** Aktueller Wizard-Schritt (1 = Begrüßung, 2 = Quelle, 3 = Fortschritt/Ergebnis). */
+  private wizardStep = 1;
+  /** Gewählte Import-Quelle in Schritt 2 (Verzeichnispfad); Zip startet sofort. */
+  private wizardSource: {
+    kind: 'dir';
+    handle: FileSystemDirectoryHandle;
+    name: string;
+  } | null = null;
+  /** Schritt-3-Zustand: `null` = „Import läuft…", sonst Ergebnis (Erfolg/Fehler). */
+  private wizardResult: { ok: boolean; text: string } | null = null;
+  /** Wizard Schritt 3: Status-Zeile (`data-wizard-status`). */
+  private wizardStatusEl: HTMLElement | null = null;
+  /** Wizard Schritt 3: rote Fehler-Zeile (`data-wizard-error`). */
+  private wizardErrorEl: HTMLElement | null = null;
+  /** Wizard Schritt 3: Footer (sichtbar nur im Fehlerfall). */
+  private wizardFoot3El: HTMLElement | null = null;
+  /** Button „Import starten" (Wizard Schritt 2; aktiv mit gewählter Quelle). */
+  private wizardStartBtnEl: HTMLButtonElement | null = null;
+  /** Eigener, versteckter Zip-Input des Wizards (Task 25; separat von Settings). */
+  private wizardZipInputEl: HTMLInputElement | null = null;
+  /** „keine Datei geladen"-Wasserzeichen auf der Canvas (Task 25). */
+  private noFileEl: HTMLElement | null = null;
+  /** Menüleiste (Task 22, `.menubar`): Träger der 4 Menüpanels. */
+  private menubarEl: HTMLElement | null = null;
+  /** Settings-Fenster (Task 22, `data-settings`), imperativ per `hidden`. */
+  private settingsEl: HTMLElement | null = null;
+  /** Statuszeile der „Bibliothek"-Sektion (Task 22, `data-settings-status`). */
+  private settingsStatusEl: HTMLElement | null = null;
+  /** Info-Fenster (Task 22, Help → „Info", `data-info`), imperativ per `hidden`. */
+  private infoEl: HTMLElement | null = null;
   /** Zuletzt erfolgreich geladenes Schematic (Re-Render bei `.asy`-Austausch). */
   private ast: Schematic | null = null;
 
@@ -111,14 +171,19 @@ export class SchematicViewer {
       // Ausgangszustand (docs „Verhalten"): Bibliotheks-Label bzw.
       // „keine Symbol-Bibliothek" (leere DB ist kein Fehlerzustand).
       this.setStatus(this.libraryTail() + this.resolutionTail());
-      // Start-Prompt (Task 20, docs „Start-Prompt (Task 20)"): nur am
-      // App-Start und nur ohne Bibliothek (leere DB → `meta === null`).
+      // Start-Erlebnis (Task 25, docs „Start-Erlebnis (Task 25)"): Splash
+      // immer am App-Start; Setup-Wizard zusätzlich darüber, wenn keine
+      // Bibliothek importiert ist.
+      this.showSplash();
+      this.syncSetupButton();
       if (this.libraryMeta === null) {
-        this.showPrompt();
+        this.openWizard(1);
       }
     } catch (err) {
       // IDB-/I/O-Fehler: bestehendes Fehler-Panel; vorheriger Zustand bleibt.
+      // Start-Erlebnis konnte nicht aufgehen → No-File-Zustand anzeigen.
       this.setError(typeof err === 'string' ? err : String(err));
+      this.showNoFile();
     }
   }
 
@@ -132,32 +197,63 @@ export class SchematicViewer {
     this.libraryMeta = load.meta;
     this.symbols = buildSymbolsMap(load.symbols, this.sessionSymbol);
     this.refreshSchematic();
+    this.updateSettingsStatus();
   }
 
   /**
    * Gemeinsamer Abschluss eines Imports (docs „Bibliotheks-Aktionen"):
    * Volle-Ersatz-Schreibvorgang → Bibliothek neu laden → Statuszeile
    * `Bibliothek: <source> · <n> Symbole`. Fehler (defekte Datei, IDB, I/O):
-   * bestehendes Fehler-Panel; der vorherige Zustand (Bibliothek, letztes
-   * Rendering) bleibt sichtbar.
+   * bestehendes Fehler-Panel **immer**; der vorherige Zustand (Bibliothek,
+   * letztes Rendering) bleibt sichtbar. `fromWizard` (Task 25): Erfolg →
+   * Schritt-3-Erfolg anzeigen und ~1,2 s später das Start-Erlebnis
+   * automatisch beenden; Fehler → rote Schritt-3-Zeile, Wizard bleibt in
+   * Schritt 3 offen („Zurück" → Schritt 2, „Später" beendet das Erlebnis).
    */
-  private async finalizeImport(importRun: () => Promise<LibraryMeta>): Promise<void> {
+  private async finalizeImport(
+    importRun: () => Promise<LibraryMeta>,
+    opts?: { fromWizard?: boolean },
+  ): Promise<void> {
+    const fromWizard = opts !== undefined && opts.fromWizard === true;
     try {
       const meta = await importRun();
       await this.reloadLibrary();
       this.setError(null);
-      // Start-Prompt (Task 20): erfolgreicher Import schließt den Dialog
-      // (einziger Ausweg neben „Später").
-      this.hidePrompt();
-      this.setStatus(`Bibliothek: ${meta.source} · ${meta.parsed} Symbole` + this.resolutionTail());
+      this.syncSetupButton();
+      this.hideNoFile();
+      this.setStatus(
+        `Bibliothek: ${meta.source} · ${meta.parsed} Symbole` + this.resolutionTail()
+      );
+      if (fromWizard) {
+        // Wizard (Task 25): Schritt-3-Erfolg zeigen (User sieht den
+        // Erfolg), dann nach ~1,2 s Start-Erlebnis beenden (Splash +
+        // Wizard schließen), docs „Start-Erlebnis (Task 25)".
+        this.wizardStep = 3;
+        this.wizardResult = {
+          ok: true,
+          text: `Erfolgreich: ${meta.parsed} Symbole aus ${meta.source}`,
+        };
+        this.renderWizard();
+        window.setTimeout(() => {
+          this.endStartExperience();
+        }, 1200);
+      } else {
+        // Nicht-Wizard-Pfade (Settings, Task 22/23): Fenster schließen.
+        this.hideSplash();
+        this.closeSettings();
+        this.closeWizard();
+      }
     } catch (err) {
-      // Kein harter Fehlerzustand für den Viewer (docs „Import-Semantik").
+      // Kein harter Fehlerzustand für den Viewer (docs „Import-Semantik");
+      // das Haupt-Fehler-Panel wird immer gesetzt.
       const message = typeof err === 'string' ? err : String(err);
       this.setError(message);
-      // Start-Prompt (Task 20): Prompt bleibt offen + rote Fehler-Zeile
-      // im Dialog (neben „Später"); Nutzer kann erneut wählen.
-      if (this.promptEl !== null && !this.promptEl.hidden) {
-        this.setPromptError(message);
+      if (fromWizard) {
+        // Wizard bleibt bei Schritt 3 offen: rote Fehler-Zeile +
+        // „Zurück"/„Später" (docs „Start-Erlebnis (Task 25)").
+        this.wizardStep = 3;
+        this.wizardResult = { ok: false, text: message };
+        this.renderWizard();
       }
     }
   }
@@ -221,6 +317,10 @@ export class SchematicViewer {
       this.refreshSchematic();
       this.setError(null);
       this.setStatus(`Bibliothek entfernt` + this.resolutionTail());
+      this.updateSettingsStatus();
+      // Task 25: „Bibliothek einrichten" wieder sichtbar (kein Auto-Reopen
+      // des Splash; der Button öffnet den Wizard neu ab Schritt 1).
+      this.syncSetupButton();
     } catch (err) {
       this.setError(typeof err === 'string' ? err : String(err));
     }
@@ -233,9 +333,32 @@ export class SchematicViewer {
     this.svgEl = svg !== null ? (svg as SVGSVGElement) : null;
     this.statusEl = root.querySelector('.status');
     this.errorEl = root.querySelector('.error-panel');
-    this.promptEl = root.querySelector('[data-prompt]');
-    this.promptErrorEl = root.querySelector('[data-prompt-error]');
+    // Start-Erlebnis (Task 25): Splash + Setup-Wizard + No-File-Wasserzeichen.
+    this.splashEl = root.querySelector('[data-splash]');
+    this.splashHeroEl = root.querySelector('.splash-hero');
+    this.splashCtaEl = root.querySelector('[data-splash] .splash-primary') as HTMLButtonElement | null;
+    this.setupBtnEl = root.querySelector('[data-splash-setup]') as HTMLButtonElement | null;
+    this.wizardEl = root.querySelector('[data-wizard]');
+    this.wizardStatusEl = root.querySelector('[data-wizard-status]');
+    this.wizardErrorEl = root.querySelector('[data-wizard-error]');
+    this.wizardFoot3El = root.querySelector('[data-wizard-foot3]');
+    this.wizardStartBtnEl = root.querySelector('[data-wizard-start]') as HTMLButtonElement | null;
+    this.wizardZipInputEl = root.querySelector('input[data-wizard-zip]') as HTMLInputElement | null;
+    this.noFileEl = root.querySelector('.no-file');
+    this.menubarEl = root.querySelector('.menubar');
+    this.settingsEl = root.querySelector('[data-settings]');
+    this.settingsStatusEl = root.querySelector('[data-settings-status]');
+    this.infoEl = root.querySelector('[data-info]');
+    // Task 22 (docs „Menüleiste"): Klick außerhalb + Escape schließen —
+    // Dokument-Listener, bei Abzug wieder entfernt.
+    document.addEventListener('click', this.onDocClick);
+    document.addEventListener('keydown', this.onDocKeydown);
     void this.startLibrary();
+  }
+
+  componentWillUnmount(): void {
+    document.removeEventListener('click', this.onDocClick);
+    document.removeEventListener('keydown', this.onDocKeydown);
   }
 
   private setStatus(text: string): void {
@@ -252,46 +375,427 @@ export class SchematicViewer {
     }
   }
 
-  /** Start-Prompt (Task 20) einblenden; zuvor gezeigte Fehler-Zeile löschen. */
-  private showPrompt(): void {
-    if (this.promptEl !== null) {
-      this.promptEl.hidden = false;
-    }
-    this.setPromptError(null);
+  /* ------------------------------------------------------------------ *
+   * Start-Erlebnis: Splash + Setup-Wizard + No-File (Task 25)
+   * ------------------------------------------------------------------ */
+
+  /** „Bibliothek einrichten" sichtbar, solange keine Bibliothek (Task 25). */
+  private syncSetupButton(): void {
+    const btn = this.setupBtnEl;
+    if (btn !== null) btn.hidden = this.libraryMeta !== null;
   }
 
-  /** Start-Prompt (Task 20) ausblenden (Erfolg oder „Später"); Fehler-Zeile löschen. */
-  private hidePrompt(): void {
-    if (this.promptEl !== null) {
-      this.promptEl.hidden = true;
+  /**
+   * Splash einblenden (Task 25); A11y (docs „Start-Erlebnis (Task 25)"):
+   * Fokus auf die primäre CTA.
+   */
+  private showSplash(): void {
+    if (this.splashEl !== null) {
+      this.splashEl.hidden = false;
     }
-    this.setPromptError(null);
+    // Während Splash/Wizard sichtbar sind bleibt das Wasserzeichen weg.
+    this.showNoFile();
+    if (this.splashCtaEl !== null) this.splashCtaEl.focus();
   }
 
-  /** Rote Fehler-Zeile im Start-Prompt (Task 20); `null` = ausblenden. */
-  private setPromptError(message: string | null): void {
-    if (this.promptErrorEl !== null) {
-      this.promptErrorEl.hidden = message === null;
-      this.promptErrorEl.textContent = message !== null ? message : '';
+  /** Splash ausblenden („Später", Datei-Erfolg, Import-Erfolg). */
+  private hideSplash(): void {
+    if (this.splashEl !== null) {
+      this.splashEl.hidden = true;
     }
   }
 
   /**
-   * „Später" (Task 20, docs „Start-Prompt (Task 20)"): Dialog ausblenden.
-   * Session-only — kein IDB-Schreibzugriff, kein Flag: nächster App-Start
-   * mit leerer DB zeigt den Prompt erneut.
+   * Setup-Wizard auf Schritt `step` (1 = Begrüßung) öffnen — über dem
+   * Splash (`z-index:20`), imperativ, kein `@State`, kein
+   * Escape-/Backdrop-Schließen (docs „Start-Erlebnis (Task 25)").
    */
-  private onPromptSkip = (): void => {
-    this.hidePrompt();
+  private openWizard(step: number): void {
+    this.wizardStep = step;
+    this.wizardSource = null;
+    this.wizardResult = null;
+    if (this.wizardEl !== null) this.wizardEl.hidden = false;
+    this.renderWizard();
+    this.focusWizardCta();
+  }
+
+  /** Setup-Wizard schließen und auf Schritt 1 zurücksetzen (Frischstart). */
+  private closeWizard(): void {
+    if (this.wizardEl !== null) this.wizardEl.hidden = true;
+    this.wizardStep = 1;
+    this.wizardSource = null;
+    this.wizardResult = null;
+    this.renderWizard();
+  }
+
+  /**
+   * Wizard imperativ rendern: Schritt-Sichtbarkeit, „Import starten"
+   * (aktiv mit gewählter Quelle), Schritt-3-Zustand (läuft/Erfolg/Fehler).
+   */
+  private renderWizard(): void {
+    const root = this.wizardEl;
+    if (root === null) return;
+    for (let i = 1; i <= 3; i += 1) {
+      const stepEl = root.querySelector<HTMLElement>(`[data-wizard-step="${i}"]`);
+      if (stepEl !== null) stepEl.hidden = i !== this.wizardStep;
+    }
+    if (this.wizardStartBtnEl !== null) {
+      this.wizardStartBtnEl.disabled = this.wizardSource === null;
+    }
+    const result = this.wizardResult;
+    if (this.wizardStatusEl !== null) {
+      if (result === null) {
+        this.wizardStatusEl.textContent = 'Import läuft…';
+      } else if (result.ok) {
+        this.wizardStatusEl.textContent = result.text;
+      } else {
+        this.wizardStatusEl.textContent = '';
+      }
+    }
+    // Rote Fehler-Zeile + Footer („Zurück"/„Später") **nur** im
+    // Fehlerfall; Erfolg/Läuft → Auto-Close bzw. Fortschritts-Text.
+    const showError =
+      this.wizardStep === 3 && result !== null && result.ok === false;
+    if (this.wizardErrorEl !== null) {
+      this.wizardErrorEl.hidden = !showError;
+      this.wizardErrorEl.textContent =
+        showError && result !== null ? result.text : '';
+    }
+    if (this.wizardFoot3El !== null) {
+      this.wizardFoot3El.hidden = !showError;
+    }
+  }
+
+  /** A11y: Fokus auf die primäre CTA des sichtbaren Wizard-Schritts. */
+  private focusWizardCta(): void {
+    const root = this.wizardEl;
+    if (root === null) return;
+    const stepEl = root.querySelector<HTMLElement>(
+      `[data-wizard-step="${this.wizardStep}"]`
+    );
+    if (stepEl === null) return;
+    const cta = stepEl.querySelector<HTMLButtonElement>('[data-wizard-cta]');
+    if (cta !== null && !cta.disabled) cta.focus();
+  }
+
+  /**
+   * Start-Erlebnis beenden (Task 25, „Später" bzw. Datei-Erfolg):
+   * Splash + Wizard schließen; No-File-Wasserzeichen, wenn noch keine
+   * Schematic geladen ist. Session-only — kein IDB-Schreiben.
+   */
+  private endStartExperience(): void {
+    this.hideSplash();
+    this.closeWizard();
+    this.syncSetupButton();
+    if (this.ast === null) {
+      this.showNoFile();
+    } else {
+      this.hideNoFile();
+    }
+  }
+
+  /**
+   * No-File-Wasserzeichen (Task 25, docs „Start-Erlebnis (Task 25)"):
+   * sichtbar genau dann, wenn keine Schematic geladen ist **und** das
+   * Start-Erlebnis (Splash + Wizard) geschlossen ist.
+   */
+  private showNoFile(): void {
+    const el = this.noFileEl;
+    if (el === null) return;
+    const visible =
+      this.ast === null &&
+      (this.splashEl === null || this.splashEl.hidden) &&
+      (this.wizardEl === null || this.wizardEl.hidden);
+    el.hidden = !visible;
+  }
+
+  /** No-File-Wasserzeichen ausblenden (Schematic geladen / Erlebnis offen). */
+  private hideNoFile(): void {
+    if (this.noFileEl !== null) this.noFileEl.hidden = true;
+  }
+
+  /**
+   * „Bibliothek einrichten" (Splash, Task 25): öffnet den Setup-Wizard
+   * (Reset auf Schritt 1) über dem Splash — statt des Settings-Fensters
+   * (docs „Start-Erlebnis (Task 25)").
+   */
+  private onSplashSetup = (): void => {
+    this.openWizard(1);
   };
 
-  /** Laufenden Pan beenden: `panning`-Klasse entfernen, Zustand leeren. */
+  /**
+   * „Schematic öffnen" (Splash, Task 25): primäre CTA; derselbe Pfad wie
+   * File→„Open…" (`onFileOpen`) — verstecktes `.asc`-`<input>` + `loadFile`.
+   */
+  private onSplashOpenSchematic = (): void => {
+    this.onFileOpen();
+  };
+
+  /**
+   * „Später" (Splash-Fußzeile + Wizard, Task 25): Start-Erlebnis beenden
+   * — Splash + Wizard schließen; Wasserzeichen bei `ast === null`.
+   * Session-only — kein IDB-Schreibzugriff: nächster App-Start zeigt es
+   * erneut.
+   */
+  private onSplashSkip = (): void => {
+    this.endStartExperience();
+  };
+
+  /** „Weiter" (Wizard Schritt 1): zu Schritt 2 (Quelle wählen). */
+  private onWizardNext = (): void => {
+    this.wizardStep = 2;
+    this.renderWizard();
+  };
+
+  /** „Zurück" (Wizard): Schritt 2 → 1; Fehler-Schritt 3 → 2. */
+  private onWizardBack = (): void => {
+    this.wizardStep = this.wizardStep === 3 ? 2 : 1;
+    this.wizardResult = null;
+    this.renderWizard();
+  };
+
+  /**
+   * „Verzeichnis wählen…" (Wizard Schritt 2, nur `canPickDirectory`):
+   * File System Access API (wie Settings-Pfad); Abbruch → **still**,
+   * Wizard bleibt in Schritt 2, kein Fehler (docs „Start-Erlebnis").
+   */
+  private onWizardPickDir = async (): Promise<void> => {
+    const pick = pickDirectory();
+    if (pick === null) return;
+    try {
+      const dir = await pick;
+      this.wizardSource = { kind: 'dir', handle: dir, name: dir.name };
+      this.renderWizard(); // „Import starten" wird aktiv
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
+      this.wizardSource = null;
+      this.renderWizard();
+      this.setError(typeof err === 'string' ? err : String(err));
+    }
+  };
+
+  /**
+   * „Zip-Datei wählen…" (Wizard Schritt 2): klickt den **eigenen**
+   * versteckten Zip-Input des Wizards (separat vom Settings-Zip-Input).
+   */
+  private openWizardZipPicker = (): void => {
+    if (this.wizardZipInputEl !== null) this.wizardZipInputEl.click();
+  };
+
+  /**
+   * Wizard-Zip (Task 25): Datei gewählt → Import **sofort** starten
+   * (`finalizeImport` mit `fromWizard`; Wizard geht zu Schritt 3,
+   * Erfolg/Fehler wie dort beschrieben).
+   */
+  private onWizardZipChange = (ev: Event): void => {
+    const input = ev.target as HTMLInputElement;
+    const file =
+      input.files !== null && input.files.length > 0 ? input.files[0] : null;
+    input.value = '';
+    if (file !== null) {
+      void this.finalizeImport(() => importFromZip(file), { fromWizard: true });
+    }
+  };
+
+  /**
+   * „Import starten" (Wizard Schritt 2): nur mit gewählter Quelle
+   * (Verzeichnispfad); Import läuft im Schritt 3, Ergebnis/Erfolg wie
+   * `finalizeImport` (docs „Start-Erlebnis (Task 25)").
+   */
+  private onWizardStartImport = (): void => {
+    const source = this.wizardSource;
+    if (source === null) return;
+    void this.finalizeImport(() => importFromDirectory(source.handle), {
+      fromWizard: true,
+    });
+  };
+
+  /* ------------------------------------------------------------------ *
+   * Menüleiste + Settings/Info-Fenster (Task 22)
+   * ------------------------------------------------------------------ */
+
+  /**
+   * Menü `name` (file/edit/view/help) umschalten: bereits offen →
+   * schließen; sonst öffnen und alle anderen Menüs schließen. Nicht
+   * modal — die Canvas bleibt bedienbar (docs „Menüleiste (Task 22)").
+   */
+  private openMenu(name: string): void {
+    const bar = this.menubarEl;
+    if (bar === null) return;
+    const panels = Array.from(bar.querySelectorAll<HTMLElement>('[data-menu-panel]'));
+    const own = panels.find((el) => el.getAttribute('data-menu-panel') === name);
+    if (own === undefined || own === null) return;
+    const willOpen = own.hidden;
+    for (const panel of panels) {
+      panel.hidden = !(panel === own && willOpen);
+    }
+  }
+
+  /** Alle offenen Menüs schließen (Klick außerhalb / nach Menü-Aktion). */
+  private closeMenus(): void {
+    const bar = this.menubarEl;
+    if (bar === null) return;
+    for (const panel of Array.from(bar.querySelectorAll<HTMLElement>('[data-menu-panel]'))) {
+      panel.hidden = true;
+    }
+  }
+
+  /**
+   * Klick außerhalb der Menüleiste → offenes Menü schließen (Task 22).
+   * Am `document`-Listener ist `ev.target` durch die Schatten-DOM
+   * *retargeted* (Host-Element), nicht der wirkliche Klick-Punkt:
+   * der liegt an `composedPath()[0]` — der wird daher geprüft.
+   */
+  private onDocClick = (ev: Event): void => {
+    const bar = this.menubarEl;
+    if (bar === null) return;
+    const first = ev.composedPath()[0];
+    if (first instanceof Node && bar.contains(first)) {
+      return;
+    }
+    this.closeMenus();
+  };
+
+  /** Escape (Task 22): Settings-Fenster → Info-Fenster → Menü — in dieser Priorität. */
+  private onDocKeydown = (ev: Event): void => {
+    if ((ev as Event & { key?: string }).key !== 'Escape') return;
+    if (this.settingsEl !== null && !this.settingsEl.hidden) {
+      this.closeSettings();
+      return;
+    }
+    if (this.infoEl !== null && !this.infoEl.hidden) {
+      this.closeInfo();
+      return;
+    }
+    this.closeMenus();
+  };
+
+  /** „Open…“ (File-Menü): verstecktes `.asc`-`<input>` (bestehender `onFileChange`-Pfad). */
+  private onFileOpen = (): void => {
+    if (this.ascInputEl !== null) this.ascInputEl.click();
+    this.closeMenus();
+  }
+
+  /** „Open Symbol…“ (File-Menü): verstecktes `.asy`-`<input>` (bestehender `loadAsyFile`-Pfad). */
+  private onFileOpenSymbol = (): void => {
+    if (this.asyInputEl !== null) this.asyInputEl.click();
+    this.closeMenus();
+  }
+
+  /** „Settings…“ (File-Menü): Settings-Fenster öffnen. */
+  private onFileSettings = (): void => {
+    this.openSettings();
+    this.closeMenus();
+  }
+
+  /** „Hinein zoomen“ (View-Menü, ersetzt den alten Zoom-Button `+`). */
+  private onViewZoomIn = (): void => {
+    this.zoomCenter(1.25);
+    this.closeMenus();
+  }
+
+  /** „Heraus zoomen“ (View-Menü, ersetzt den alten Zoom-Button `−`). */
+  private onViewZoomOut = (): void => {
+    this.zoomCenter(1 / 1.25);
+    this.closeMenus();
+  }
+
+  /** „1:1“ (View-Menü). */
+  private onViewReset = (): void => {
+    this.resetView(1);
+    this.closeMenus();
+  }
+
+  /** „An Fenster anpassen“ (View-Menü, ersetzt den alten Zoom-Button `Fit`). */
+  private onViewFit = (): void => {
+    this.fitView();
+    this.closeMenus();
+  }
+
+  /** „Info“ (Help-Menü): kleines Fenster mit Projekt-Info. */
+  private onHelpInfo = (): void => {
+    this.openInfo();
+    this.closeMenus();
+  }
+
+  /** Settings-Fenster öffnen; zuvor „Bibliothek“-Statuszeile aktualisieren. */
+  private openSettings(): void {
+    this.updateSettingsStatus();
+    if (this.settingsEl !== null) this.settingsEl.hidden = false;
+  }
+
+  /** Settings-Fenster schließen (Button oder Escape — Backdrop-Klick schließt nicht). */
+  private closeSettings(): void {
+    if (this.settingsEl !== null) this.settingsEl.hidden = true;
+  }
+
+  /** „Schließen“ (Settings-Fenster). */
+  private onSettingsClose = (): void => {
+    this.closeSettings();
+  }
+
+  /** Info-Fenster öffnen (Help → „Info“). */
+  private openInfo(): void {
+    if (this.infoEl !== null) this.infoEl.hidden = false;
+  }
+
+  /** Info-Fenster schließen. */
+  private closeInfo(): void {
+    if (this.infoEl !== null) this.infoEl.hidden = true;
+  }
+
+  /** „Schließen“ (Info-Fenster). */
+  private onInfoClose = (): void => {
+    this.closeInfo();
+  }
+
+  /**
+   * Statuszeile der Settings-Sektion „Bibliothek“ (Task 22, docs
+   * „Settings-Fenster (Task 22)"): `Bibliothek: <source> · <n> Symbole`
+   * inkl. Importdatum, sonst `keine Symbol-Bibliothek` (leere DB).
+   */
+  private updateSettingsStatus(): void {
+    const el = this.settingsStatusEl;
+    if (el === null) return;
+    const meta = this.libraryMeta;
+    if (meta === null) {
+      el.textContent = 'keine Symbol-Bibliothek';
+      return;
+    }
+    const date = new Date(meta.importedAt).toLocaleDateString('de-DE');
+    el.textContent = `Bibliothek: ${meta.source} · ${meta.parsed} Symbole · importiert: ${date}`;
+  }
+
+  /**
+   * Laufenden Pan/Pinch beenden: `panning`-Klasse entfernen,
+   * Pointer-State leeren.
+   */
   private endPan(): void {
     if (!this.panning) return;
     this.panning = false;
+    this.pointers.clear();
     this.lastClient = null;
+    this.pinchState = null;
     const svg = this.svgEl;
     if (svg !== null) svg.classList.remove('panning');
+  }
+
+  /**
+   * Die ersten beiden aktiven Pointer (Einfüge-Reihenfolge) = der
+   * Pinch-Gestus (Task 21); `null`, wenn weniger als zwei Pointer
+   * aktiv sind (dann: freies Ein-Finger-Pan).
+   */
+  private pinchPair(): [Point, Point] | null {
+    const it = this.pointers.keys();
+    const first = it.next();
+    const second = it.next();
+    if (first.done || second.done) return null;
+    const a = this.pointers.get(first.value);
+    const b = this.pointers.get(second.value);
+    if (a === undefined || b === undefined) return null;
+    return [a, b];
   }
 
   private parseViewBox(): ViewBox {
@@ -397,6 +901,9 @@ export class SchematicViewer {
           `Symbole: ${r.resolved}/${r.total} · ` +
           `${this.libraryTail()}`
       );
+      // Task 25: erfolgreicher `.asc`-Laden beendet das Start-Erlebnis
+      // (Splash + Wizard) und spült das No-File-Wasserzeichen.
+      this.endStartExperience();
     } catch (err) {
       // Fehler-Vertrag (docs): geworfener String enthält `line N: …`.
       // Das zuletzt erfolgreiche Rendering bleibt sichtbar.
@@ -490,33 +997,123 @@ export class SchematicViewer {
     if (file !== null) void this.loadFile(file);
   };
 
-  private onPointerDown = (ev: PointerEvent): void => {
-    if (ev.button !== 0 || this.svgEl === null || this.panning) return;
-    // Docs „Verhalten" → Pan/Zoom (Task 19): freies Drag-Pan für
-    // Maus/Stift/Touch mit der primären Button — die Space-Taste
-    // (Task-17-Gating) ist entfallen.
-    ev.preventDefault();
-    this.panning = true;
-    this.lastClient = { x: ev.clientX, y: ev.clientY };
+  /**
+   * Mittelpunkt + Distanz (je Client-Pixel) eines 2-Pointer-Paars;
+   * `null` bei degenerierter Geometrie (Distanz 0 oder nicht-finit) —
+   * dann wird die Pinch-Referenz beim ersten nicht-degeneraten Move gesetzt.
+   */
+  private pinchGeometry(pair: [Point, Point]): {
+    midPx: Point;
+    dist: number;
+  } | null {
+    const [a, b] = pair;
+    const dist = Math.hypot(b.x - a.x, b.y - a.y);
+    if (dist <= 0 || !Number.isFinite(dist)) return null;
+    return {
+      midPx: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      dist: dist,
+    };
+  }
+
+  /** `setPointerCapture` pro Finger (Task 21); stiller Fallback. */
+  private setPointerCaptureFinger(pointerId: number): void {
     const svg = this.svgEl;
-    svg.classList.add('panning');
-    if (typeof svg.setPointerCapture === 'function') {
-      try {
-        svg.setPointerCapture(ev.pointerId);
-      } catch (_err) {
-        // setPointerCapture nicht verfügbar → Drag läuft trotzdem.
+    if (svg === null || typeof svg.setPointerCapture !== 'function') {
+      return;
+    }
+    try {
+      svg.setPointerCapture(pointerId);
+    } catch (_err) {
+      // Capture verweigert (z. B. Pointer bereits abgelaufen) →
+      // der Gestus läuft ohne Capture trotzdem.
+    }
+  }
+
+  /** Capture eines Pointers lösen, falls vorhanden (stiller Fallback). */
+  private releasePointerCaptureFinger(pointerId: number): void {
+    const svg = this.svgEl;
+    if (
+      svg === null ||
+      typeof svg.hasPointerCapture !== 'function' ||
+      !svg.hasPointerCapture(pointerId) ||
+      typeof svg.releasePointerCapture !== 'function'
+    ) {
+      return;
+    }
+    svg.releasePointerCapture(pointerId);
+  }
+
+  private onPointerDown = (ev: PointerEvent): void => {
+    if (ev.button !== 0 || this.svgEl === null) return;
+    // Docs „Verhalten" → Pinch-Zoom (Task 21): drei+ Pointer ignoriert —
+    // die ersten beiden bleiben der Gestus.
+    if (this.panning && this.pointers.size >= 2) return;
+    if (this.pointers.has(ev.pointerId)) return;
+    if (!this.panning) {
+      // Gestus-Start (Task 19): freies Drag-Pan mit der primären Button,
+      // Space-Taste entfallen; 2. Finger beginnt den Pinch (Task 21).
+      this.panning = true;
+      this.svgEl.classList.add('panning');
+      this.pinchState = null;
+      this.lastClient = { x: ev.clientX, y: ev.clientY };
+    }
+    ev.preventDefault();
+    this.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (this.pointers.size === 2) {
+      // Pinch-Referenz (Task 21): das Distanz-Verhältnis startet bei 1
+      // ⇒ kein Sprung beim ersten Move; degenerierter Start (Distanz 0)
+      // wird beim Move initialisiert (`pinchState === null`).
+      const pair = this.pinchPair();
+      const geo = pair !== null ? this.pinchGeometry(pair) : null;
+      if (geo !== null) {
+        this.pinchState = {
+          prevMid: this.clientToViewBox(geo.midPx),
+          dist: geo.dist,
+          k: this.k,
+        };
       }
     }
+    this.setPointerCaptureFinger(ev.pointerId);
   };
 
   private onPointerMove = (ev: PointerEvent): void => {
-    if (!this.panning || this.lastClient === null || this.svgEl === null) {
+    if (!this.panning || this.svgEl === null) return;
+    if (!this.pointers.has(ev.pointerId)) return;
+    this.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (this.pointers.size >= 2) {
+      // Pinch (Task 21): Distanz-Verhältnis → `k`, Mittelpunkts-
+      // Verschiebung → 1:1-Pan; `pinchStep` (viewport.ts) komponiert
+      // beides mit Anker am Mittelpunkt.
+      const pair = this.pinchPair();
+      const geo = pair !== null ? this.pinchGeometry(pair) : null;
+      if (geo === null) return;
+      const mid = this.clientToViewBox(geo.midPx);
+      if (this.pinchState === null) {
+        // Referenz fehlte (degeneriertes Start-Down) → hier setzen.
+        this.pinchState = { prevMid: mid, dist: geo.dist, k: this.k };
+        return;
+      }
+      const k1 = clampK((this.pinchState.k * geo.dist) / this.pinchState.dist);
+      const t = pinchStep(
+        { x: this.tx, y: this.ty },
+        this.pinchState.k,
+        this.pinchState.prevMid,
+        mid,
+        k1
+      );
+      this.k = k1;
+      this.tx = t.x;
+      this.ty = t.y;
+      this.pinchState = { prevMid: mid, dist: geo.dist, k: k1 };
+      this.applyTransform();
       return;
     }
-    // 1:1 mit der Maus bei JEDEM Zoom-Faktor (Task 17): der Transform
-    // hängt am `<g class="viewport">`, also ist die CTM des SVG-Roots
-    // rein (nur viewBox→Screen). Δt in viewBox-Einheiten = Δclient / S,
+    // Ein Pointer: freies Pan (Task 19) — 1:1 mit der Maus bei JEDEM
+    // Zoom-Faktor (Task 17): der Transform hängt am
+    // `<g class="viewport">`, also ist die CTM des SVG-Roots rein
+    // (nur viewBox→Screen). Δt in viewBox-Einheiten = Δclient / S,
     // unabhängig von k (`panDelta` in `viewport.ts`).
+    if (this.lastClient === null) return;
     const ctm = this.svgEl.getScreenCTM();
     if (ctm === null) return;
     const d = panDelta(
@@ -531,14 +1128,27 @@ export class SchematicViewer {
   };
 
   private onPointerUp = (ev: PointerEvent): void => {
-    this.endPan();
-    if (
-      this.svgEl !== null &&
-      typeof this.svgEl.hasPointerCapture === 'function' &&
-      this.svgEl.hasPointerCapture(ev.pointerId)
-    ) {
-      this.svgEl.releasePointerCapture(ev.pointerId);
+    if (!this.panning || !this.pointers.has(ev.pointerId)) return;
+    this.releasePointerCaptureFinger(ev.pointerId);
+    this.pointers.delete(ev.pointerId);
+    if (this.pointers.size === 0) {
+      // Alle Finger hoch: Gestus endet vollständig (Kontrakt Tasks 17/19).
+      this.endPan();
+      return;
     }
+    // 2 → 1: Pinch endet; der überlebende Finger pannet **nahtlos**
+    // weiter (docs „Verhalten" → Pinch-Zoom): neuer Pan-Start = die
+    // aktuelle Position seines Pointers, keine Sprünge.
+    this.pinchState = null;
+    const survivor = this.pointers.values().next();
+    if (!survivor.done) {
+      this.lastClient = survivor.value;
+    }
+  };
+
+  /** `pointercancel`: gleiche Semantik wie `pointerup` (Task 21). */
+  private onPointerCancel = (ev: PointerEvent): void => {
+    this.onPointerUp(ev);
   };
 
   private onWheel = (ev: WheelEvent): void => {
@@ -551,66 +1161,147 @@ export class SchematicViewer {
   render() {
     return (
       <div class="viewer">
-        <div class="toolbar">
-          <label class="file-picker">
-            .asc laden:
-            <input type="file" accept=".asc" onChange={this.onFileChange} />
-          </label>
-          <label class="file-picker">
-            .asy laden:
-            <input type="file" accept=".asy" onChange={this.onFileChange} />
-          </label>
-          <span class="hint">oder hierher ziehen (.asc / .asy)</span>
-          <span class="library">
-            {this.canPickDirectory ? (
-              <button
-                type="button"
-                onClick={() => {
-                  void this.chooseDirectory();
-                }}
-              >
-                Verzeichnis…
-              </button>
-            ) : null}
-            <button type="button" onClick={() => this.openZipPicker()}>
-              Zip…
-            </button>
-            <input
-              type="file"
-              accept=".zip"
-              hidden
-              ref={(el) => {
-                this.zipInputEl = el;
-              }}
-              onChange={this.onZipChange}
-            />
+        {/* Menüleiste (Task 22, docs „Menüleiste (Task 22)"):
+            File · Edit · View · Help — nicht modal, imperativ per
+            `hidden` umgeschaltet (kein @State). */}
+        <div class="menubar">
+          <div class="menu">
             <button
               type="button"
+              class="menu-title"
               onClick={() => {
-                void this.removeLibrary();
+                this.openMenu('file');
               }}
             >
-              Bibliothek entfernen
+              File
             </button>
-          </span>
-          <div class="zoom">
-            <button type="button" title="Hineinzoomen" onClick={() => this.zoomCenter(1.25)}>
-              +
+            <ul class="menu-panel" data-menu-panel="file" hidden>
+              <li>
+                <button type="button" class="menu-item" onClick={this.onFileOpen}>
+                  Open…
+                </button>
+              </li>
+              <li>
+                <button type="button" class="menu-item" onClick={this.onFileOpenSymbol}>
+                  Open Symbol…
+                </button>
+              </li>
+              <li class="menu-separator" aria-hidden="true"></li>
+              <li>
+                <button type="button" class="menu-item" onClick={this.onFileSettings}>
+                  Settings…
+                </button>
+              </li>
+            </ul>
+          </div>
+          <div class="menu">
+            <button
+              type="button"
+              class="menu-title"
+              onClick={() => {
+                this.openMenu('edit');
+              }}
+            >
+              Edit
             </button>
-            <button type="button" title="Herauszoomen" onClick={() => this.zoomCenter(1 / 1.25)}>
-              −
+            {/* Platzhalter (Task 22, docs „Edit"): noch keine Einträge. */}
+            <ul class="menu-panel" data-menu-panel="edit" hidden></ul>
+          </div>
+          <div class="menu">
+            <button
+              type="button"
+              class="menu-title"
+              onClick={() => {
+                this.openMenu('view');
+              }}
+            >
+              View
             </button>
-            <button type="button" title="1:1" onClick={() => this.resetView(1)}>
-              1:1
+            <ul class="menu-panel" data-menu-panel="view" hidden>
+              <li>
+                <button type="button" class="menu-item" onClick={this.onViewZoomIn}>
+                  Hinein zoomen
+                </button>
+              </li>
+              <li>
+                <button type="button" class="menu-item" onClick={this.onViewZoomOut}>
+                  Heraus zoomen
+                </button>
+              </li>
+              <li>
+                <button type="button" class="menu-item" onClick={this.onViewReset}>
+                  1:1
+                </button>
+              </li>
+              <li>
+                <button type="button" class="menu-item" onClick={this.onViewFit}>
+                  An Fenster anpassen
+                </button>
+              </li>
+            </ul>
+          </div>
+          <div class="menu">
+            <button
+              type="button"
+              class="menu-title"
+              onClick={() => {
+                this.openMenu('help');
+              }}
+            >
+              Help
             </button>
-            <button type="button" title="Fit" onClick={() => this.fitView()}>
-              Fit
-            </button>
+            <ul class="menu-panel" data-menu-panel="help" hidden>
+              <li>
+                <button type="button" class="menu-item" onClick={this.onHelpInfo}>
+                  Info
+                </button>
+              </li>
+            </ul>
           </div>
         </div>
-        <div class="status" hidden>
-          Bereit — .asc-Schematic oder .asy-Symbol per Picker oder hierher ziehen.
-        </div>
+        {/* Versteckte File-Inputs (Task 22): „Open…" (`.asc`),
+            „Open Symbol…“ (`.asy`) — bestehende `onFileChange`-/
+            `loadFile`-/`loadAsyFile`-Pfade; „Zip…“ (`.zip`). */}
+        <input
+          type="file"
+          accept=".asc"
+          hidden
+          ref={(el) => {
+            this.ascInputEl = el;
+          }}
+          onChange={this.onFileChange}
+        />
+        <input
+          type="file"
+          accept=".asy"
+          hidden
+          ref={(el) => {
+            this.asyInputEl = el;
+          }}
+          onChange={this.onFileChange}
+        />
+        <input
+          type="file"
+          accept=".zip"
+          hidden
+          ref={(el) => {
+            this.zipInputEl = el;
+          }}
+          onChange={this.onZipChange}
+        />
+        {/* Versteckter Zip-Input des Setup-Wizards (Task 25) — separat
+            vom Settings-Zip-Input, per `data-wizard-zip` eindeutig
+            adressierbar. */}
+        <input
+          type="file"
+          accept=".zip"
+          hidden
+          data-wizard-zip
+          ref={(el) => {
+            this.wizardZipInputEl = el;
+          }}
+          onChange={this.onWizardZipChange}
+        />
         <div class="error-panel" hidden></div>
         <div class="canvas" onDragOver={this.onDragOver} onDrop={this.onDrop}>
           <svg
@@ -620,45 +1311,226 @@ export class SchematicViewer {
             onPointerDown={this.onPointerDown}
             onPointerMove={this.onPointerMove}
             onPointerUp={this.onPointerUp}
+            onPointerCancel={this.onPointerCancel}
             onWheel={this.onWheel}
           ></svg>
+          {/* No-File-Wasserzeichen (Task 25): zentriert über der Canvas,
+              `pointer-events:none`, imperativ per `hidden` (kein @State). */}
+          <div class="no-file" hidden>keine Datei geladen</div>
         </div>
-        {/* Start-Prompt (Task 20): nur am App-Start ohne Bibliothek sichtbar —
-            imperativ via `data-prompt`-Ref umgeschaltet (kein @State). */}
-        <div class="prompt-overlay" data-prompt hidden>
+        {/* Statusleiste ganz unten (Task-22-Nachtrag, User-Request
+            2026-11-28): wie in Desktop-Anwendungen — im Shadow-DOM
+            **nach** der Canvas; `.canvas` füllt als `flex:1` den Raum
+            zwischen Menüleiste und Statusleiste. */}
+        <div class="status" hidden>
+          Bereit — .asc-Schematic oder .asy-Symbol per File-Menü laden.
+        </div>
+        {/* Start-Erlebnis (Task 25): Splash-Karte mit hero-Strip — immer
+            am App-Start, imperativ via `data-splash`-Ref umgeschaltet
+            (kein @State); Setup-Wizard liegt darüber; docs
+            „Start-Erlebnis (Task 25)". */}
+        <div class="splash-overlay" data-splash hidden>
           <div
-            class="prompt"
+            class="splash"
             role="dialog"
             aria-modal="true"
-            aria-labelledby="prompt-title"
+            aria-labelledby="splash-title"
           >
-            <h2 class="prompt-title" id="prompt-title">
-              Keine Symbol-Bibliothek geladen
-            </h2>
-            <p class="prompt-text">
-              Noch keine .asy-Symbole importiert — .asc-Schematics sehen
-              ohne Bibliothek nur Platzhalter-Boxen. Jetzt importieren:
-            </p>
-            <div class="prompt-actions">
-              {this.canPickDirectory ? (
+            <div class="splash-hero">
+              <img
+                class="splash-hero-img"
+                src="splash/splash.png"
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                onError={() => {
+                  // Fallback (docs): Bild fehlt → hero-Strip `hidden`;
+                  // Karte bleibt mit der CSS-Fläche lesbar.
+                  if (this.splashHeroEl !== null) this.splashHeroEl.hidden = true;
+                }}
+              />
+            </div>
+            <div class="splash-body">
+              <h1 class="splash-title" id="splash-title">webspice</h1>
+              <p class="splash-claim">
+                LTspice-Schematics im Browser — .asc öffnen, .asy-Symbole
+                importieren.
+              </p>
+              <div class="splash-actions">
                 <button
                   type="button"
-                  class="prompt-primary"
+                  class="splash-primary"
+                  onClick={this.onSplashOpenSchematic}
+                >
+                  Schematic öffnen
+                </button>
+                <button
+                  type="button"
+                  class="splash-setup"
+                  data-splash-setup
+                  onClick={this.onSplashSetup}
+                >
+                  Bibliothek einrichten
+                </button>
+              </div>
+              <div class="splash-footer">
+                <button type="button" class="splash-skip" onClick={this.onSplashSkip}>
+                  Später
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        {/* Setup-Wizard (Task 25): 3 Schritte über dem Splash (`z-index:20`),
+            imperativ per `hidden` + `renderWizard()` (kein @State); kein
+            Escape-/Backdrop-Schließen. Schritt-2-Quelle: Verzeichnis (nur
+            `canPickDirectory`) oder Zip (eigener Input). */}
+        <div class="wizard-overlay" data-wizard hidden>
+          <div
+            class="wizard"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="wizard-title"
+          >
+            <h2 class="wizard-title" id="wizard-title">
+              Bibliothek einrichten
+            </h2>
+            <div class="wizard-step" data-wizard-step="1">
+              <p class="wizard-text">
+                Lege deine LTspice-Symbol-Bibliothek an: ein Verzeichnis
+                oder ein Zip-Archiv mit `.asy`-Dateien. Der Import ersetzt
+                eine bisherige Bibliothek vollständig.
+              </p>
+              <div class="wizard-footer">
+                <button
+                  type="button"
+                  class="wizard-quiet"
+                  onClick={this.onSplashSkip}
+                >
+                  Später
+                </button>
+                <button
+                  type="button"
+                  class="wizard-primary"
+                  data-wizard-cta
+                  onClick={this.onWizardNext}
+                >
+                  Weiter
+                </button>
+              </div>
+            </div>
+            <div class="wizard-step" data-wizard-step="2" hidden>
+              <p class="wizard-text">Quelle für den Symbol-Import wählen:</p>
+              <div class="wizard-actions">
+                {this.canPickDirectory ? (
+                  <button type="button" onClick={this.onWizardPickDir}>
+                    Verzeichnis wählen…
+                  </button>
+                ) : null}
+                <button type="button" onClick={this.openWizardZipPicker}>
+                  Zip-Datei wählen…
+                </button>
+              </div>
+              <div class="wizard-footer">
+                <button type="button" onClick={this.onWizardBack}>
+                  Zurück
+                </button>
+                <button
+                  type="button"
+                  class="wizard-primary"
+                  data-wizard-cta
+                  data-wizard-start
+                  disabled
+                  onClick={this.onWizardStartImport}
+                >
+                  Import starten
+                </button>
+              </div>
+            </div>
+            <div class="wizard-step" data-wizard-step="3" hidden>
+              <p class="wizard-status" data-wizard-status>
+                Import läuft…
+              </p>
+              <p class="wizard-error-text" data-wizard-error hidden></p>
+              <div class="wizard-footer" data-wizard-foot3 hidden>
+                <button type="button" onClick={this.onWizardBack}>
+                  Zurück
+                </button>
+                <button
+                  type="button"
+                  class="wizard-primary"
+                  data-wizard-cta
+                  onClick={this.onSplashSkip}
+                >
+                  Später
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        {/* Settings-Fenster (Task 22, docs „Settings-Fenster (Task 22)"):
+            modal, imperativ per `hidden` umgeschaltet (kein @State);
+            „Schließen“-Button + Escape schließen, Backdrop-Klick
+            schließt **nicht** (Task-20-Entscheidung). */}
+        <div class="settings-overlay" data-settings hidden>
+          <div
+            class="settings"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settings-title"
+          >
+            <h2 class="settings-title" id="settings-title">
+              Settings
+            </h2>
+            <section class="settings-section">
+              <h3 class="settings-section-title">Bibliothek</h3>
+              <p class="settings-status" data-settings-status></p>
+              <div class="settings-actions">
+                {this.canPickDirectory ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void this.chooseDirectory();
+                    }}
+                  >
+                    Verzeichnis…
+                  </button>
+                ) : null}
+                <button type="button" onClick={() => this.openZipPicker()}>
+                  Zip…
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
-                    void this.chooseDirectory();
+                    void this.removeLibrary();
                   }}
                 >
-                  Verzeichnis öffnen
+                  Bibliothek entfernen
                 </button>
-              ) : null}
-              <button type="button" onClick={() => this.openZipPicker()}>
-                Zip bereitstellen
+              </div>
+            </section>
+            <div class="settings-footer">
+              <button type="button" class="settings-close" onClick={this.onSettingsClose}>
+                Schließen
               </button>
             </div>
-            <div class="prompt-footer">
-              <span class="prompt-error" data-prompt-error hidden></span>
-              <button type="button" class="prompt-skip" onClick={this.onPromptSkip}>
-                Später
+          </div>
+        </div>
+        {/* Info-Fenster (Task 22, Help → „Info“): kleines Fenster mit
+            Projekt-Info; „Schließen“-Button + Escape schließen. */}
+        <div class="info-overlay" data-info hidden>
+          <div class="info" role="dialog" aria-modal="true" aria-labelledby="info-title">
+            <h2 class="info-title" id="info-title">
+              Info
+            </h2>
+            <p class="info-text">
+              webspice — LTspice-Schematics (.asc) und Symbole (.asy) im Browser:
+              Rust-Parser als WASM, reiner SVG-Renderer, Nutzer-Symbolbibliothek
+              (IndexedDB).
+            </p>
+            <div class="info-footer">
+              <button type="button" class="info-close" onClick={this.onInfoClose}>
+                Schließen
               </button>
             </div>
           </div>

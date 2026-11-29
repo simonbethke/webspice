@@ -10,62 +10,87 @@
   width: 100%;
   height: 100%;
   min-height: 0;
-  /* Task 20: Bezugspunkt für das Start-Prompt-Overlay (`.prompt-overlay`). */
+  /* Task 23: Bezugspunkt für das Splash-Screen-Overlay (`.splash-overlay`). */
   position: relative;
 }
 
-.toolbar {
+/* ---- Task 22: Menüleiste (docs „Menüleiste (Task 22)") ---- */
+
+.menubar {
   display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 8px 12px;
+  padding: 0 8px;
   border-bottom: 1px solid #dddddd;
   background: #f7f7f7;
   font-size: 14px;
 }
 
-.hint {
-  color: #666666;
+.menu {
+  position: relative;
 }
 
-.library {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: 12px;
-  padding-left: 12px;
-  border-left: 1px solid #dddddd;
-}
-
-.library button {
-  padding: 4px 8px;
+.menu-title {
+  padding: 6px 10px;
   font-size: 14px;
+  background: none;
+  border: none;
+  cursor: pointer;
 }
 
-.zoom {
-  display: flex;
-  gap: 4px;
-  margin-left: auto;
+/* Hover-Highlight (Task-22-Nachtrag, User-Request 2026-11-28): */
+.menu-title:hover {
+  background: #d9e6d9;
 }
 
-.zoom button {
-  min-width: 34px;
-  padding: 4px 8px;
+.menu-panel {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  min-width: 180px;
+  background: #ffffff;
+  border: 1px solid #cccccc;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+}
+
+/* Position/List-Styles überschreiben die UA-`[hidden]`-Regel — explizit: */
+.menu-panel[hidden] {
+  display: none;
+}
+
+.menu-item {
+  display: block;
+  width: 100%;
+  padding: 6px 16px;
   font-size: 14px;
+  font-family: inherit;
+  text-align: left;
+  background: none;
+  border: none;
+  cursor: pointer;
 }
 
-.file-picker {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.menu-separator {
+  height: 1px;
+  margin: 4px 8px;
+  background: #dddddd;
 }
 
+/* Hover-Highlight (Task-22-Nachtrag, User-Request 2026-11-28): */
+.menu-item:hover {
+  background: #d9e6d9;
+}
+
+/* Statusleiste ganz unten (Task-22-Nachtrag): im DOM nach der Canvas,
+   daher obere Kante — untere Kante ist die Fensterkante. */
 .status {
   padding: 6px 12px;
   font-family: ui-monospace, Consolas, monospace;
   font-size: 12px;
   background: #eef6ee;
-  border-bottom: 1px solid #cccccc;
+  border-top: 1px solid #cccccc;
 }
 
 .error-panel {
@@ -82,6 +107,27 @@
   min-height: 0;
   overflow: hidden;
   background: #ffffff;
+  /* Task 25: Bezugspunkt für das No-File-Wasserzeichen (`.no-file`). */
+  position: relative;
+}
+
+/* No-File-Wasserzeichen (Task 25, docs „Start-Erlebnis (Task 25)"):
+   zentriert über der Canvas, dezent, reaktionstot. */
+.no-file {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  color: #9a9a9a;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+}
+
+/* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+.no-file[hidden] {
+  display: none;
 }
 
 svg {
@@ -101,63 +147,100 @@ svg.panning {
   cursor: grabbing;
 }
 
-/* ---- Task 20: Start-Prompt (docs „Start-Prompt (Task 20)") ---- */
+/* ---- Task 25: Start-Erlebnis — Splash (docs „Start-Erlebnis (Task 25)") ---- */
 
-.prompt-overlay {
+.splash-overlay {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(0, 0, 0, 0.35);
+  background: linear-gradient(180deg, #f7f9f8 0%, #edf1ef 100%);
   z-index: 10;
 }
 
-/* `display:flex` übersteuert das UA-`[hidden]`-Regeln — explizit: */
-.prompt-overlay[hidden] {
+/* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+.splash-overlay[hidden] {
   display: none;
 }
 
-.prompt {
+/* Karte (Task 25): hero-Strip oben, Body darunter; `overflow:hidden`
+   schneidet die hero-Strip-Ecken an der Kartenrundung. */
+.splash {
   background: #ffffff;
-  border: 1px solid #cccccc;
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-  width: min(420px, 100%);
-  padding: 16px 20px 12px;
+  border: 1px solid #d8dedb;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(40, 60, 50, 0.14);
+  width: min(480px, 100%);
+  overflow: hidden;
+  text-align: left;
 }
 
-.prompt-title {
-  margin: 0 0 8px;
-  font-size: 16px;
+/* Hero-Strip (Task 25): 2:1-Crop von `splash/splash.png`; fehlt das
+   Bild (onerror → `hidden`), bleibt die dunkle Grundfläche. */
+.splash-hero {
+  aspect-ratio: 2 / 1;
+  width: 100%;
+  overflow: hidden;
+  background: #10251a;
+}
+
+.splash-hero[hidden] {
+  display: none;
+}
+
+.splash-hero-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.splash-body {
+  padding: 20px 22px 14px;
+}
+
+.splash-title {
+  margin: 0;
+  font-size: 20px;
   font-weight: 600;
 }
 
-.prompt-text {
-  margin: 0 0 12px;
+.splash-claim {
+  margin: 0 0 14px;
   font-size: 13px;
+  line-height: 1.45;
   color: #444444;
 }
 
-.prompt-actions {
+.splash-actions {
   display: flex;
   gap: 8px;
   margin-bottom: 12px;
 }
 
-.prompt-actions button {
+.splash-actions button {
   padding: 6px 12px;
   font-size: 14px;
 }
 
-.prompt-actions button.prompt-primary {
+/* Primäre CTA „Schematic öffnen" (Task 25). */
+.splash-actions button.splash-primary {
   background: #1a6b3c;
   border-color: #145430;
   color: #ffffff;
 }
 
-.prompt-footer {
+/* Sekundär „Bibliothek einrichten" (Task 25); `hidden`, wenn die
+   Bibliothek bereits importiert ist (`syncSetupButton`). */
+.splash-actions button.splash-setup {
+  background: #ffffff;
+  border-color: #1a6b3c;
+  color: #1a6b3c;
+}
+
+.splash-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -166,20 +249,257 @@ svg.panning {
   padding-top: 8px;
 }
 
-.prompt-error {
-  color: #c62828;
-  font-size: 12px;
-  font-family: ui-monospace, Consolas, monospace;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.prompt-skip {
+.splash-skip {
+  flex: none;
   padding: 0;
   font-size: 12px;
   color: #666666;
   text-decoration: underline;
   background: none;
   border: none;
+}
+
+/* ---- Task 25: Setup-Wizard (über dem Splash, `z-index:20`) ---- */
+
+.wizard-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 20;
+}
+
+/* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+.wizard-overlay[hidden] {
+  display: none;
+}
+
+.wizard {
+  background: #ffffff;
+  border: 1px solid #cccccc;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  width: min(480px, 100%);
+  padding: 16px 20px 12px;
+}
+
+.wizard-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.wizard-text {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #444444;
+}
+
+/* Sekundäre Aktions-Buttons („Verzeichnis wählen…", „Zip-Datei wählen…");
+   `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+.wizard-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.wizard-actions[hidden] {
+  display: none;
+}
+
+.wizard-actions button {
+  padding: 6px 12px;
+  font-size: 14px;
+  background: #ffffff;
+  border-color: #cccccc;
+  color: #444444;
+}
+
+.wizard-status {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #444444;
+}
+
+/* Rote Fehler-Zeile (Schritt 3, nur im Fehlerfall sichtbar). */
+.wizard-error-text {
+  margin: 0 0 8px;
+  color: #c62828;
+  font-size: 12px;
+  font-family: ui-monospace, Consolas, monospace;
+  white-space: pre-wrap;
+}
+
+/* Footer (alle Schritte); „Später" (links) + CTA (rechts): */
+.wizard-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid #eeeeee;
+  padding-top: 8px;
+}
+
+/* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+.wizard-footer[hidden] {
+  display: none;
+}
+
+.wizard-footer button {
+  padding: 6px 12px;
+  font-size: 14px;
+}
+
+/* Primär (grün, wie `.splash-primary`): „Weiter", „Import starten",
+   Schritt-3-„Später". */
+.wizard button.wizard-primary {
+  background: #1a6b3c;
+  border-color: #145430;
+  color: #ffffff;
+}
+
+.wizard button.wizard-primary:disabled {
+  background: #b9cabc;
+  border-color: #b9cabc;
+  color: #ffffff;
+}
+
+/* Sekundär („Später" Schritt 1, „Zurück"/nicht-grüne CTA-Nahe): */
+.wizard button.wizard-quiet {
+  background: #ffffff;
+  border-color: #cccccc;
+  color: #444444;
+}
+
+/* ---- Task 22: Settings-Fenster (docs „Settings-Fenster (Task 22)") ---- */
+
+.settings-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 30;
+}
+
+/* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+.settings-overlay[hidden] {
+  display: none;
+}
+
+.settings {
+  background: #ffffff;
+  border: 1px solid #cccccc;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  width: min(440px, 100%);
+  padding: 16px 20px 12px;
+}
+
+.settings-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.settings-section {
+  border-top: 1px solid #eeeeee;
+  padding-top: 8px;
+  margin-bottom: 12px;
+}
+
+.settings-section-title {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.settings-status {
+  margin: 0 0 10px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  color: #444444;
+}
+
+.settings-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.settings-actions button {
+  padding: 6px 12px;
+  font-size: 14px;
+}
+
+.settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid #eeeeee;
+  padding-top: 8px;
+}
+
+.settings-close {
+  padding: 6px 12px;
+  font-size: 14px;
+}
+
+/* ---- Task 22: Info-Fenster (Help → „Info") ---- */
+
+.info-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 30;
+}
+
+/* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+.info-overlay[hidden] {
+  display: none;
+}
+
+.info {
+  background: #ffffff;
+  border: 1px solid #cccccc;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  width: min(380px, 100%);
+  padding: 16px 20px 12px;
+}
+
+.info-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.info-text {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #444444;
+}
+
+.info-footer {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid #eeeeee;
+  padding-top: 8px;
+}
+
+.info-close {
+  padding: 6px 12px;
+  font-size: 14px;
 }

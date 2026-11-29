@@ -14,8 +14,6 @@ Restliche visuelle Abweichungen des Web-Renderers gegenüber Original-LTspice (R
 - **Pfad**: Projekt = `D:\rust\webspice` 
 - **Aktive Symbol-Library**: `web\webspice-symbols\` (18 .asy) — bestätigt per
   `stencil.config.ts:16` (`src: '../webspice-symbols'`) und Fetch-URL im schematic-viewer.
-- **Stale Duplikat**: `web\weaspice-symbols\` (a statt b, 18 Dateien, identisch außer res.asy)
-  → nicht geladen, Deletion-Kandidat (Nutzer abnicken).
 - **MD5-Vergleich** (korpus `sym\` vs. aktive Lib):
   - cap.asy, ind.asy, diode.asy, voltage.asy: **byte-identisch** mit Korpus ✓ (schon Originale).
   - res.asy aktiv = **525 B selbstgebautes Zigzag** ≠ `sym\res.asy` (429 B, EU-Rechteck,

@@ -420,6 +420,7 @@ web/
 ├── normalize-wasm.cjs                  # WASM-Build → web/wasm/ normalisieren
 ├── copy-index.cjs                      # index.html → web/www/ kopieren (nach stencil build)
 ├── wasm/                               # normalisiertes WASM-Paket (committed)
+├── splash/                             # Splash-Hero-Bild splash.png (Task 25; 1600×800, 2:1, finales Bild; s. „Start-Erfahrung")
 ├── webspice-symbols/                   # lokale Import-Quelle (untracked, gitignored; s. „Nutzer-Symbolbibliothek (Web)")
 └── src/
     ├── app.tsx                         # <app-root> → <schematic-viewer>
@@ -435,15 +436,39 @@ web/
     │   ├── render.ts                   # PURE: AST → SVG-DOM
     │   └── render.spec.ts              # jsdom-Unit-Tests
     └── components/core/schematic-viewer/
-        ├── schematic-viewer.tsx        # Filepicker, DropZone, Bibliothek-Buttons (Verzeichnis/Zip/entfernen), Status, Error-Panel, Pan/Zoom (freies Drag, Task 19)
+        ├── schematic-viewer.tsx        # Start-Erfahrung: Splash (Hero-Strip, Task 25) + Setup-Wizard (Verzeichnis/Zip) + No-File-Hinweis (löst Task 23/20 ab) + Menüleiste File/Edit/View/Help + Settings-Fenster (Bibliothek, Task 22), DropZone, Status, Error-Panel, Pan/Zoom (freies Drag, Task 19; 2-Finger-Pinch, Task 21)
         ├── schematic-viewer.css
-        ├── schematic-viewer.spec.ts    # Spec-Tests: freies Pan-Start/Ende, 1:1-Pan-Mathematik (Task 17, 19), Start-Prompt (Task 20)
-        ├── viewport.ts                 # PURE: Pan/Zoom-Viewport-Mathmetik (Task 17)
-        └── viewport.spec.ts            # Unit-Tests: Pan-Delta, Zoom-Anker, Fit (Task 17)
+        ├── schematic-viewer.spec.ts    # Spec-Tests: freies Pan-Start/Ende, 1:1-Pan-Mathematik (Task 17, 19), Pinch (Task 21), Start-Erfahrung: Splash + Wizard + No-File (Task 25, löst 23/20 ab), Menü + Settings (Task 22)
+        ├── viewport.ts                 # PURE: Pan/Zoom-Viewport-Mathmetik (Task 17, + pinchStep Task 21)
+        └── viewport.spec.ts            # Unit-Tests: Pan-Delta, Zoom-Anker, Fit (Task 17), pinchStep (Task 21)
 ```
 
 ### Verhalten `<schematic-viewer>`
-- Filepicker (`accept=".asc"`) + DropZone; Laden:
+- **Menüleiste (Task 22)** statt Toolbar: `File · Edit · View · Help`
+  über der Canvas. Die Dropzone (Canvas als Drop-Ziel) bleibt, die
+  sichtbare Dropzone-Hinweiszeile ist entfernt (User-Request 2026-11-28).
+  Menütitel und -Einträge erhalten ein **Hover-Highlight** (User-Request).
+  Öffnen per Klick auf einen Menüpunkt; Schließen per Klick außerhalb
+  **oder** Escape — nicht modal, blockiert die Canvas nicht.
+  - **File**: „Open…" (verstecktes `<input accept=".asc">`, bestehender
+    `onFileChange`/`loadFile`-Pfad), „Open Symbol…" (verstecktes
+    `<input accept=".asy">`, bestehender `loadAsyFile`-Pfad), Trennlinie,
+    „Settings…" (öffnet das Settings-Fenster).
+  - **Edit**: Platzhalter (öffnet leer, noch keine Einträge, Task 23+).
+  - **View**: „Hinein zoomen", „Heraus zoomen", „1:1",
+    „An Fenster anpassen" (ersetzt die alten Zoom-Buttons `+`/`−`/`1:1`/`Fit`).
+  - **Help**: „Info" → kleines Modal-Fenster (Projekt-Info).
+- **Settings-Fenster (Task 22)**: Modal-Overlay (`.settings-overlay`)
+  mit einer Sektion **„Bibliothek"** — Statuszeile
+  (`Bibliothek: <source> · <n> Symbole` inkl. Importdatum bzw.
+  `keine Symbol-Bibliothek` + Importdatum, wenn vorhanden), Aktionen
+  „Verzeichnis…" (nur wenn `canPickDirectory`), „Zip…" (klickt das
+  versteckte `.zip`-`<input>`, bestehender `onZipChange`-Pfad) und
+  „Bibliothek entfernen" — exakt die bestehenden Handler
+  `chooseDirectory`/`openZipPicker`/`removeLibrary`. Schließen über
+  Button **oder** Escape; **Backdrop-Klick schließt nicht**
+  (Task-20-Entscheidung).
+- `.asc` laden per „Open…" (File-Menü) + DropZone; Laden:
   `file.arrayBuffer()` → `Uint8Array` → WASM `parse()` → `JSON.parse`
 - `.asy`-Symbolauflösung (Abschnitte „Symbol-Rendering (.asy)" und
   „Nutzer-Symbolbibliothek (Web)"): beim Start wird die
@@ -455,10 +480,13 @@ web/
   Zählungen wires/flags/bustaps/symbols/texts/graphics, zusätzlich
   Symbol-Auflösung: `<aufgelöst>/<gesamt>`, und am Ende das
   Bibliotheks-Label (`Bibliothek: <source> · <n> Symbole`, bzw.
-  `keine Symbol-Bibliothek`, wenn keine importiert)
-- Bibliotheks-Aktionen (Task 15): Buttons „Verzeichnis…" (nur wenn
-  `showDirectoryPicker` existiert), „Zip…" (`accept=".zip"`) und
-  „Bibliothek entfernen"; Status nach Import:
+  `keine Symbol-Bibliothek`, wenn keine importiert) — als
+  **Statusleiste ganz unten** in der Viewer-Fläche (im DOM direkt nach
+  der Canvas, wie in Desktop-Anwendungen; User-Request 2026-11-28,
+  bisher lag sie direkt unter der Menüleiste)
+- Bibliotheks-Verwaltung (Task 15, seit Task 22 im Settings-Fenster,
+  s. oben): „Verzeichnis…" (nur wenn `showDirectoryPicker` existiert),
+  „Zip…" (`accept=".zip"`) und „Bibliothek entfernen"; Status nach Import:
   `Bibliothek: <source> · <n> Symbole`; App-Start: leere DB →
   `keine Symbol-Bibliothek`, sonst das Bibliotheks-Label; Details
   s. Abschnitt „Nutzer-Symbolbibliothek (Web)"
@@ -474,46 +502,119 @@ web/
   Pointer-Up beendet ihn; Drag bewegt die Ansicht **1:1 mit der Maus**,
   unabhängig vom Zoom-Faktor und überall auf der Canvas (auch weiße
   Ränder); nicht-primäre Buttons (1/2) pannen nicht (Task 17/19).
-  Wheel um den Cursor, Buttons `+`, `−`, `1:1`, `Fit`;
+  Wheel um den Cursor, Zoom-Aktionen im **View-Menü** („Hinein zoomen"/
+   „Heraus zoomen"/„1:1"/„An Fenster anpassen", Task 22 — ersetzt die
+   alten Toolbar-Buttons `+`/`−`/`1:1`/`Fit`);
   umgesetzt als `transform: translate(…) scale(k)` auf
   `<g class="viewport">` (k geklemmt auf 0.1 … 50). Die Viewport-
   Mathematik (Pan-Delta, Zoom-Target, Fit/Center) liegt in der puren
   `viewport.ts`-Funktion (s. „Struktur"); Wheel-Zoom hält den
   Cursor-Punkt fix (Invariant `(r−t)/k` über Zoom-Schritte, Task 17).
+- **Pinch-Zoom (Touch, Task 21)**: zwei Finger auf der Canvas —
+  `k` aus dem **Distanz-Verhältnis** der zwei aktiven Pointer zwischen
+  den Gestus-Schritten, Ankerpunkt = **Mittelpunkt** beider Finger;
+  eine gleichzeitige Verschiebung des Mittelpunkts **pannt** die
+  Ansicht dabei (beide Komponenten in einem Gestus, wie auf
+  Standard-Touch-Oberflächen). Ein Finger = freies Pan (Bestand Tasks
+  17/19); drei+ Pointer werden ignoriert (kein Abbruch/keine NaN —
+  die ersten beiden bleiben der Gestus). `pointerup`/`pointercancel`
+  beendet den Pinch; bleibt genau ein Finger, pannet dieser nahtlos
+  weiter (neuer Startpunkt, keine Sprünge). `k` wird wie überall auf
+  0.1 … 50 geklemmt (`clampK`); der Anker gilt für den *tatsächlich
+  geklemmten* Verhältniswert (keine Anker-Drift an der Klemm-Grenze).
+  Die pure Funktion `pinchStep(t, k0, prevMid, mid, k1)` in
+  `viewport.ts` (s. „Struktur") liefert die neue Translation
+  `t' = mid − (k1/k0)·(prevMid − t)` (Invariant: der Content-Punkt
+  unter dem alten Mittelpunkt bleibt unter dem neuen). Die Pointer-
+  Zustands-Map `pointerId → {x,y}` teilen sich Pan- und Pinch-Pfad;
+  `setPointerCapture` pro Finger. Während des Gestus `svg.panning`
+  (Cursor `grabbing`) — keine neuen Cursor-Zustände.
 
-### Start-Prompt (Task 20)
-- **Nur am App-Start** und **nur wenn IndexedDB keine
-  Symbol-Bibliothek enthält** (`loadLibrary().meta === null` nach dem
-  sauberen Start-Laden): ein zentriertes, modales Dialog-Fenster über
-  der Canvas — Titel „Keine Symbol-Bibliothek geladen", Text mit den
-  zwei Aktionen **„Verzeichnis öffnen"** (Button, nur wenn
-  `showDirectoryPicker` verfügbar, wie der Toolbar-Button
-  „Verzeichnis…") und **„Zip bereitstellen"** (Button, `accept=".zip"`)
-  + ein kleiner Skip-Link „Später" unten im Dialog (einziger Ausweg
-  neben einem erfolgreichen Import).
-- „Verzeichnis öffnen" = exakt derselbe Pfad wie der Toolbar-Button
-  (`chooseDirectory`); „Zip bereitstellen" = `openZipPicker()` (geheimes
-  `<input type="file" accept=".zip">`); beide nutzen das bereits
-  bestehende Import-Fehler-Verhalten der Library.
-- Erfolgreicher Import (Verzeichnis **oder** Zip) → Prompt wird
-  ausgeblendet, Statuszeile zeigt `Bibliothek: <source> · <n> Symbole`.
-- Fehlgeschlagener Import (z. B. „defekte Zip-Datei") → Prompt **bleibt
-  offen**; zusätzlich eine rote Fehler-Zeile
-  (`[data-prompt-error]`, `String(err)`) direkt in der Dialog-Fußzeile
-  neben „Später"; das Haupt-Fehler-Panel bleibt unverändert. Der Nutzer
-  kann direkt erneut wählen oder auf „Später" klicken.
-- „Später" → Dialog wird ausgeblendet (Session-only, **kein** IDB-Flag):
-  der Viewer arbeitet im leeren-Bibliotheks-Zustand weiter
-  (Platzhalter-Boxen, Status `keine Symbol-Bibliothek`); der Prompt
-  erscheint beim **nächsten App-Start** wieder, wenn die DB immer noch
-  leer ist. Kein Backdrop-Klick, keine Escape-Entbindung.
-- Kein automatisches Reöffnen nach „Bibliothek entfernen" (Trigger ist
-  ausschließlich der App-Start).
-- Umsetzung: statisches Overlay-Element `.prompt-overlay`
-  (`[hidden]`, `position:absolute` über die `.canvas`-Area,
-  `position:relative` an `.viewer`), imperativ per Refs aus
-  `componentDidLoad` umgeschaltet (kein `@State` — ein Re-Render würde
-  das imperativ gerenderte SVG überschreiben).
+### Start-Erfahrung (Task 25): Splash + Setup-Wizard + No-File-Hinweis
+- **Trigger (neu, löst Task 23 ab):** Das Splash erscheint **immer** beim
+  App-Start (unabhängig davon, ob IndexedDB eine Bibliothek enthält).
+  Der **Wizard** öffnet zusätzlich und genau dann, wenn
+  `libraryMeta === null` (keine Bibliothek importiert) — liegt **über**
+  dem Splash (`z-index:20` zwischen Splash `z-10` und Settings `z-30`).
+  Das Task-22-Settings-Fenster wird für den Setup-Pfad **nicht**
+  verwendet (bleibt über File → „Settings…" erreichbar; das Splash deckt
+  die Menüleiste, Settings ist im Start-Zustand also nicht erreichbar).
+- **Splash-Karte** (≈ 5:4, Breite `min(480px,100%)`), zentriert über die
+  **gesamte** `.viewer` (inkl. Menüleiste + Statuszeile), getöntes Weiß:
+  - **Oberer Bild-Strip** („Hero", `aspect-ratio: 2/1` ≈ die oberen
+    60–70%): `splash/splash.png` (1600×800 px, 2:1), `object-fit:cover`,
+    im Shadow-DOM relativ gegen die Document-Base aufgelöst
+    (`deploy.spec.ts` scannt nur `index.html` — kein Guard-Change). Stil:
+    hell/weiß, feine blaue Schaltungsmotive, **kein Text**;
+    `onerror`-Fallback: bei Fehlschlag wird der Strip ausgeblendet
+    (Karte bleibt mit dem CSS-Flächen-Layout lesbar).
+  - **Untere CSS-Fläche** (≈ 40%): App-Name „webspice", Claim
+    („LTspice-Schematics im Browser — .asc öffnen, .asy-Symbole
+    importieren").
+  - Aktionen:
+    - **„Schematic öffnen"** — primäre CTA, pfad-identisch zu File→„Open…"
+      (verstecktes `.asc`-`<input>` + `onFileChange`/`loadFile`).
+    - **„Bibliothek einrichten"** — nur gerendert, wenn `libraryMeta ===
+      null` (keine Bibliothek); öffnet/eröffnet den **Wizard** (Reset auf
+      Schritt 1) über dem Splash. Wieder-Öffnen nach „Später" möglich.
+    - **„Später"** (leise, Karten-Fußzeile) — beendet das gesamte
+      Start-Erlebnis (Splash **und** Wizard) — Session-only, **kein**
+      IDB-Flag: der Viewer startet im leeren-Bibliotheks-Zustand weiter
+      (Status `keine Symbol-Bibliothek`); `ast === null` → der
+      No-File-Hinweis wird sichtbar. Beim nächsten App-Start erscheint das
+      Splash erneut. Kein Backdrop-Klick, keine Escape-Entbindung; auch
+      der Wizard nimmt **nicht** an der Escape-Kette teil.
+- **Setup-Wizard** (3 Schritte, imperative Refs / kein `@State`,
+  `data-wizard`):
+  - **Schritt 1 — Begrüßung/Erklärung:** kurze Beschreibung (welche
+    Dateien: `.asy`-Katalog; Verzeichnis oder Zip-Datei; Import ersetzt
+    die bisherige Bibliothek). Footer `[Später | Weiter]`.
+  - **Schritt 2 — Quelle wählen:** „Verzeichnis wählen…" (nur wenn
+    `canPickDirectory`, `showDirectoryPicker()`; `AbortError` → still,
+    Wizard bleibt in Schritt 2) **oder** „Zip-Datei wählen…" (eigener
+    versteckter Zip-`<input>` im Wizard, separat vom Settings-Zip-Input;
+    `importFromZip(file)`). Auswahl → `wizardSource`
+    (`{kind:'dir',handle}` bzw. `{kind:'zip',file}`); „Import starten"
+    erst **aktiv**, wenn `wizardSource !== null`. Footer
+    `[Zurück | Import starten]`.
+  - **Schritt 3 — Fortschritt + Ergebnis:** „Import läuft…" →
+    **Erfolg**: „Erfolgreich: `<n>` Symbole aus `<source>`" — nach ~1,2 s
+    **Auto-Close**: Start-Erlebnis endet (Splash + Wizard schließen),
+    Statuszeile `Bibliothek: <source> · <n> Symbole`, IDB besetzt.
+    **Fehler**: rote Zeile `String(err)` im Schritt 3, Footer
+    `[Zurück | Später]` (Zurück → Schritt 2; Später = Start-Erlebnis
+    beenden); zusätzlich das **Haupt**-Fehler-Panel — immer gesetzt,
+    egal welcher Pfad.
+- **Fehlermodell (neu):** `setError` (Haupt-Fehler-Panel) wird **immer**
+  gesetzt; auf dem Wizard-Pfad erscheint zusätzlich die Schritt-3-Zeile.
+  Die Task-23-`[data-splash-error]`-Zeile (Splash-Fußzeile) ist
+  **entfernt** — im neuen Flow ist die Kombination
+  „Splash sichtbar + Settings geöffnet" nicht erreichbar.
+- **No-File-Hinweis (neu):** Wenn das Start-Erlebnis ohne geladene
+  Schematic beendet wurde (oder eine Schematic nicht geladen ist) und
+  `ast === null`, zeigt die Canvas zentriert einen dezenten Hinweis
+  „keine Datei geladen" (`pointer-events:none`). `.asc`-Erfolgs-Laden
+  blendet ihn aus; ein `.asy`-Laden allein **nicht** (semantisch: keine
+  *Schematic* geladen).
+- **Automatisch schließen / Reopen:** Erfolgreicher Import (Wizard-
+  **oder** Settings-Pfad) schließt **alle** Start-Overlays. Kein
+  automatisches Reöffnen nach „Bibliothek entfernen" — der Splash wird
+  nicht neu geöffnet; „Bibliothek einrichten" ist aber wieder sichtbar/
+  aktiv (d.h. `libraryMeta === null` → Button gerendert), da der
+  App-Start der einzige Trigger bleibt.
+- A11y: `role="dialog"`, `aria-modal="true"`, `aria-labelledby` auf den
+  App-Namen (Splash); Wizard entsprechend (eigene A11y-Ref, Titel);
+  bei Anzeige erhält die primäre CTA (Splash bzw. „Weiter" im Wizard)
+  den Fokus.
+- Umsetzung: statische Overlays `.splash-overlay` (`[data-splash]`,
+  `[hidden]`, `z-index:10`) und `.wizard-overlay` (`[data-wizard]`,
+  `[hidden]`, `z-index:20`), beide über `.viewer` (`.viewer`
+  `position:relative`); imperativ per Refs aus `componentDidLoad`
+  umgeschaltet (kein `@State` — ein Re-Render würde imperativ
+  gerenderte Inhalte überschreiben). `web/splash/splash.png` wird
+  per Stencil-Copy-Regel nach `www/splash/` kopiert (neue `copy`-Eintrag
+  in `stencil.config.ts`; `www/` enthält dann `splash/` neben
+  `wasm/`/`build/`/`index.html`).
 
 ### Nutzer-Symbolbibliothek (Web, Task 15)
 
@@ -525,7 +626,7 @@ Einzel-Upload (Session). Code-Layout: `web/src/symbol-library/`
 **Quellen (Import)**
 1. **Lokales Verzeichnis** — File System Access API
    `window.showDirectoryPicker()` (Chromium, Secure Context). Nicht
-   verfügbar → Button „Verzeichnis…" ausgeblendet (der Zip-Weg ist
+   verfügbar → Settings-Aktion „Verzeichnis…" ausgeblendet (der Zip-Weg ist
    immer verfügbar). Alle Einträge rekursiv; aufgenommen werden nur
    Dateien mit Endung `.asy` (case-insensitive).
 2. **Zip-Archiv** (`.zip`, File Picker) — gleicher Inhalt wie beim
@@ -568,8 +669,10 @@ Uncaught-Exception.
   `symbols`-Map des Viewers laden (vor erstem Render) + Statuszeile
   `Bibliothek: <source> · <n> Symbole`; kein `meta` → Statuszeile
   `keine Symbol-Bibliothek` (eine geladene Schematic zeigt
-  Platzhalter-Boxen), kein Fehlerzustand; zusätzlich das zentrale
-  Start-Prompt (s. Abschnitt „Start-Prompt (Task 20)").
+  Platzhalter-Boxen), kein Fehlerzustand. Zusätzlich das
+  Start-Erlebnis (Splash **immer**; Wizard + „Bibliothek einrichten"
+  nur ohne importierte Bibliothek — s. Abschnitt „Start-Erfahrung
+  (Task 25)").
 - Fehler (defektes Zip, I/O, IDB): bestehendes Fehler-Panel
   (`String(err)`); der vorherige Zustand (Bibliothek, letztes
   Rendering) bleibt sichtbar.
@@ -595,7 +698,7 @@ Uncaught-Exception.
 | Script | Wirkung |
 |---|---|
 | `npm run build-wasm` | `wasm-pack build --target web --dev` + `normalize-wasm.cjs` → `web/wasm/{wasm.js,wasm_bg.wasm,wasm.d.ts}` |
-| `npm run build` | `build-wasm` + `stencil build` + `copy-index.cjs` → Output `web/www/` (inkl. `index.html`, `build/`, `wasm/` — **keine** .asy-Dateien und kein Symbolverzeichnis, Task 15) |
+| `npm run build` | `build-wasm` + `stencil build` + `copy-index.cjs` → Output `web/www/` (inkl. `index.html`, `build/`, `wasm/`, `splash/` — **keine** .asy-Dateien und kein Symbolverzeichnis, Task 15) |
 | `npm run dev` | `build` + `serve -l 8080 www` |
 | `npm run serve` | statischer Server `serve -l 8080 www` |
 | `npm run test` | `stencil test --spec` (Unit-Tests für `render.ts`, `symbol-library/`, `deploy`) |
@@ -742,6 +845,86 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
 - `web/screenshots/task20-prompt-skip.png` — Task 20: nach Klick auf
   „Später" ist der Dialog ausgeblendet, Viewer im leeren-
   Bibliotheks-Zustand (Toolbar + Status `keine Symbol-Bibliothek`)
+- `web/screenshots/task21-pinch-zoom.png` — Task 21 (Pinch-Zoom):
+  geladenes Schematic per synthetischer 2-Finger-Pinch-Sequenz
+  (dispatchte Touch-Pointer-Events) gezoomt; transform auf
+  `<g class="viewport">` spiegelt das Distanz-Verhältnis
+  (100→200 ⇒ k ×2), Anker = Mittelpunkt beider Finger
+- `web/screenshots/task22-01-menubar.png` — Task 22: Menüleiste
+  `File · Edit · View · Help` geschlossen, Hover-Highlight auf Menütitel;
+  Hinweiszeile weg, Canvas füllt, Statusleiste ganz unten; Toolbar
+  (`Filepicker`+Bibliothek-Buttons+Zoom-Gruppe) weg
+- `web/screenshots/task22-02-file-menu.png` — Task 22: „File" eröffnet
+  das File-Menü mit „Open…", „Open Symbol…", Trennlinie, „Settings…"
+- `web/screenshots/task22-03-settings.png` — Task 22: Settings-Fenster
+  (`.settings-overlay`) mit „Bibliothek"-Sektion — Statuszeile
+  (`Bibliothek: <source> · <n> Symbole` inkl. Importdatum) + Aktionen
+  „Verzeichnis…" (falls `canPickDirectory`), „Zip…",
+  „Bibliothek entfernen"
+- `web/screenshots/task22-04-view-menu.png` — Task 22: „View" eröffnet
+  das View-Menü („Hinein zoomen", „Heraus zoomen", „1:1",
+  „An Fenster anpassen")
+- `web/screenshots/task23-01-splash.png` — Task 23 (Splash-Screen):
+  leere IndexedDB nach reload → Splash über die gesamte `.viewer`
+  (inkl. Menüleiste + Statuszeile): getönter Weiß-Hintergrund + weiche
+  Karte mit App-Name „webspice", Claim und Inline-SVG-Logo; Aktionen
+  „Bibliothek einrichten" (primär), „Schematic öffnen", leises „Später"
+  in der Fußzeile; Statuszeile `keine Symbol-Bibliothek`
+- `web/screenshots/task23-02-splash-settings.png` — Task 23:
+  „Bibliothek einrichten" → Settings-Fenster (Bibliothek-Sektion) liegt
+  über dem weiterhin geöffneten Splash (Settings `z-index:30` über
+  Splash `z-index:10`), beide Schichten sichtbar
+- `web/screenshots/task23-03-splash-error.png` — Task 23:
+  fehlgeschlagener Zip-Import („defekte Zip-Datei") → rote Fehler-Zeile
+  in der Splash-Karten-Fußzeile neben „Später"; Verhalten bei Fehlimport:
+  Splash **und** Settings bleiben offen (dieses festgelegte Verhalten
+  ist durch Spec-Test (e) und DOM-Check belegt, s. u.); das
+  Settings-Fenster wurde in diesem Screenshot vor der Aufnahme
+  geschlossen, damit die Fehler-Zeile nicht verdeckt ist;
+  Haupt-Fehler-Panel unverändert
+- `web/screenshots/task25-01-splash-wizard.png` — Task 25:
+  frische IndexedDB → Splash (Hero-Strip `splash/splash.png` 2:1,
+  App-Name, Claim; Aktionen „Schematic öffnen", „Bibliothek einrichten",
+  „Später") **und** Setup-Wizard Schritt 1 („Später" + „Weiter")
+  gleichzeitig sichtbar; Statuszeile `keine Symbol-Bibliothek`;
+  No-File-Hinweis und Error-Panel versteckt
+- `web/screenshots/task25-02-wizard-step2.png` — Task 25:
+  „Weiter" → Wizard-Schritt 2 mit „Quellen"-Auswahl („Verzeichnis wählen…",
+  „Zip-Datei wählen…") + Footer „Zurück" / „Import starten"
+  (deaktiviert, solange kein Verzeichnis gewählt); „Zurück" führt zurück
+  zu Schritt 1; Splash bleibt offen
+- `web/screenshots/task25-03-wizard-zip-error.png` — Task 25:
+  Wizard-Schritt 2 → Zip-Datei (defekte Zip) → Schritt 3: Status-Zeile
+  leer, rote Fehler-Zeile `Error: defekte Zip-Datei:
+  EOCD-Endungs-Record nicht gefunden`, Footer „Zurück" / „Später";
+  **Splash und Wizard bleiben offen**, Haupt-Fehler-Panel zeigt denselben
+  Text
+- `web/screenshots/task25-04-wizard-zip-success.png` — Task 25:
+  „Zurück" → Schritt 2 → gültige Zip (2 Symbole) → Schritt 3 Status
+  `Erfolgreich: 2 Symbole aus mylib.zip`, Fehler-Zeile + Fehler-Footer
+  versteckt; nach 1200 ms schließt sich Wizard **und** Splash gemeinsam:
+  No-File-Hinweis `keine Datei geladen` sichtbar, Statuszeile
+  `Bibliothek: mylib.zip · 2 Symbole`, IndexedDB: `diode`/`res`
+  (source `mylib.zip`) + `meta` `{source, total:2, parsed:2, skipped:0,
+  schemaVersion:1}`
+- `web/screenshots/task25-05-splash-skip-nofile.png` — Task 25:
+  geleerte IndexedDB + reload → neue Splash + Wizard (Schritt 1);
+  Splash-„Später" → beide Overlays geschlossen, No-File-Hinweis
+  sichtbar, Statuszeile `keine Symbol-Bibliothek`, IndexedDB ohne
+  Einträge (0 Symbole, 0 Meta), keine Fehler
+- `web/screenshots/task25-06-library-preloaded-splash.png` — Task 25:
+  Bibliothek über Settings → „Zip…" neu importiert (Overlays vorher
+  geschlossen); nach reload: Splash **sichtbar**, Wizard **versteckt**,
+  „Bibliothek einrichten"-Button in der Splash-Karte **versteckt**
+  (`libraryMeta !== null`), Statuszeile `Bibliothek: mylib.zip ·
+  2 Symbole`
+- `web/screenshots/task25-07-schematic-loaded.png` — Task 25:
+  Splash offen → `.asc` geladen (gleiche Eingabe wie über
+  „Schematic öffnen"; Picker-Wechsel via Spec-Test (h)) →
+  Splash + Wizard geschlossen, No-File-Hinweis weg, Schematic gerendert
+  (`res`-Symbol aus der importierten Bibliothek: R1/1k, Wires, Flags,
+  V1), Statuszeile `resistor-bridge.asc · … · Symbole: 1/1 ·
+  Bibliothek: mylib.zip · 2 Symbole`
 
 ### Grenzen
 - `.asy`: keine `SYMKEY`-/Parameter-Bindung, Window-Slots nur {0,3,39},
@@ -1037,28 +1220,223 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
 - Content-Box: das **wörtliche** BBox-Rechteck `[x1 … x2] × [y1 … y2]`
   bestimmt die Bounds (wie bei `CIRCLE`), nicht die Bogenpunkte
 
-**Ab Task 20 (Start-Prompt, `schematic-viewer.spec.ts`)** — Prompt-Logik:
-- Leere Bibliotheks-DB → Prompt sichtbar (nicht `hidden`), Titel
-  „Keine Symbol-Bibliothek geladen", Buttons „Verzeichnis öffnen"
-  (nur wenn `showDirectoryPicker` geshimmt) und „Zip bereitstellen"
-  vorhanden, Skip-Link „Später" vorhanden; Statuszeile zeigt
-  `keine Symbol-Bibliothek`; Fehler-Panel bleibt ausgeblendet.
-- „Später" → Prompt wird `hidden`; Toolbar und Statuszeile bleiben
-  unverändert; kein IDB-Schreibzugriff (skip ist session-only).
-- „Verzeichnis öffnen" → `showDirectoryPicker`-Aufruf; erfolgreicher
-  Import (Fake-IDB) → Prompt wird geschlossen, Statuszeile zeigt
-  `Bibliothek: mylib · 2 Symbole`, IDB enthält die neuen Einträge +
-  `meta`.
-- „Zip bereitstellen" → Zip-Picker-Aufruf; defekte Zip-Datei → Prompt
-  **bleibt sichtbar** und die rote Fehler-Zeile `[data-prompt-error]`
-  im Dialog zeigt den Fehler („defekte Zip-Datei"); erfolgreicher
-  Import → Prompt geschlossen + Status-Label.
-- `showDirectoryPicker`-Abort (Nutzer schließt Picker) → Prompt bleibt
-  sichtbar, keine Fehler-Zeile im Dialog.
-- Vorbestückte Bibliotheks-DB (meta + Symbole) → Prompt ist vom
-  Start an `hidden`.
+**Ab Task 25 (Start-Erfahrung: Splash + Wizard + No-File,
+`schematic-viewer.spec.ts`)** — löst den Task-23-Block ab (Import-
+Semantik bleibt, Trigger/Darstellung/Fehlermodell neu):
+- (a) Leere Bibliotheks-DB → **Splash und Wizard** sichtbar (Wizard in
+  Schritt 1) mit App-Name, Claim, Hero-`<img>` (rel. Pfad
+  `splash/splash.png`), Buttons (inkl. „Bibliothek einrichten",
+  „Schematic öffnen", „Später"); Statuszeile `keine Symbol-Bibliothek`;
+  Fehler-Panel ausgeblendet.
+- (b) „Später" → **Splash und Wizard** `hidden`, No-File-Hinweis
+  sichtbar (keine Schematic geladen), Status `keine Symbol-Bibliothek`;
+  kein IDB-Schreibzugriff (skip ist session-only).
+- (c) „Weiter" → Wizard-Schritt 2 („Verzeichnis wählen…"/„Zip-Datei
+  wählen…", „Import starten" initial **deaktiviert**); „Zurück" →
+  Schritt 1.
+- (d) Verzeichnis wählen (Fake-`showDirectoryPicker`) → „Import starten"
+  aktiv → erfolgreicher Import (Fake-IDB) → Schritt 3 „Erfolgreich:
+  …" → **Auto-Close nach ~1,2 s**: Splash **und** Wizard `hidden`,
+  Statuszeile `Bibliothek: mylib · 2 Symbole`, IDB enthält die neuen
+  Einträge + `meta`.
+- (e) Zip (Wizard): defekte Zip → Schritt-3-Fehler-Zeile `String(err)`
+  **und** Haupt-Fehler-Panel; Wizard bleibt offen (Schritt 3);
+  „Zurück" → Schritt 2. Zip-Erfolg → Source-Label = Zip-Dateiname.
+- (f) Vorbestückte Bibliotheks-DB (meta + Symbole) → Splash ist vom
+  Start an sichtbar (neuer Trigger), **Wizard ist `hidden`** und
+  „Bibliothek einrichten" ist **nicht** im DOM.
+- (g) `showDirectoryPicker`-Abort im Wizard (Nutzer schließt Picker) →
+  Wizard bleibt in Schritt 2, keine Auswahl, keine Fehler-Zeile.
+- (h) „Schematic öffnen" klickt das versteckte `.asc`-`<input>`
+  (Spy auf `input.click`).
+- (i) Kein Auto-Reopen: auf vorbestückter DB „Bibliothek entfernen"
+  (Settings) → IDB geleert, Splash bleibt `hidden` (Trigger ist
+  ausschließlich der App-Start).
+- (j) Bestehende Suites (Pan/Pinch/Import/Menü — inkl. Task-22
+  „Settings bleibt offen" umgekehrt) bleiben grün; `npm run test` +
+  `npm run build` grün.
+
+**Ab Task 21 (Pinch-Zoom)** — 2-Finger-Gestus, Mathematik in
+`viewport.spec.ts` (pure) + Pointer-Sequenzen in `schematic-viewer.spec.ts`:
+- `viewport.spec.ts` / `pinchStep(t, k0, prevMid, mid, k1)`:
+  - (a) Anker-Invariante: bei `mid === prevMid` bleibt `(mid−t)/k` über
+    den Zoom-Schritt konstant (Zoom hält den Mittelpunkt fix —
+    analog Wheel-Anker-Test Task 17);
+  - (b) reine Mittelpunkts-Verschiebung (Distanz konstant ⇒
+    `k1 = k0`) → reine Translation um die Mittelpunkts-Differenz;
+  - (c) kombiniert: Distanz *und* Mittelpunkt ändern sich → Summe beider
+    Effekte (Handrechnung als Referenz im Test);
+  - (d) Klemm-Grenzen: `k1 = MIN_K`/`MAX_K` relativ zu `k0` → der
+    Anker gilt für das *tatsächliche* Verhältnis `k1/k0` (keine
+    Anker-Drift bei Klemmung);
+  - (e) Degenerierte Eingaben: nicht-finite Werte → `clampK`
+    normalisiert, kein NaN im Ergebnis.
+- `schematic-viewer.spec.ts` (synthetische `pointerType: 'touch'`-
+  Events, stabile `pointerId`s):
+  - (a) zwei `pointerdown` → `pointermove` beider Finger (Distanz
+    100→200) → `k` verdoppelt sich (±Toleranz), `transform` auf
+    `<g class="viewport">` aktualisiert;
+  - (b) zwei Finger, nur Mittelpunkts-Verschiebung (Distanz konstant)
+    → `k` unverändert, Translation = Mittelpunkts-Delta (1:1 wie Pan);
+  - (c) `pointerup` eines Fingers → Pinch endet, verbleibender Finger
+    pannet weiter (folgender Move ändert `t`, `k` bleibt stabil);
+  - (d) `pointercancel` beider Finger → sauberer Endzustand,
+    `svg.panning`-Klasse entfernt;
+  - (e) dritter `pointerdown` ändert nichts an `k`/`t` (die ersten
+    beiden Pointer bleiben der Gestus);
+  - (f) bestehende Ein-Finger-Pan-Tests (Tasks 17/19) und
+    Start-Erfahrungs-Tests (Task 25) bleiben grün.
+
+**Ab Task 22 (Menüleiste + Settings, `schematic-viewer.spec.ts`)** —
+Menü- und Settings-Logik:
+- (a) „File" öffnen (Klick) zeigt das File-Menü (`hidden=false`,
+  Einträge „Open…"/„Open Symbol…"/„Settings…" sichtbar); Klick
+  außerhalb schließt es; `keydown` Escape (`Escape`) schließt es.
+- (b) „Open…" klickt das versteckte `.asc`-`<input>` (Spy auf
+  `input.click`); „Open Symbol…" klickt das versteckte `.asy`-`<input>`.
+- (c) „Settings…" öffnet `.settings-overlay` (`hidden=false`,
+  Bibliotheks-Sektion sichtbar); Escape schließt sie, Close-Button
+  schließt sie; **Backdrop-Klick lässt sie geöffnet** (Task-20-
+  Entscheidung).
+- (d) Settings „Verzeichnis…" ruft den `chooseDirectory`-Pfad auf
+  (`showDirectoryPicker`-Fake wie Task 20); „Zip…" klickt das
+  versteckte `.zip`-`<input>`; „Bibliothek entfernen" leert die IDB
+  (Fake-IDB wie Task 15/20) — danach Status `keine Symbol-Bibliothek`.
+- (e) alle Bestands-Suiten (Pan/Pinch/Splash/Import) bleiben grün;
+  `npm run test` + `npm run build` grün.
+- (f) **User-Anpassungen (2026-11-28)**: Dropzone-Hinweiszeile
+  (`.hint-row`) existiert **nicht** im Schattenbaum; `.status` folgt im
+  DOM direkt nach `.canvas` (Statusleiste unten); Hover-Highlight ist
+  rein CSS (kein DOM-Test).
 
 ## Changelog
+- 2026-11-28 - Task 25 (Start-Erfahrung: Splash + Setup-Wizard +
+  No-File-Hinweis): löst das Task-23-Splash ab — (1) **Trigger**: das
+  Splash erscheint **immer** beim App-Start (zuvor nur bei leerer IDB);
+  (2) **Darstellung**: Photoshop-artige Karte mit Hero-Bild
+  `splash/splash.png` (Repo-Root; im Build nach `web/www/splash/`,
+  1600×800, `object-fit:cover`, `onerror`-Fallback blendet den
+  Strip aus) statt Inline-SVG-Glyph;
+  App-Name + Claim; Buttons: „Schematic öffnen" (primäre CTA),
+  „Bibliothek einrichten" (nur im DOM, wenn `libraryMeta === null`),
+  „Später" (beendet Splash **und** Wizard, Session-only);
+  `[data-splash-error]`-Zeile aus JSX + CSS entfernt; (3) **neuer
+  Setup-Wizard** (`[data-wizard]`, `z-index:20`, imperativ, kein
+  `@State`): Schritt 1 Begrüßung `[Später|Weiter]`; Schritt 2
+  „Verzeichnis wählen…"/„Zip-Datei wählen…" (eigener
+  `data-wizard-zip`-Input, separat vom Settings-Input) + „Import
+  starten" (nur mit `wizardSource` aktiv); Schritt 3 „Import
+  läuft…" → Erfolg „Erfolgreich: N Symbole aus source" mit
+  Auto-Close nach ~1,2 s (`endStartExperience()`) bzw. Fehler
+  (`String(err)`, rote Zeile + `[Zurück|Später]`); (4) **Fehler-
+  Modell**: Haupt-Fehler-Panel (`setError`) wird bei **jedem**
+  Fehlimport gesetzt, Wizard zeigt zusätzlich die Schritt-3-Zeile;
+  `finalizeImport(p, {fromWizard})`; (5) **neuer No-File-Hinweis**:
+  „keine Datei geladen" zentriert über `.canvas`
+  (`pointer-events:none`), sichtbar genau wenn das Start-Erlebnis
+  geschlossen ist und `ast === null`; `.asc`-Laden blendet aus,
+  `.asy`-Laden nicht; (6) Ebenen: Splash `z-10`, Wizard `z-20`,
+  Settings `z-30`; weder Splash noch Wizard in der Escape-Kette;
+  A11y `role="dialog"`/`aria-modal`/`aria-labelledby`, Fokus auf
+  primäre CTA bzw. „Weiter". Spec: Task-23-Block in
+  `schematic-viewer.spec.ts` durch den Task-25-Block (a)–(i) ersetzt
+  (s. „Required test cases"). GUI: 7 Screenshots
+  `web/screenshots/task25-01…07-*.png` (GUI-Abnahme 2026-11-29;
+  s. „Evidence (GUI-Abnahme)").
+- 2026-11-28 - Task 23 (Splash-Screen): der Task-20-Start-Prompt
+  (`.prompt-overlay`) wird durch einen vollflächigen Splash-Screen
+  (`.splash-overlay`) ersetzt — Trigger- und Import-Semantik
+  unverändert (nur App-Start, leere IDB). Neue Darstellung:
+  getöntes Weiß über die gesamte `.viewer` (inkl. Menüleiste +
+  Statuszeile) + weiche Karte mit App-Name „webspice", Claim und
+  Inline-SVG-Logo. Aktionen: „Bibliothek einrichten" (primäre CTA →
+  öffnet das Task-22-Settings-Fenster darüber, Splash bleibt offen),
+  „Schematic öffnen" (`.asc`-Picker = File→Open-Pfad), leises „Später"
+  (Session-only). Erfolgreicher Import schließt **Splash und
+  Settings**; Fehlimport → rote `[data-splash-error]`-Zeile in der
+  Splash-Fußzeile, beide bleiben offen; Picker-Abort bleibt still;
+  kein Escape/Backdrop (Splash nicht Teil der Escape-Kette); A11y
+  `role="dialog"` + `aria-modal` + `aria-labelledby` + Fokus auf die
+  primäre CTA; imperativ per Refs, kein `@State`. Code: CSS
+  `.prompt-*` → `.splash-*`; TSX `*Prompt*`-Identifizierer →
+  `*Splash*` (`splashEl`/`splashErrorEl`/`splashCtaEl`, `onSplash*`);
+  Spec-Helper `splashOf`/`splashErrorOf`. **Verhaltensänderung (per
+  Task):** Task-22-Spezifikation „Verzeichnis…"/„Zip…"-Erfolg: zuvor
+  „Settings bleibt offen (Erfolg)", jetzt „Splash **und** Settings
+  geschlossen" (Assertion im Task-22-Test entsprechend umgedreht).
+  GUI: drei neue Screenshots in `web/screenshots/` (leere IDB,
+  s. „Evidence (GUI-Abnahme)").
+- 2026-11-28 - Task 22 (Nachtrag, User-Request): drei optische/
+  Layout-Anpassungen an der Menüleiste — (1) **Hover-Highlight** für
+  Menütitel und -Einträge (CSS `:hover`), (2) **sichtbare
+  Dropzone-Hinweiszeile removed** (`.hint-row` aus JSX + `.hint`/
+  `.hint-row`-CSS entfernt; die Canvas bleibt Drop-Ziel, `onDragOver`/
+  `onDrop` unverändert), (3) **Statuszeile nach ganz unten** — wie in
+  Desktop-Anwendungen: im JSX/Shadow-DOM direkt **nach** `.canvas`
+  (dort `.canvas` = `flex:1` füllt den Raum zwischen Menüleiste und
+  Statusleiste; CSS: `.status` bekommt `border-top` statt
+  `border-bottom`), zuvor lag sie direkt unter der Menüleiste. Spec:
+  Test "alte Toolbar-Buttons …" prüft zusätzlich `.hint-row === null`
+  und `.canvas`-`nextElementSibling` = `.status`. GUI: 4 Bestands-
+  Screenshots neu erfasst.
+- 2026-11-28 - Task 22: Menüleiste + Settings-Fenster — User-Request:
+  die Toolbar-Zeile (`.asc laden`/`.asy laden` + Bibliothek-Buttons +
+  Zoom-Gruppe) wird durch eine klassische Menüleiste
+  `File · Edit · View · Help` (bestätigt 2026-11-28) ersetzt; die
+  `.asy`-Lade- und Import-Logik wird dabei in ein Settings-Fenster
+  verschoben. Umsetzung: `schematic-viewer.tsx` — statische
+  `.menubar` (4 Top-Level-Punkte, imperativ umgeschaltet: Klick öffnet
+  das eigene Menü, Klick außerhalb oder `Escape` schließt; nicht modal,
+  kein Canvas-Block; kein `@State` nach der Task-20-Konvention).
+  File-Menü: „Open…" → verstecktes `.asc`-`<input>` (bestehender
+  `onFileChange`/`loadFile`-Pfad), „Open Symbol…" → verstecktes
+  `.asy`-`<input>` (bestehender `loadAsyFile`-Pfad), Trennlinie,
+  „Settings…". Edit = Platzhalter (leerer Menüinhalt). View-Menü:
+  „Hinein zoomen"/„Heraus zoomen"/„1:1"/„An Fenster anpassen"
+  (ersetzen die Zoom-Buttons). Help-Menü: „Info" → kleines
+  Modal-Fenster. Settings-Fenster: `.settings-overlay` (modal, `hidden`
+  + imperativ umgeschaltet) mit einer Sektion „Bibliothek" — Status
+  (`Bibliothek: <source> · <n> Symbole` bzw. `keine Symbol-Bibliothek`,
+  `importedAt`-Angabe), Aktionen „Verzeichnis…" (nur wenn
+  `canPickDirectory`), „Zip…" (klickt das bestehende `.zip`-`<input>`),
+  „Bibliothek entfernen" — exakt die bestehenden Handler
+  `chooseDirectory`/`openZipPicker`/`removeLibrary`; Close-Button +
+  `Escape` schließen, **Backdrop-Klick schließt nicht** (Task-20-
+  Entscheidung). Toolbar-Markup + `.library`/`.zoom`-CSS weg,
+  Dropzone-Hinweiszeile + Statuszeile bleiben. Spec: neuer
+  self-contained `describe` in `schematic-viewer.spec.ts` (a–e:
+  Menueffnen/-schließen, `input.click`-Spies für Open/Open Symbol,
+  Settings-Overlay off/on/Escape/Button/Backdrop, Bibliotheks-Aktionen)
+  — bestehende Suites (Pan/Pinch/Prompt/Import) grün; `npm run test` +
+  `npm run build` grün. Keine Rust-Änderungen. GUI:
+  `web/screenshots/task22-01-menubar.png`, `task22-02-file-menu.png`,
+  `task22-03-settings.png`, `task22-04-view-menu.png` → „Evidence
+  (GUI-Abnahme)". Doku: „Struktur", „Verhalten `<schematic-viewer>`"
+  (Menüleiste + Settings-Fenster, Pan/Zoom), „Start-Prompt (Task 20)",
+  „Required test cases" („Ab Task 22"), „Evidence", Changelog —
+  synchron.
+- 2026-11-28 - Task 21: Pinch-Zoom (Touch) — User-Request: „auf touch
+  funktioniert pinch-zoom nicht. Das muss behoben werden." Root Cause:
+  `schematic-viewer` trackte nur einen Pointer-Zustand
+  (`panning` + `lastClient`), ein zweiter Finger löste einen zweiten,
+  störenden Pan aus; `touch-action: none` stand bereits im CSS — fehlte
+  also die Gestuserkennung, nicht der CSS-Block. Umsetzung: (1) neue
+  pure Funktion `pinchStep(t, k0, prevMid, mid, k1)` in `viewport.ts`
+  — `t' = mid − (k1/k0)·(prevMid − t)` (der Content-Punkt unter dem
+  alten Mittelpunkt bleibt unter dem neuen; `k1` kommt bereits via
+  `clampK` geklemmt, der Anker gilt für den tatsächlich geklemmten
+  Verhältniswert); (2) Komponente: Pointer-Zustands-Map
+  `pointerId → {x,y}` ersetzt `lastClient` (geteilt von Pan- und
+  Pinch-Pfad), `setPointerCapture` pro Finger; 2 Finger = Zoom per
+  Distanz-Verhältnis um den Mittelpunkt + Pan, 1 Finger = freies Pan
+  (Bestand Tasks 17/19), 3+ Pointer ignoriert, `pointerup`/
+  `pointercancel` beendet den Pinch, ein verbleibender Finger wird
+  nahtloser neuer Pan-Ausgangspunkt. Spec: `pinchStep` (a–e) in
+  `viewport.spec.ts`, gesteuerte Touch-Pointer-Sequenzen (a–f) in
+  `schematic-viewer.spec.ts` (bestehende Tasks-17/19/20-Suiten bleiben
+  grün). `npm run test` / `npm run build` grün; keine Rust-Änderungen.
+  GUI: `web/screenshots/task21-pinch-zoom.png` → „Evidence (GUI-Abnahme)"
+  (2-Finger-Pinch per dispatchte Pointer-Events, Transform-Check).
 - 2026-11-28 - Publish/Deployment (User-Request): kompletter
   Haupt-Stand (Tasks 15–20, inkl. gh-pages-fähigem `web/www/`-Rebuild via
   `web/build.ps1`, `.nojekyll` durch Build) auf `main` gepusht (Commit

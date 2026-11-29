@@ -81,6 +81,31 @@ export function zoomTarget(
 }
 
 /**
+ * Neue Translation `t'` für einen 2-Finger-Pinch-Schritt (Task 21),
+ * Zoom `k0 → k1`, wobei der Mittelpunkt der beiden Pointer von
+ * `prevMid` nach `mid` wandert (beide in viewBox-Einheiten):
+ * `t' = mid − (k1/k0)·(prevMid − t)` — erhält die Invariante „der
+ * Content-Punkt unter dem alten Mittelpunkt bleibt unter dem neuen"
+ * (Zoom hält den Mittelpunkt fix; eine Mittelpunkts-Verschiebung ist
+ * ein 1:1-Pan). `k0`/`k1` werden hier über `clampK()` normalisiert
+ * (nicht-finit → 1); `k1` ist außen normalerweise bereits geklemmt
+ * (der Anker gilt dann für den tatsächlich geklemmten Verhältniswert).
+ */
+export function pinchStep(
+  t: Point,
+  k0: number,
+  prevMid: Point,
+  mid: Point,
+  k1: number
+): Point {
+  const ratio = clampK(k1) / clampK(k0);
+  return {
+    x: mid.x - ratio * (prevMid.x - t.x),
+    y: mid.y - ratio * (prevMid.y - t.y),
+  };
+}
+
+/**
  * Translation, die den Content-Punkt `(ccx, ccy)` auf den viewBox-
  * Mittelpunkt `(vbCx, vbCy)` bei Zoom `k` bringt: `t = vbCenter - k·cc`.
  */

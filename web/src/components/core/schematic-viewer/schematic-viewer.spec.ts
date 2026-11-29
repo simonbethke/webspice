@@ -1,7 +1,9 @@
 /**
  * Spezifikation für <schematic-viewer> — Task 17 (Pan 1:1) + Task 19
- * (freies Drag ohne Space-Gating) + Task 20 (Start-Prompt bei leeren
- * Bibliotheks-DB), zugehörig zu `schematic-viewer.tsx`.
+ * (freies Drag ohne Space-Gating) + Task 25 (Start-Erlebnis: Splash +
+ * Setup-Wizard + No-File; löst Task 23 ab) + Task 21 (2-Finger-Pinch-Zoom
+ * auf Touch) + Task 22 (Menüleiste + Settings-Fenster), zugehörig
+ * zu `schematic-viewer.tsx`.
  *
  * Abgedeckte Required-Test-Cases (docs „Required test cases"):
  * - Freier Pan-Start/Ende: Button 0 (Maus/Stift/Touch) startet den Pan
@@ -9,12 +11,25 @@
  * - 1:1-Pann: 100 px Drag ⇒ Δt = 50 (k=2, S=2) bzw. Δt = 100 (S=1)
  *   (jeweils ohne Space);
  * - Zoom-Ziel: Anker fix (k 1→2→4, `zoomTarget`), Clamping bei k 0.1/50;
- * - Start-Prompt (Task 20): sichtbar bei leeren DB (Titel, beide
- *   Aktionen, „Später", Status `keine Symbol-Bibliothek`) und hidden bei
- *   vorbestückter DB; „Später" = session-only (hidden, kein IDB-Schreib-
- *   zugriff); Verzeichnis-/Zip-Import-Erfolg schließt den Dialog
- *   (Status-Label + Source); defekte Zip → Dialog bleibt offen +
- *   Fehler-Zeile im Dialog; Picker-Abort bleibt offen ohne Fehler-Zeile.
+ * - Start-Erlebnis (Task 25): Splash zeigt am App-Start **immer** auf
+ *   (Hero `splash/splash.png`, Name „webspice" + Claim, „Schematic
+ *   öffnen"/„Bibliothek einrichten"/„Später"); Setup-Wizard darüber,
+ *   wenn keine Bibliothek (3 Schritte; „Import starten" erst mit
+ *   gewählter Quelle; Zip-Choice startet sofort; Erfolg → Auto-Close
+ *   nach ~1,2 s; Fehler → Schritt-3-Fehler-Zeile + Haupt-Fehler-Panel);
+ *   „Später" beendet das Erlebnis (session-only); No-File-Wasserzeichen
+ *   „keine Datei geladen" offen, sobald das Erlebnis zu ist und keine
+ *   Schematic geladen; Picker-Abort (Schritt 2) ohne Fehler; kein
+ *   Auto-Reopen nach „Bibliothek entfernen" (Setup-Button wird wieder
+ *   sichtbar); „Schematic öffnen" klickt das versteckte `.asc`-Input;
+ * - Menüleiste + Settings (Task 22): Titel-Klick toggelt das Menü,
+ *   Klick außerhalb (.canvas) und Escape schließen; „Open…"/
+ *   „Open Symbol…“ klicken das versteckte `.asc`/`.asy`-Input;
+ *   „Settings…“ öffnet das Settings-Fenster (Status inkl. Importdatum
+ *   bzw. `keine Symbol-Bibliothek`), Escape/„Schließen“ schließen —
+ *   Backdrop-Klick nicht; „Verzeichnis…“/„Zip…“/„Bibliothek entfernen“
+ *   fahren die bestehenden Import-/Cache-Pfade; Help → „Info“ öffnet/
+ *   schließt das Info-Fenster.
  *
  * Die Komponente rendert kein Schematic im Test (keine `.asc`), daher
  * ist `viewportEl` `null` und `applyTransform()` eine No-Op — die Tests
@@ -34,16 +49,19 @@ import {
 import * as wasmApi from '../../../wasm';
 import { SchematicViewer } from './schematic-viewer';
 
-/** Zustand + private Handler des <schematic-viewer> (Task 17/19). */
+/** Zustand + private Handler des <schematic-viewer> (Task 17/19/21). */
 interface Viewer {
   k: number;
   tx: number;
   ty: number;
   panning: boolean;
   lastClient: { x: number; y: number } | null;
+  pinchState: { prevMid: { x: number; y: number }; dist: number; k: number } | null;
+  viewportEl: SVGElement | null;
   onPointerDown: (ev: PointerEvent) => void;
   onPointerMove: (ev: PointerEvent) => void;
   onPointerUp: (ev: PointerEvent) => void;
+  onPointerCancel: (ev: PointerEvent) => void;
   zoomAt: (c: { x: number; y: number }, factor: number) => void;
 }
 
@@ -57,12 +75,13 @@ function svgOf(page: SpecPage): SVGSVGElement {
   return page.root.shadowRoot!.querySelector('svg')!;
 }
 
-/** Pointer-Ereignis fälschen (Minimales: `onPointerDown/Move/Up` lesen nur diese Felder). */
+/** Pointer-Ereignis fälschen (Minimales: `onPointerDown/Move/Up/Cancel` lesen nur diese Felder). */
 function pointer(opts: {
   pointerType?: string;
   button?: number;
   clientX?: number;
   clientY?: number;
+  pointerId?: number;
 }): PointerEvent {
   const preventDefault = (): void => {};
   return {
@@ -70,7 +89,7 @@ function pointer(opts: {
     button: opts.button ?? 0,
     clientX: opts.clientX ?? 0,
     clientY: opts.clientY ?? 0,
-    pointerId: 1,
+    pointerId: opts.pointerId ?? 1,
     preventDefault,
   } as unknown as PointerEvent;
 }
@@ -233,7 +252,204 @@ describe('<schematic-viewer> Task 17: Zoom (Anker fix, Clamp)', () => {
 });
 
 /* ==================================================================== *
- * Task 20: Start-Prompt (leere Bibliotheks-DB, docs „Start-Prompt (Task 20)")
+ * Task 21: Pinch-Zoom (Touch) (docs „Verhalten" → Pinch-Zoom, „Required
+ * test cases" → „Ab Task 21")
+ *
+ * Synthetische `pointerType: 'touch'`-Events mit stabilen `pointerId`s
+ * (1, 2[, 3]). CTM-Stub `S = 2` (inkl. `inverse()`, weil
+ * `clientToViewBox` die Inverse braucht — der Task-17-Stub ohne
+ * `inverse()` reichte nur für den reinen Pan-Pfad). `viewportEl` erhält
+ * hier ein Fake-Element (die Komponente rendert im Test kein Schematic),
+ * damit `applyTransform()` die `transform`-Attribute sichtbar schreibt.
+ * ==================================================================== */
+
+/** `clientToViewBox` liest nur die numerischen Felder der Inversen — dort ist die Methode nicht nötig. */
+type CtmInverse = {
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  e: number;
+  f: number;
+};
+
+type PinchCtm = CtmInverse & { inverse: () => CtmInverse };
+
+/** CTM `S` (Client-Pixel pro viewBox-Einheit) inklusive funktionierender `inverse()`. */
+function stubCtm(svg: SVGSVGElement, s: number): void {
+  const ctm: PinchCtm = {
+    a: s,
+    b: 0,
+    c: 0,
+    d: s,
+    e: 0,
+    f: 0,
+    inverse: () => ({ a: 1 / s, b: 0, c: 0, d: 1 / s, e: 0, f: 0 }),
+  };
+  (svg as unknown as { getScreenCTM: () => unknown }).getScreenCTM = () =>
+    ctm;
+}
+
+/** Minimal-Fake für `viewportEl` — sammelt die letzten `setAttribute`-Aufrufe. */
+function fakeViewportEl(): {
+  el: SVGElement;
+  attrs: Map<string, string>;
+} {
+  const attrs = new Map<string, string>();
+  const el = {
+    setAttribute(name: string, value: string): void {
+      attrs.set(name, value);
+    },
+    getAttribute(name: string): string | null {
+      return attrs.get(name) ?? null;
+    },
+  } as unknown as SVGElement;
+  return { el, attrs };
+}
+
+describe('<schematic-viewer> Task 21: Pinch-Zoom (Touch)', () => {
+  it('(a) Distanz 100→200 (Mittelpunkt fix) ⇒ k ×2, transform aktualisiert', async () => {
+    const p = await page();
+    const v = viewer(p);
+    const vp = fakeViewportEl();
+    v.viewportEl = vp.el;
+    stubCtm(svgOf(p), 2);
+
+    v.k = 1;
+    v.tx = 0;
+    v.ty = 0;
+    // Finger A (id 1) + B (id 2): Start-Distanz 100 px, Mittelpunkt (50,0) px
+    // = (25,0) in viewBox-Einheiten (S = 2).
+    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
+    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
+    expect(v.pinchState).not.toBeNull();
+    expect(v.pinchState!.dist).toBe(100);
+    expect(v.pinchState!.k).toBe(1);
+
+    // Beide Finger so verschieben, dass der Mittelpunkts-Versatz 0 bleibt:
+    // A → (−50,0), B → (150,0) ⇒ Distanz 200, Mittelpunkt (50,0).
+    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: -50, clientY: 0 }));
+    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 2, clientX: 150, clientY: 0 }));
+
+    // k=1 → 2 (Distanz 100→200). Anker-Invariante (mid,0)=(25,0):
+    // (25 − 0)/1 = 25 = (25 − (−25))/2 ⇒ tx = −25.
+    expect(v.k).toBeCloseTo(2, 10);
+    expect(v.tx).toBeCloseTo(-25, 10);
+    expect(v.ty).toBeCloseTo(0, 10);
+    // `applyTransform` hat die neue `transform` auf dem Viewport-<g>
+    // geschrieben (Docs-Case: „transform aktualisiert").
+    expect(vp.attrs.get('transform')).toBe('translate(-25 0) scale(2)');
+  });
+
+  it('(b) nur Mittelpunkts-Verschiebung (Distanz konstant) ⇒ k stabil, 1:1-Pan', async () => {
+    const p = await page();
+    const v = viewer(p);
+    stubCtm(svgOf(p), 2);
+
+    v.k = 2;
+    v.tx = 0;
+    v.ty = 0;
+    // A @(20,0), B @(100,0) ⇒ Distanz 80 px, Mittelpunkt (60,0) px = (30,0) vb.
+    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 1, clientX: 20, clientY: 0 }));
+    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
+
+    // Ganzes Paar 10 px nach rechts (Distanz 80 bleibt): A → (30,0), B → (110,0).
+    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: 30, clientY: 0 }));
+    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 2, clientX: 110, clientY: 0 }));
+
+    // k unverändert (Distanz-Verhältnis 1), Translation = Mittelpunkts-Delta
+    // (10 px / S=2) = 5 vb-Einheiten.
+    expect(v.k).toBeCloseTo(2, 10);
+    expect(v.tx).toBeCloseTo(5, 10);
+    expect(v.ty).toBeCloseTo(0, 10);
+  });
+
+  it('(c) Finger weg (pointerup) ⇒ Pinch endet, verbleibender Finger pannet weiter', async () => {
+    const p = await page();
+    const v = viewer(p);
+    stubCtm(svgOf(p), 2);
+
+    v.k = 2;
+    v.tx = 0;
+    v.ty = 0;
+    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
+    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
+    // A → (−10,0): Distanz 100→110 ⇒ k = 2·1.1 = 2.2, tx = −5 (Anker-Math).
+    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: -10, clientY: 0 }));
+    expect(v.k).toBeCloseTo(2.2, 10);
+    expect(v.tx).toBeCloseTo(-5, 10);
+
+    // B hebt ab ⇒ Pinch endet; A bleibt (lastClient = A's Position (−10,0)).
+    v.onPointerUp(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
+    expect(v.pinchState).toBeNull();
+
+    // A wandert weiter: 10 px / S=2 = 5 vb ⇒ tx = −10; k bleibt 2.2.
+    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: -20, clientY: 0 }));
+    expect(v.k).toBeCloseTo(2.2, 10);
+    expect(v.tx).toBeCloseTo(-10, 10);
+  });
+
+  it('(d) pointercancel beider Finger ⇒ sauberer Endzustand, `panning`-Klasse weg', async () => {
+    const p = await page();
+    const v = viewer(p);
+    const svg = svgOf(p);
+    stubCtm(svg, 2);
+
+    v.k = 1;
+    v.tx = 0;
+    v.ty = 0;
+    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
+    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
+    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 2, clientX: 140, clientY: 0 }));
+
+    v.onPointerCancel(pointer({ pointerType: 'touch', pointerId: 2, clientX: 140, clientY: 0 }));
+    v.onPointerCancel(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
+
+    expect(v.panning).toBe(false);
+    expect(v.lastClient).toBeNull();
+    expect(v.pinchState).toBeNull();
+    expect(svg.classList.contains('panning')).toBe(false);
+    // Gestus ist vorbei: weiter gesendete Moves des früheren Fingers
+    // ändern nichts mehr.
+    const kAfter = v.k;
+    const txAfter = v.tx;
+    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: 10, clientY: 10 }));
+    expect(v.k).toBe(kAfter);
+    expect(v.tx).toBe(txAfter);
+  });
+
+  it('(e) dritter pointerdown ändert nichts — die ersten beiden bleiben der Gestus', async () => {
+    const p = await page();
+    const v = viewer(p);
+    stubCtm(svgOf(p), 2);
+
+    v.k = 1;
+    v.tx = 0;
+    v.ty = 0;
+    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
+    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
+    const kRef = v.k;
+    const txRef = v.tx;
+
+    // Dritter Finger (id 3) wird ignoriert (kein Abort, kein NaN):
+    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 3, clientX: 500, clientY: 500 }));
+    expect(v.k).toBe(kRef);
+    expect(v.tx).toBe(txRef);
+    // Ein Move des ignorierten Fingers ändert ebenfalls nichts.
+    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 3, clientX: 520, clientY: 520 }));
+    expect(v.k).toBe(kRef);
+    expect(v.tx).toBe(txRef);
+    // Die ersten beiden Pointer bleiben der laufende Gestus:
+    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
+    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 2, clientX: 200, clientY: 0 }));
+    expect(Number.isFinite(v.k)).toBe(true);
+    expect(Number.isFinite(v.tx)).toBe(true);
+  });
+});
+
+/* ==================================================================== *
+ * Task 25: Start-Erlebnis (Splash + Setup-Wizard + No-File, docs
+ * „Start-Erlebnis (Task 25)")
  * ==================================================================== *
  *
  * Selbstständiger Block: Fake-IndexedDB (Kopie des Blocks aus
@@ -587,7 +803,8 @@ function dirHandle(name: string, children: readonly HandleFake[]): DirHandleFake
 }
 
 /* ------------------------------------------------------------------ *
- * Task-20-Test-Hilfen
+ * Task-25-Test-Hilfen (Start-Erlebnis; lösen die Task-23-Hilfen ab,
+ * gleiche Infrastruktur)
  * ------------------------------------------------------------------ */
 
 /** Microtask-/Macrotask-Warteschlange durchspülen (Fake-IDB: `setTimeout(0)`-Commit). */
@@ -598,14 +815,46 @@ function shadowOf(p: SpecPage): ShadowRoot {
   return p.root.shadowRoot!;
 }
 
-/** Start-Prompt-Overlay (Task 20, `data-prompt`). */
-function promptOf(p: SpecPage): HTMLElement {
-  return shadowOf(p).querySelector<HTMLElement>('[data-prompt]')!;
+/** Splash-Screen-Overlay (Task 25, `data-splash`). */
+function splashOf(p: SpecPage): HTMLElement {
+  return shadowOf(p).querySelector<HTMLElement>('[data-splash]')!;
 }
 
-/** Rote Fehler-Zeile im Dialog (Task 20, `data-prompt-error`). */
-function promptErrorOf(p: SpecPage): HTMLElement {
-  return shadowOf(p).querySelector<HTMLElement>('[data-prompt-error]')!;
+/** „Bibliothek einrichten" (Splash, Task 25, `[data-splash-setup]`). */
+function setupBtnOf(p: SpecPage): HTMLButtonElement {
+  const el = splashOf(p).querySelector<HTMLButtonElement>('[data-splash-setup]');
+  if (el === null) {
+    throw new Error('„Bibliothek einrichten"-Button (`data-splash-setup`) nicht gefunden');
+  }
+  return el;
+}
+
+/** Setup-Wizard-Overlay (Task 25, `[data-wizard]`). */
+function wizardOf(p: SpecPage): HTMLElement {
+  const el = shadowOf(p).querySelector<HTMLElement>('[data-wizard]');
+  if (el === null) throw new Error('Wizard-Overlay (`data-wizard`) nicht gefunden');
+  return el;
+}
+
+/** Wizard-Schritt 1/2/3 (Task 25, `[data-wizard-step]`). */
+function wizardStepOf(p: SpecPage, step: 1 | 2 | 3): HTMLElement {
+  const el = wizardOf(p).querySelector<HTMLElement>(`[data-wizard-step="${step}"]`);
+  if (el === null) throw new Error(`Wizard-Schritt ${step} nicht gefunden`);
+  return el;
+}
+
+/** Wizard-Zip-File-Input (Task 25, `[data-wizard-zip]`; separat von Settings). */
+function wizardZipInputOf(p: SpecPage): HTMLInputElement {
+  const el = shadowOf(p).querySelector<HTMLInputElement>('input[data-wizard-zip]');
+  if (el === null) throw new Error('Wizard-Zip-Input (`input[data-wizard-zip]`) nicht gefunden');
+  return el;
+}
+
+/** No-File-Wasserzeichen (Task 25, `.no-file`). */
+function noFileOf(p: SpecPage): HTMLElement {
+  const el = shadowOf(p).querySelector<HTMLElement>('.no-file');
+  if (el === null) throw new Error('No-File-Wasserzeichen (`.no-file`) nicht gefunden');
+  return el;
 }
 
 /** Statuszeile (`.status`) — wird imperativ befüllt. */
@@ -613,12 +862,12 @@ function statusOf(p: SpecPage): HTMLElement {
   return shadowOf(p).querySelector<HTMLElement>('.status')!;
 }
 
-/** Haupt-Fehler-Panel (`.error-panel`) — bleibt bei Prompt-Fehlern zusätzlich sichtbar. */
+/** Haupt-Fehler-Panel (`.error-panel`) — bleibt bei Splash-Fehlern zusätzlich sichtbar. */
 function errorPanelOf(p: SpecPage): HTMLElement {
   return shadowOf(p).querySelector<HTMLElement>('.error-panel')!;
 }
 
-/** Button exakt nach Label suchen (Toolbar- und Prompt-Buttons leben gemeinsam). */
+/** Button exakt nach Label suchen (Splash-, Menü- und Settings-Buttons leben gemeinsam). */
 function buttonByLabel(p: SpecPage, label: string): HTMLButtonElement {
   const buttons = Array.from(shadowOf(p).querySelectorAll('button'));
   const found = buttons.find((b) => b.textContent?.trim() === label);
@@ -628,14 +877,18 @@ function buttonByLabel(p: SpecPage, label: string): HTMLButtonElement {
   return found as HTMLButtonElement;
 }
 
-/** Verstecktes Zip-File-Input (einziges `<input accept=".zip">`). */
+/**
+ * Verstecktes Zip-File-Input der **Settings** (erster `.zip`-Input im
+ * DOM; der Setup-Wizard hat seinen eigenen mit `data-wizard-zip` →
+ * `wizardZipInputOf`).
+ */
 function zipInputOf(p: SpecPage): HTMLInputElement {
   return shadowOf(p).querySelector<HTMLInputElement>('input[type="file"][accept=".zip"]')!;
 }
 
-/** Task-20-Ref `zipInputEl` des Viewers (Wire-Check: Button → Input). */
-function viewer20(p: SpecPage): { zipInputEl: HTMLInputElement | null } {
-  return p.rootInstance as unknown as { zipInputEl: HTMLInputElement | null };
+/** Ref `ascInputEl` des Viewers (Wire-Check: „Schematic öffnen" → Input). */
+function ascInputRef(p: SpecPage): HTMLInputElement | null {
+  return (p.rootInstance as unknown as { ascInputEl: HTMLInputElement | null }).ascInputEl;
 }
 
 /** Bibliotheks-Eintrag für das Vorbestücken (Key `name`, Key der `symbols`-Store). */
@@ -659,7 +912,7 @@ function metaFor(source: string, importedAt: number, total: number, parsed: numb
  */
 let currentPicker: DirHandleFake | null = null;
 
-describe('<schematic-viewer> Task 20: Start-Prompt (leere Bibliotheks-DB)', () => {
+describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No-File)', () => {
   const win = window as Window & {
     showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
   };
@@ -708,34 +961,68 @@ describe('<schematic-viewer> Task 20: Start-Prompt (leere Bibliotheks-DB)', () =
     currentPicker = null;
   });
 
-  it('leere Bibliotheks-DB → Prompt sichtbar (Titel, beide Aktionen, „Später"); Status `keine Symbol-Bibliothek`; Fehler-Panel aus', async () => {
+  it('leere Bibliotheks-DB → Splash **und** Wizard sichtbar (Schritt 1); Titel/Claim/Hero-Image, Buttons; Status `keine Symbol-Bibliothek`; Haupt-Fehler-Panel + Wasserzeichen aus (Test (a))', async () => {
     const p = await page();
     await flush();
-    const prompt = promptOf(p);
-    // `showPrompt()`: Overlay ist nicht mehr `hidden`.
-    expect(prompt.hidden).toBe(false);
-    expect(prompt.querySelector('.prompt-title')?.textContent?.trim()).toBe(
-      'Keine Symbol-Bibliothek geladen'
-    );
-    // Beide Aktionen + Skip-Link vorhanden; „Verzeichnis öffnen" nur
-    // mit `showDirectoryPicker` (Shim ist installiert → Button da).
-    expect(buttonByLabel(p, 'Verzeichnis öffnen')).toBeInstanceOf(HTMLButtonElement);
-    expect(buttonByLabel(p, 'Zip bereitstellen')).toBeInstanceOf(HTMLButtonElement);
-    expect(buttonByLabel(p, 'Später')).toBeInstanceOf(HTMLButtonElement);
+    const splash = splashOf(p);
+    // `showSplash()`: Overlay ist nicht mehr `hidden` (Task 25: Splash
+    // zeigt am App-Start **immer** auf, auch mit vorbestückter DB).
+    expect(splash.hidden).toBe(false);
+    // A11y (docs „Start-Erlebnis (Task 25)"): `role="dialog"` +
+    // `aria-modal` + `aria-labelledby` auf die App-Headline.
+    const card = splash.querySelector<HTMLElement>('.splash');
+    expect(card !== null).toBe(true);
+    if (card !== null) {
+      expect(card.getAttribute('role')).toBe('dialog');
+      expect(card.getAttribute('aria-modal')).toBe('true');
+      expect(card.getAttribute('aria-labelledby')).toBe('splash-title');
+    }
+    // App-Identität: Name „webspice" + Claim; Hero-Strip zeigt das
+    // `splash/splash.png` (2:1, `object-fit:cover`).
+    expect(splash.querySelector('.splash-title')?.textContent?.trim()).toBe('webspice');
+    expect(splash.querySelector('.splash-claim')?.textContent).toMatch(/LTspice-Schematics im Browser/);
+    const hero = splash.querySelector<HTMLElement>('.splash-hero');
+    expect(hero !== null).toBe(true);
+    if (hero !== null) {
+      expect(hero.hidden).toBe(false);
+      expect(hero.querySelector('.splash-hero-img')?.getAttribute('src')).toBe('splash/splash.png');
+    }
+    // Primäre CTA + Setup-Button (leere DB → sichtbar) + „Später" (Fußzeile).
+    expect(buttonIn(splash, 'Schematic öffnen')).toBeInstanceOf(HTMLButtonElement);
+    expect(setupBtnOf(p).hidden).toBe(false);
+    expect(buttonIn(splash, 'Später')).toBeInstanceOf(HTMLButtonElement);
     expect(statusOf(p).hidden).toBe(false);
     expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
     expect(errorPanelOf(p).hidden).toBe(true);
-    expect(promptErrorOf(p).hidden).toBe(true);
+    expect(noFileOf(p).hidden).toBe(true);
+    // Setup-Wizard liegt über dem Splash (Schritt 1, „Weiter" primär):
+    // imperativ per `hidden` + `renderWizard()` (kein `@State`).
+    const wizard = wizardOf(p);
+    expect(wizard.hidden).toBe(false);
+    expect(wizard.querySelector('.wizard')?.getAttribute('role')).toBe('dialog');
+    expect(wizard.querySelector('.wizard')?.getAttribute('aria-labelledby')).toBe('wizard-title');
+    expect(wizard.querySelector('.wizard-title')?.textContent?.trim()).toBe('Bibliothek einrichten');
+    expect(wizardStepOf(p, 1).hidden).toBe(false);
+    expect(wizardStepOf(p, 2).hidden).toBe(true);
+    expect(wizardStepOf(p, 3).hidden).toBe(true);
+    expect(buttonIn(wizardStepOf(p, 1), 'Später')).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonIn(wizardStepOf(p, 1), 'Weiter')).toBeInstanceOf(HTMLButtonElement);
   });
 
-  it('„Später" → Prompt wird `hidden`; Toolbar/Status unverändert; kein IDB-Schreibzugriff', async () => {
+  it('„Später" (Splash-Fußzeile) → Splash **und** Wizard `hidden`; No-File-Wasserzeichen sichtbar; kein IDB-Schreibzugriff (Test (b))', async () => {
     const p = await page();
     await flush();
-    expect(promptOf(p).hidden).toBe(false);
-    buttonByLabel(p, 'Später').click();
+    expect(splashOf(p).hidden).toBe(false);
+    expect(wizardOf(p).hidden).toBe(false);
+    buttonIn(splashOf(p), 'Später').click();
     await flush();
-    expect(promptOf(p).hidden).toBe(true);
-    expect(promptErrorOf(p).hidden).toBe(true);
+    // „Später" beendet das Start-Erlebnis: Splash **und** Wizard
+    // schließen zusammen (docs „Start-Erlebnis (Task 25)"), und das
+    // No-File-Wasserzeichen kommt auf (keine Schematic geladen).
+    expect(splashOf(p).hidden).toBe(true);
+    expect(wizardOf(p).hidden).toBe(true);
+    expect(noFileOf(p).hidden).toBe(false);
+    expect(noFileOf(p).textContent?.trim()).toBe('keine Datei geladen');
     // Statuszeile + Toolbar bleiben unverändert (Viewer arbeitet weiter
     // im leeren-Bibliotheks-Zustand).
     expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
@@ -747,18 +1034,74 @@ describe('<schematic-viewer> Task 20: Start-Prompt (leere Bibliotheks-DB)', () =
     expect(load.symbols).toEqual([]);
   });
 
-  it('„Verzeichnis öffnen" → erfolgreicher Import (Fake): Prompt geschlossen, Status `Bibliothek: mylib · 2 Symbole`, IDB mit Einträgen + `meta`', async () => {
+  it('„Weiter" (Schritt 1) → Schritt 2 (Verzeichnis-/Zip-Buttons, „Import starten" disabled); „Zurück" → Schritt 1 (Test (c))', async () => {
+    const p = await page();
+    await flush();
+    expect(wizardStepOf(p, 1).hidden).toBe(false);
+    buttonIn(wizardStepOf(p, 1), 'Weiter').click();
+    await flush();
+    // Schritt 2: Quelle wählen (Shim installiert → „Verzeichnis wählen…"
+    // sichtbar); „Import starten" erst mit gewählter Quelle aktiv.
+    expect(wizardStepOf(p, 1).hidden).toBe(true);
+    const step2 = wizardStepOf(p, 2);
+    expect(step2.hidden).toBe(false);
+    expect(wizardStepOf(p, 3).hidden).toBe(true);
+    expect(buttonIn(step2, 'Verzeichnis wählen…')).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonIn(step2, 'Zip-Datei wählen…')).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonIn(step2, 'Zurück')).toBeInstanceOf(HTMLButtonElement);
+    const start = step2.querySelector<HTMLButtonElement>('[data-wizard-start]');
+    expect(start !== null).toBe(true);
+    if (start !== null) {
+      expect(start.textContent?.trim()).toBe('Import starten');
+      expect(start.disabled).toBe(true);
+    }
+    // „Zurück" → Schritt 1 (Wizard bleibt offen, Quelle ungewählt).
+    buttonIn(step2, 'Zurück').click();
+    await flush();
+    expect(wizardStepOf(p, 1).hidden).toBe(false);
+    expect(wizardStepOf(p, 2).hidden).toBe(true);
+    expect(wizardOf(p).hidden).toBe(false);
+  });
+
+  it('Verzeichnis-Pick → „Import starten" → Schritt-3-Erfolg `aus mylib`; Auto-Close nach ~1,2 s: Splash+Wizard hidden, Status `Bibliothek: mylib · 2 Symbole`, IDB besetzt (Test (d))', async () => {
     currentPicker = dirHandle('mylib', [
       fileHandle('diode.asy', 'DIODE'),
       fileHandle('res.asy', 'RES'),
     ]);
     const p = await page();
     await flush();
-    expect(promptOf(p).hidden).toBe(false);
-    buttonByLabel(p, 'Verzeichnis öffnen').click();
+    buttonIn(wizardStepOf(p, 1), 'Weiter').click();
     await flush();
-    expect(promptOf(p).hidden).toBe(true);
+    const step2 = wizardStepOf(p, 2);
+    buttonIn(step2, 'Verzeichnis wählen…').click();
+    await flush();
+    // Quelle gewählt → „Import starten" wird aktiv.
+    const start = step2.querySelector<HTMLButtonElement>('[data-wizard-start]');
+    expect(start !== null).toBe(true);
+    if (start !== null) expect(start.disabled).toBe(false);
+    start?.click();
+    await flush();
+    // Schritt 3: Erfolg (Source = Verzeichnisname, docs
+    // „Start-Erlebnis (Task 25)"); keine Fehler-Zeile, kein
+    // Fehler-Footer („Zurück"/„Später"); Haupt-Fehler-Panel aus.
+    const step3 = wizardStepOf(p, 3);
+    expect(step3.hidden).toBe(false);
+    const status = step3.querySelector<HTMLElement>('[data-wizard-status]');
+    expect(status !== null).toBe(true);
+    if (status !== null) expect(status.textContent).toBe('Erfolgreich: 2 Symbole aus mylib');
+    const wizErr = step3.querySelector<HTMLElement>('[data-wizard-error]');
+    expect(wizErr !== null).toBe(true);
+    if (wizErr !== null) expect(wizErr.hidden).toBe(true);
+    const foot3 = step3.querySelector<HTMLElement>('[data-wizard-foot3]');
+    expect(foot3 !== null).toBe(true);
+    if (foot3 !== null) expect(foot3.hidden).toBe(true);
     expect(errorPanelOf(p).hidden).toBe(true);
+    // Auto-Close nach ~1,2 s: Splash **und** Wizard schließen,
+    // Wasserzeichen kommt auf (keine Schematic geladen), IDB besetzt.
+    await flush(1500);
+    expect(splashOf(p).hidden).toBe(true);
+    expect(wizardOf(p).hidden).toBe(true);
+    expect(noFileOf(p).hidden).toBe(false);
     expect(statusOf(p).textContent).toBe('Bibliothek: mylib · 2 Symbole');
     const load = await loadLibrary();
     expect(load.symbols.map((s) => s.name).sort()).toEqual(['diode', 'res']);
@@ -774,34 +1117,119 @@ describe('<schematic-viewer> Task 20: Start-Prompt (leere Bibliotheks-DB)', () =
     );
   });
 
-  it('„Zip bereitstellen" → erfolgreicher Zip-Import: Prompt geschlossen, Source = Zip-Dateiname', async () => {
+  it('Wizard-Zip (defekt) → Schritt-3-Fehler-Zeile + Haupt-Fehler-Panel; Wizard bleibt offen (Schritt 3); „Zurück" → Schritt 2 (Test (e))', async () => {
+    const p = await page();
+    await flush();
+    buttonIn(wizardStepOf(p, 1), 'Weiter').click();
+    await flush();
+    const step2 = wizardStepOf(p, 2);
+    // „Zip-Datei wählen…" klickt den **Wizard-eigenen** Zip-Input
+    // (`data-wizard-zip`; separat vom Settings-Input).
+    const input = wizardZipInputOf(p);
+    const spy = jest.spyOn(input, 'click').mockImplementation((): void => {});
+    buttonIn(step2, 'Zip-Datei wählen…').click();
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    // Nutzerwahl simulieren: `files` setzen + `change`-Ereignis →
+    // Import startet **sofort** (keine „Import starten"-Aktion).
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [fileLike('defekt.zip', 'keine zip-bytes')],
+    });
+    input.dispatchEvent(new Event('change'));
+    await flush();
+    // Schritt 3: rote Fehler-Zeile + „Zurück"/„Später" (Fehler-Footer);
+    // Status-Zeile leer; Haupt-Fehler-Panel **ebenfalls** sichtbar;
+    // Splash + Wizard bleiben offen.
+    const step3 = wizardStepOf(p, 3);
+    expect(step3.hidden).toBe(false);
+    const status = step3.querySelector<HTMLElement>('[data-wizard-status]');
+    expect(status !== null).toBe(true);
+    if (status !== null) expect(status.textContent).toBe('');
+    const wizErr = step3.querySelector<HTMLElement>('[data-wizard-error]');
+    expect(wizErr !== null).toBe(true);
+    if (wizErr !== null) {
+      expect(wizErr.hidden).toBe(false);
+      expect(wizErr.textContent).toMatch(/defekte Zip-Datei/);
+    }
+    const foot3 = step3.querySelector<HTMLElement>('[data-wizard-foot3]');
+    expect(foot3 !== null).toBe(true);
+    if (foot3 !== null) {
+      expect(foot3.hidden).toBe(false);
+      expect(buttonIn(foot3, 'Zurück')).toBeInstanceOf(HTMLButtonElement);
+      expect(buttonIn(foot3, 'Später')).toBeInstanceOf(HTMLButtonElement);
+    }
+    expect(errorPanelOf(p).hidden).toBe(false);
+    expect(errorPanelOf(p).textContent).toMatch(/defekte Zip-Datei/);
+    expect(splashOf(p).hidden).toBe(false);
+    expect(wizardOf(p).hidden).toBe(false);
+    // Bibliothek bleibt im Ausgangszustand (kein Teil-Zustand).
+    const load = await loadLibrary();
+    expect(load.meta).toBeNull();
+    expect(load.symbols).toEqual([]);
+    // „Zurück" (Schritt 3) → Schritt 2; Quelle ungewählt →
+    // „Import starten" wieder disabled.
+    buttonIn(wizardStepOf(p, 3), 'Zurück').click();
+    await flush();
+    expect(wizardStepOf(p, 2).hidden).toBe(false);
+    expect(wizardStepOf(p, 3).hidden).toBe(true);
+    const start = wizardStepOf(p, 2).querySelector<HTMLButtonElement>('[data-wizard-start]');
+    expect(start !== null).toBe(true);
+    if (start !== null) expect(start.disabled).toBe(true);
+  });
+
+  it('Wizard-Zip (Erfolg) → Schritt-3-Erfolg `aus mylib.zip`; Auto-Close nach ~1,2 s: Status `Bibliothek: mylib.zip · 2 Symbole`, IDB besetzt (Source = Zip-Dateiname) (Test (e))', async () => {
     const zipBytes = buildZip([
       { name: 'lib/c.asy', data: ASCII('CAP'), method: 0 },
       { name: 'lib/d.asy', data: ASCII('DIODE'), method: 0 },
     ]);
     const p = await page();
     await flush();
-    expect(promptOf(p).hidden).toBe(false);
-    // Wire: Button klickt das versteckte `.zip`-Input (Ref gesetzt).
-    expect(viewer20(p).zipInputEl).toBe(zipInputOf(p));
-    buttonByLabel(p, 'Zip bereitstellen').click();
-    // Nutzerwahl simulieren: `files` setzen + `change`-Ereignis.
-    const input = zipInputOf(p);
+    buttonIn(wizardStepOf(p, 1), 'Weiter').click();
+    await flush();
+    const step2 = wizardStepOf(p, 2);
+    const input = wizardZipInputOf(p);
+    const spy = jest.spyOn(input, 'click').mockImplementation((): void => {});
+    buttonIn(step2, 'Zip-Datei wählen…').click();
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    // Nutzerwahl simulieren: `files` setzen + `change`-Ereignis
+    // (Import startet sofort, wie beim defekten Zip oben).
     Object.defineProperty(input, 'files', {
       configurable: true,
-      value: [fileLike('myzip.zip', zipBytes)],
+      value: [fileLike('mylib.zip', zipBytes)],
     });
     input.dispatchEvent(new Event('change'));
     await flush();
-    expect(promptOf(p).hidden).toBe(true);
+    // Schritt 3: Erfolg; keine Fehler-Zeile, kein Fehler-Footer;
+    // Haupt-Fehler-Panel aus.
+    const step3 = wizardStepOf(p, 3);
+    expect(step3.hidden).toBe(false);
+    const status = step3.querySelector<HTMLElement>('[data-wizard-status]');
+    expect(status !== null).toBe(true);
+    if (status !== null) expect(status.textContent).toBe('Erfolgreich: 2 Symbole aus mylib.zip');
+    const wizErr = step3.querySelector<HTMLElement>('[data-wizard-error]');
+    expect(wizErr !== null).toBe(true);
+    if (wizErr !== null) expect(wizErr.hidden).toBe(true);
+    const foot3 = step3.querySelector<HTMLElement>('[data-wizard-foot3]');
+    expect(foot3 !== null).toBe(true);
+    if (foot3 !== null) expect(foot3.hidden).toBe(true);
     expect(errorPanelOf(p).hidden).toBe(true);
-    expect(statusOf(p).textContent).toBe('Bibliothek: myzip.zip · 2 Symbole');
+    // Auto-Close nach ~1,2 s: Splash **und** Wizard schließen,
+    // Wasserzeichen kommt auf (keine Schematic geladen).
+    await flush(1500);
+    expect(splashOf(p).hidden).toBe(true);
+    expect(wizardOf(p).hidden).toBe(true);
+    expect(noFileOf(p).hidden).toBe(false);
+    expect(statusOf(p).textContent).toBe('Bibliothek: mylib.zip · 2 Symbole');
     const load = await loadLibrary();
     expect(load.symbols.map((s) => s.name).sort()).toEqual(['c', 'd']);
-    expect(load.symbols.every((s) => s.source === 'myzip.zip')).toBe(true);
+    expect(load.symbols.every((s) => s.source === 'mylib.zip')).toBe(true);
     expect(load.meta).toEqual(
       expect.objectContaining({
-        source: 'myzip.zip',
+        source: 'mylib.zip',
         total: 2,
         parsed: 2,
         skipped: 0,
@@ -809,59 +1237,608 @@ describe('<schematic-viewer> Task 20: Start-Prompt (leere Bibliotheks-DB)', () =
     );
   });
 
-  it('defekte Zip-Datei → Prompt bleibt sichtbar + rote Fehler-Zeile im Dialog; Haupt-Fehler-Panel sichtbar', async () => {
-    const p = await page();
-    await flush();
-    expect(promptOf(p).hidden).toBe(false);
-    const input = zipInputOf(p);
-    Object.defineProperty(input, 'files', {
-      configurable: true,
-      value: [fileLike('defekt.zip', 'keine zip-bytes')],
-    });
-    input.dispatchEvent(new Event('change'));
-    await flush();
-    // Prompt bleibt offen: Nutzer kann erneut wählen oder „Später".
-    expect(promptOf(p).hidden).toBe(false);
-    const promptError = promptErrorOf(p);
-    expect(promptError.hidden).toBe(false);
-    expect(promptError.textContent).toMatch(/defekte Zip-Datei/);
-    // Zusätzlich: das Haupt-Fehler-Panel zeigt dieselbe Meldung.
-    const panel = errorPanelOf(p);
-    expect(panel.hidden).toBe(false);
-    expect(panel.textContent).toMatch(/defekte Zip-Datei/);
-    // Bibliothek bleibt im Ausgangszustand (kein Teil-Zustand).
-    const load = await loadLibrary();
-    expect(load.meta).toBeNull();
-    expect(load.symbols).toEqual([]);
-  });
-
-  it('`showDirectoryPicker`-Abort (Nutzer bricht Picker ab) → Prompt bleibt sichtbar, keine Fehler-Zeile im Dialog', async () => {
-    // `currentPicker === null` → Shim verweigert mit `AbortError`.
-    const p = await page();
-    await flush();
-    expect(promptOf(p).hidden).toBe(false);
-    buttonByLabel(p, 'Verzeichnis öffnen').click();
-    await flush();
-    // Abbruch ist kein Fehler: Prompt offen, ohne Fehler-Zeile, ohne
-    // Haupt-Fehler-Panel, Bibliothek unverändert.
-    expect(promptOf(p).hidden).toBe(false);
-    expect(promptErrorOf(p).hidden).toBe(true);
-    expect(errorPanelOf(p).hidden).toBe(true);
-    const load = await loadLibrary();
-    expect(load.meta).toBeNull();
-    expect(load.symbols).toEqual([]);
-  });
-
-  it('vorbestückte Bibliotheks-DB (`meta` + Symbole) → Prompt ist vom Start an hidden', async () => {
+  it('vorbestückte Bibliotheks-DB (`meta` + Symbole) → Splash **sichtbar** (neuer Trigger, Task 25); ' +
+     'Wizard unsichtbar, „Bibliothek einrichten" unsichtbar (Test (f))', async () => {
     await importLibrary(
-      [storedEntry('diode', 'korpus', 1), storedEntry('cap', 'korpus', 1)],
+      [ storedEntry('diode', 'korpus', 1), storedEntry('cap', 'korpus', 1) ],
       metaFor('korpus', 1, 2, 2),
     );
     const p = await page();
     await flush();
-    expect(promptOf(p).hidden).toBe(true);
-    expect(promptErrorOf(p).hidden).toBe(true);
+    // Task 25: Der Splash zeigt sich immer beim Start — auch mit Bibliothek.
+    expect(splashOf(p).hidden).toBe(false);
+    // Mit Bibliothek: kein Wizard, kein Setup-Button auf dem Splash.
+    expect(wizardOf(p).hidden).toBe(true);
+    expect(setupBtnOf(p).hidden).toBe(true);
+    // Status zeigt die Bibliothek; keine Fehler; Wasserzeichen zu (kein ast, aber
+    // Start-Erlebnis noch offen → showNoFile-Guard).
     expect(statusOf(p).textContent).toBe('Bibliothek: korpus · 2 Symbole');
     expect(errorPanelOf(p).hidden).toBe(true);
+    expect(noFileOf(p).hidden).toBe(true);
+    const load = await loadLibrary();
+    expect(load.meta).not.toBeNull();
+    expect(load.symbols.map((s) => s.name)).toEqual(['diode', 'cap']);
+  });
+
+  it('`showDirectoryPicker`-Abbruch (Schritt 2) → bleibt in Schritt 2, „Import starten" disabled, kein Fehler (Test (g))', async () => {
+    // `currentPicker === null` → Shim verweigert mit `AbortError`.
+    const p = await page();
+    await flush();
+    // Wizard öffnen → Schritt 1 → Schritt 2.
+    buttonIn(splashOf(p), 'Bibliothek einrichten').click();
+    await flush();
+    buttonIn(wizardStepOf(p, 1), 'Weiter').click();
+    await flush();
+    // Verzeichnis-Picker abbrechen: stille Abbruch-Verweigerung.
+    buttonIn(wizardStepOf(p, 2), 'Verzeichnis wählen…').click();
+    await flush();
+    // Abbruch ist kein Fehler: Wizard bleibt in Schritt 2, „Import starten"
+    // ist weiterhin disabled (kein Verzeichnis gewählt), keine Fehler-Panel.
+    expect(wizardStepOf(p, 2).hidden).toBe(false);
+    expect(wizardStepOf(p, 3).hidden).toBe(true);
+    const start = wizardStepOf(p, 2).querySelector<HTMLButtonElement>('[data-wizard-start]');
+    expect(start).not.toBeNull();
+    expect(start!.disabled).toBe(true);
+    expect(errorPanelOf(p).hidden).toBe(true);
+    // Beide Overlays bleiben offen; Bibliothek unverändert.
+    expect(splashOf(p).hidden).toBe(false);
+    expect(wizardOf(p).hidden).toBe(false);
+    const load = await loadLibrary();
+    expect(load.meta).toBeNull();
+    expect(load.symbols).toEqual([]);
+  });
+
+  it('„Schematic öffnen" (Splash) klickt das versteckte `.asc`-Input (File→„Open…" Pfad) (Test (h))', async () => {
+    const p = await page();
+    await flush();
+    expect(splashOf(p).hidden).toBe(false);
+    const input = ascInputOf(p);
+    expect(ascInputRef(p)).toBe(input);
+    // Der Splash-Button darf den normalen File→„Open…" Pfad bedienen:
+    // er klickt genau das versteckte `.asc`-Input.
+    const spy = jest.spyOn(input, 'click').mockImplementation((): void => {});
+    buttonIn(splashOf(p), 'Schematic öffnen').click();
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    // Der Klick öffnet keinen Picker-Shim-Effekt (mockt); Splash bleibt offen.
+    expect(splashOf(p).hidden).toBe(false);
+    expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
+    expect(errorPanelOf(p).hidden).toBe(true);
+  });
+
+  it('kein Auto-Reopen: „Später" + „Bibliothek entfernen" (Settings) → IDB leer, Splash bleibt hidden; ' +
+     'Setup-Button wieder sichtbar; Wasserzeichen bleibt an (Test (i))', async () => {
+    // Vorbestückte Bibliothek → Splash sichtbar beim Start, Wizard abwesend, Setup verborgen.
+    await importLibrary(
+      [storedEntry('diode', 'korpus', 1)],
+      metaFor('korpus', 1, 1, 1),
+    );
+    const p = await page();
+    await flush();
+    expect(splashOf(p).hidden).toBe(false);
+    expect(wizardOf(p).hidden).toBe(true);
+    expect(setupBtnOf(p).hidden).toBe(true);
+    // „Später" schließt das Start-Erlebnis; ast === null → Wasserzeichen sichtbar.
+    buttonIn(splashOf(p), 'Später').click();
+    await flush();
+    expect(splashOf(p).hidden).toBe(true);
+    expect(noFileOf(p).hidden).toBe(false);
+    // Settings öffnen und Bibliothek entfernen.
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(false);
+    buttonIn(settingsOf(p), 'Bibliothek entfernen').click();
+    await flush();
+    // IDB ist leer, Status `Bibliothek entfernt`, Setup-Button wieder sichtbar.
+    const load = await loadLibrary();
+    expect(load.meta).toBeNull();
+    expect(load.symbols).toEqual([]);
+    expect(statusOf(p).textContent).toBe('Bibliothek entfernt');
+    expect(setupBtnOf(p).hidden).toBe(false);
+    // Kein Auto-Reopen: obwohl die DB nun leer ist, bleibt das Splash zu,
+    // der Wizard ist abwesend, das Wasserzeichen bleibt an, keine Fehler.
+    expect(splashOf(p).hidden).toBe(true);
+    expect(wizardOf(p).hidden).toBe(true);
+    expect(noFileOf(p).hidden).toBe(false);
+    expect(errorPanelOf(p).hidden).toBe(true);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * Task 22: Menüleiste + Settings-Fenster
+ * ------------------------------------------------------------------ */
+
+/** Menüleiste (Task 22, `.menubar`). */
+function menubarOf(p: SpecPage): HTMLElement {
+  const bar = shadowOf(p).querySelector<HTMLElement>('.menubar');
+  if (bar === null) throw new Error('Menüleiste (`.menubar`) nicht gefunden');
+  return bar;
+}
+
+/** Menü-Panel nach Name (`data-menu-panel` = file/edit/view/help). */
+function menuPanelOf(p: SpecPage, name: string): HTMLElement {
+  const panel = shadowOf(p).querySelector<HTMLElement>(
+    `.menubar [data-menu-panel="${name}"]`
+  );
+  if (panel === null) throw new Error(`Menu-Panel „${name}“ nicht gefunden`);
+  return panel;
+}
+
+/** Menü-Titel-Button (Schwester des Panels in der `.menu`-Wrap). */
+function menuTitleOf(p: SpecPage, name: string): HTMLButtonElement {
+  const menu = menuPanelOf(p, name).parentElement;
+  const title =
+    menu !== null ? menu.querySelector<HTMLButtonElement>('.menu-title') : null;
+  if (title === null) throw new Error(`Menu-Button „${name}“ nicht gefunden`);
+  return title;
+}
+
+/** Settings-Dia (Task 22, `data-settings`). */
+function settingsOf(p: SpecPage): HTMLElement {
+  const overlay = shadowOf(p).querySelector<HTMLElement>('[data-settings]');
+  if (overlay === null) throw new Error('Settings-Fenster nicht gefunden');
+  return overlay;
+}
+
+/** Statuszeile der „Bibliothek“-Sektion (`data-settings-status`). */
+function settingsStatusOf(p: SpecPage): HTMLElement {
+  const status = shadowOf(p).querySelector<HTMLElement>('[data-settings-status]');
+  if (status === null) throw new Error('Settings-Statuszeile nicht gefunden');
+  return status;
+}
+
+/** Info-Dia (Help → „Info“, `data-info`). */
+function infoOf(p: SpecPage): HTMLElement {
+  const overlay = shadowOf(p).querySelector<HTMLElement>('[data-info]');
+  if (overlay === null) throw new Error('Info-Fenster nicht gefunden');
+  return overlay;
+}
+
+/** Button exakt nach Label innerhalb eines Scopes (zwei „Schließen“-Buttons
+ *  existieren im Shadow-Root — Scoping vermeidet die Mehrdeutigkeit). */
+function buttonIn(scope: HTMLElement, label: string): HTMLButtonElement {
+  const found = Array.from(scope.querySelectorAll('button')).find(
+    (b) => b.textContent?.trim() === label
+  );
+  if (found === undefined) {
+    throw new Error(`Button „${label}“ nicht gefunden`);
+  }
+  return found as HTMLButtonElement;
+}
+
+/** Verstecktes `.asc`-File-Input (File → „Open…“). */
+function ascInputOf(p: SpecPage): HTMLInputElement {
+  const input = shadowOf(p).querySelector<HTMLInputElement>(
+    'input[type="file"][accept=".asc"]'
+  );
+  if (input === null) throw new Error('`.asc`-File-Input nicht gefunden');
+  return input;
+}
+
+/** Verstecktes `.asy`-File-Input (File → „Open Symbol…“). */
+function asyInputOf(p: SpecPage): HTMLInputElement {
+  const input = shadowOf(p).querySelector<HTMLInputElement>(
+    'input[type="file"][accept=".asy"]'
+  );
+  if (input === null) throw new Error('`.asy`-File-Input nicht gefunden');
+  return input;
+}
+
+/** Escape-`keydown` direkt auf `document` (Mock-Realm: `Event` + `key`-Feld;
+ *  `KeyboardEvent` existiert in der Mock-DOM-Welt nicht). */
+function pressEscape(): void {
+  const ev = new Event('keydown');
+  (ev as Event & { key?: string }).key = 'Escape';
+  document.dispatchEvent(ev);
+}
+
+/** `ascInputEl`/`asyInputEl`-Refs des Viewers (Wire-Check: Menü → Input). */
+function viewer22(p: SpecPage): {
+  ascInputEl: HTMLInputElement | null;
+  asyInputEl: HTMLInputElement | null;
+} {
+  return p.rootInstance as unknown as {
+    ascInputEl: HTMLInputElement | null;
+    asyInputEl: HTMLInputElement | null;
+  };
+}
+
+describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
+  const win = window as Window & {
+    showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
+  };
+  const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
+  /**
+   * Wie Task 23: der Shim steht auf dem **Prototyp** der MockWindow
+   * (eigene Property würde bei jeder `newSpecPage`-`resetWindow()`
+   * entfernt, bevor das Field-Initializer `canPickDirectory` liest);
+   * Task-23s `afterAll` hat den Shim zwischenzeitlich wieder entfernt.
+   */
+  const winProto = Object.getPrototypeOf(win) as object as Record<string, unknown>;
+  const prevProtoPick = winProto.showDirectoryPicker;
+  const spies: Array<jest.SpyInstance> = [];
+
+  beforeAll((): void => {
+    (globalThis as unknown as { indexedDB: unknown }).indexedDB = idbFactory;
+    Object.defineProperty(winProto, 'showDirectoryPicker', {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value: (): Promise<FileSystemDirectoryHandle> => {
+        if (currentPicker === null) {
+          return Promise.reject(new DOMException('Picker wurde abgebrochen', 'AbortError'));
+        }
+        return Promise.resolve(currentPicker as unknown as FileSystemDirectoryHandle);
+      },
+    });
+  });
+
+  afterAll((): void => {
+    (globalThis as unknown as { indexedDB?: unknown }).indexedDB = prevIndexedDB;
+    if (prevProtoPick === undefined) {
+      delete winProto.showDirectoryPicker;
+    } else {
+      winProto.showDirectoryPicker = prevProtoPick;
+    }
+  });
+
+  beforeEach((): void => {
+    idbFactory.reset();
+    currentPicker = null;
+  });
+
+  afterEach((): void => {
+    for (const spy of spies) spy.mockRestore();
+    spies.length = 0;
+  });
+
+  it('alte Toolbar-Buttons und Hinweiszeile sind entfernt; Menüleiste, Statusleiste unten', async () => {
+    const p = await page();
+    await flush();
+    // `zoomAt` & co. bleiben als Instanzmethoden; die Markup-Tasten `+`/`-`/`Fit`
+    // sind weg: alte Toolbar-Gruppen existieren nicht mehr im Schattenbaum.
+    expect(shadowOf(p).querySelector('.library')).toBeNull();
+    expect(shadowOf(p).querySelector('.zoom')).toBeNull();
+    const bar = menubarOf(p);
+    const titles = Array.from(bar.querySelectorAll('.menu-title')).map(
+      (b) => b.textContent?.trim()
+    );
+    expect(titles).toEqual(['File', 'Edit', 'View', 'Help']);
+    // Task-22-Nachtrag (User-Request 2026-11-28): die sichtbare
+    // Dropzone-Hinweiszeile ist entfernt (die Canvas bleibt Drop-Ziel);
+    // die Statusleiste liegt im DOM direkt **nach** `.canvas` (unten).
+    expect(shadowOf(p).querySelector('.hint-row')).toBeNull();
+    expect(shadowOf(p).querySelector('.hint')).toBeNull();
+    const canvas = shadowOf(p).querySelector<HTMLElement>('.canvas')!;
+    expect(canvas.nextElementSibling?.className).toBe('status');
+  });
+
+  it('File-Titel klick → File-Panel öffnet sich (Einträge + Separator); andere Panels bleiben hidden', async () => {
+    const p = await page();
+    await flush();
+    const filePanel = menuPanelOf(p, 'file');
+    expect(filePanel.hidden).toBe(true);
+    menuTitleOf(p, 'file').click();
+    await flush();
+    expect(filePanel.hidden).toBe(false);
+    const labels = Array.from(filePanel.querySelectorAll('button.menu-item')).map(
+      (b) => b.textContent?.trim()
+    );
+    expect(labels).toEqual(['Open…', 'Open Symbol…', 'Settings…']);
+    expect(filePanel.querySelector('.menu-separator')).not.toBeNull();
+    expect(menuPanelOf(p, 'edit').hidden).toBe(true);
+    expect(menuPanelOf(p, 'view').hidden).toBe(true);
+    expect(menuPanelOf(p, 'help').hidden).toBe(true);
+  });
+
+  it('Edit-Panel ist ein leeres Platzhalter-Panel (keine Einträge)', async () => {
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'edit').click();
+    await flush();
+    const editPanel = menuPanelOf(p, 'edit');
+    expect(editPanel.hidden).toBe(false);
+    expect(editPanel.children.length).toBe(0);
+    // Toggle: zweiter Klick schließt.
+    menuTitleOf(p, 'edit').click();
+    await flush();
+    expect(editPanel.hidden).toBe(true);
+  });
+
+  it('View-Panel zeigt die vier Zoom-/Fit-Einträge', async () => {
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'view').click();
+    await flush();
+    const viewPanel = menuPanelOf(p, 'view');
+    expect(viewPanel.hidden).toBe(false);
+    const labels = Array.from(viewPanel.querySelectorAll('button.menu-item')).map(
+      (b) => b.textContent?.trim()
+    );
+    expect(labels).toEqual(['Hinein zoomen', 'Heraus zoomen', '1:1', 'An Fenster anpassen']);
+  });
+
+  it('Help-Panel zeigt den „Info“-Eintrag', async () => {
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'help').click();
+    await flush();
+    const helpPanel = menuPanelOf(p, 'help');
+    expect(helpPanel.hidden).toBe(false);
+    const labels = Array.from(helpPanel.querySelectorAll('button.menu-item')).map(
+      (b) => b.textContent?.trim()
+    );
+    expect(labels).toEqual(['Info']);
+  });
+
+  it('Titel-Klick toggelt das Menü (offen → geschlossen → offen)', async () => {
+    const p = await page();
+    await flush();
+    const title = menuTitleOf(p, 'file');
+    title.click();
+    await flush();
+    expect(menuPanelOf(p, 'file').hidden).toBe(false);
+    title.click();
+    await flush();
+    expect(menuPanelOf(p, 'file').hidden).toBe(true);
+    title.click();
+    await flush();
+    expect(menuPanelOf(p, 'file').hidden).toBe(false);
+  });
+
+  it('Klick außerhalb der Menüleiste (.canvas) schließt das offene Menü', async () => {
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    expect(menuPanelOf(p, 'file').hidden).toBe(false);
+    const canvas = shadowOf(p).querySelector<HTMLElement>('.canvas');
+    if (canvas === null) throw new Error('.canvas nicht gefunden');
+    canvas.click();
+    await flush();
+    expect(menuPanelOf(p, 'file').hidden).toBe(true);
+    // Canvas bleibt bedienbar (nicht modal).
+  });
+
+  it('Escape schließt das offene Menü', async () => {
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'view').click();
+    await flush();
+    expect(menuPanelOf(p, 'view').hidden).toBe(false);
+    pressEscape();
+    await flush();
+    expect(menuPanelOf(p, 'view').hidden).toBe(true);
+  });
+
+  it('„Open…“ klickt das versteckte `.asc`-Input und schließt das Menü', async () => {
+    const p = await page();
+    await flush();
+    // Wire: Ref auf das `.asc`-Input gesetzt.
+    expect(viewer22(p).ascInputEl).toBe(ascInputOf(p));
+    const spy = jest.spyOn(ascInputOf(p), 'click').mockImplementation((): void => {});
+    spies.push(spy);
+    menuTitleOf(p, 'file').click();
+    await flush();
+    expect(menuPanelOf(p, 'file').hidden).toBe(false);
+    buttonIn(menuPanelOf(p, 'file'), 'Open…').click();
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(menuPanelOf(p, 'file').hidden).toBe(true);
+  });
+
+  it('„Open Symbol…“ klickt das versteckte `.asy`-Input und schließt das Menü', async () => {
+    const p = await page();
+    await flush();
+    expect(viewer22(p).asyInputEl).toBe(asyInputOf(p));
+    const spy = jest.spyOn(asyInputOf(p), 'click').mockImplementation((): void => {});
+    spies.push(spy);
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Open Symbol…').click();
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(menuPanelOf(p, 'file').hidden).toBe(true);
+  });
+
+  it('„Settings…“ öffnet das Settings-Fenster (leere DB → „keine Symbol-Bibliothek"); Menü schließt', async () => {
+    const p = await page();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(true);
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(false);
+    expect(menuPanelOf(p, 'file').hidden).toBe(true);
+    // Leere Bibliothek: fester Status-Text (kein Datum).
+    expect(settingsStatusOf(p).textContent).toBe('keine Symbol-Bibliothek');
+    // Alle drei Aktionen vorhanden (Shim installiert → auch „Verzeichnis…").
+    expect(buttonIn(settingsOf(p), 'Verzeichnis…')).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonIn(settingsOf(p), 'Zip…')).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonIn(settingsOf(p), 'Bibliothek entfernen')).toBeInstanceOf(HTMLButtonElement);
+  });
+
+  it('Escape schließt das Settings-Fenster (vor Info und Menü); Menü bleibt offen', async () => {
+    const p = await page();
+    await flush();
+    // Settings öffnen.
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(false);
+    // Zusätzlich ein Menü offen lassen (View).
+    menuTitleOf(p, 'view').click();
+    await flush();
+    expect(menuPanelOf(p, 'view').hidden).toBe(false);
+    // Escape schließt zuerst Settings (Priorität); Menü bleibt offen.
+    pressEscape();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(true);
+    expect(menuPanelOf(p, 'view').hidden).toBe(false);
+    // Zweiter Escape schließt das Menü.
+    pressEscape();
+    await flush();
+    expect(menuPanelOf(p, 'view').hidden).toBe(true);
+  });
+
+  it('„Schließen“ (Settings-Footer) schließt das Settings-Fenster', async () => {
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(false);
+    buttonIn(settingsOf(p), 'Schließen').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(true);
+  });
+
+  it('Backdrop-Klick (Settings-Overlay) schließt das Fenster nicht, schließt aber offene Menüs', async () => {
+    const p = await page();
+    await flush();
+    // Settings öffnen.
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(false);
+    // Zusätzlich ein Menü offen lassen (View).
+    menuTitleOf(p, 'view').click();
+    await flush();
+    expect(menuPanelOf(p, 'view').hidden).toBe(false);
+    // Backdrop-Klick (Overlay selbst, nicht die Karte).
+    settingsOf(p).click();
+    await flush();
+    // Settings bleibt offen (nicht modal per Backdrop); Menü schließt.
+    expect(settingsOf(p).hidden).toBe(false);
+    expect(menuPanelOf(p, 'view').hidden).toBe(true);
+  });
+
+  it('„Verzeichnis…“ importiert via File System Access API (Fake); Settings-Status mit Datum', async () => {
+    currentPicker = dirHandle('mylib', [fileHandle('diode.asy', 'DIODE')]);
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(false);
+    buttonIn(settingsOf(p), 'Verzeichnis…').click();
+    await flush();
+    // Task 23: erfolgreicher Import schließt das Settings-Fenster
+    // (docs „Splash-Screen (Task 23)" → Test (d)).
+    expect(settingsOf(p).hidden).toBe(true);
+    // Status mit Datum (LOCALE `de-DE`); Hauptstatus ohne Datum (feste Format).
+    expect(settingsStatusOf(p).textContent).toMatch(
+      /^Bibliothek: mylib · 1 Symbole · importiert: .+$/
+    );
+    expect(statusOf(p).textContent).toBe('Bibliothek: mylib · 1 Symbole');
+    const load = await loadLibrary();
+    expect(load.meta).toEqual(
+      expect.objectContaining({
+        source: 'mylib',
+        total: 1,
+        parsed: 1,
+        skipped: 0,
+        schemaVersion: 1,
+      })
+    );
+    expect(load.symbols.map((s) => s.name)).toEqual(['diode']);
+  });
+
+  it('„Zip…“ klickt das versteckte `.zip`-Input (Settings bleibt offen)', async () => {
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(false);
+    const spy = jest.spyOn(zipInputOf(p), 'click').mockImplementation((): void => {});
+    spies.push(spy);
+    buttonIn(settingsOf(p), 'Zip…').click();
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(1);
+    // Settings bleibt offen (Nutzer wählt Datei; Overlay bleibt).
+    expect(settingsOf(p).hidden).toBe(false);
+  });
+
+  it('„Bibliothek entfernen“ leert die IDB; Settings-Status `keine Symbol-Bibliothek`; Haupt-Status `Bibliothek entfernt`', async () => {
+    // Vorbestückte Bibliothek.
+    await importLibrary(
+      [storedEntry('diode', 'korpus', 1)],
+      metaFor('korpus', 1, 1, 1),
+    );
+    const p = await page();
+    await flush();
+    expect(statusOf(p).textContent).toBe('Bibliothek: korpus · 1 Symbole');
+    // Settings öffnen.
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(false);
+    // Initialer Status (mit Datum).
+    expect(settingsStatusOf(p).textContent).toMatch(
+      /^Bibliothek: korpus · 1 Symbole · importiert: .+$/
+    );
+    // Entfernen.
+    buttonIn(settingsOf(p), 'Bibliothek entfernen').click();
+    await flush();
+    // IDB ist leer.
+    const load = await loadLibrary();
+    expect(load.meta).toBeNull();
+    expect(load.symbols).toEqual([]);
+    // Settings-Status: leere Bibliothek.
+    expect(settingsStatusOf(p).textContent).toBe('keine Symbol-Bibliothek');
+    // Haupt-Status: `Bibliothek entfernt` (fester Text, kein Datum).
+    expect(statusOf(p).textContent).toBe('Bibliothek entfernt');
+    // Settings bleibt offen.
+    expect(settingsOf(p).hidden).toBe(false);
+  });
+
+  it('Help → „Info“ öffnet das Info-Fenster (Projektext) und schließt das Help-Menü', async () => {
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'help').click();
+    await flush();
+    expect(menuPanelOf(p, 'help').hidden).toBe(false);
+    expect(infoOf(p).hidden).toBe(true);
+    buttonIn(menuPanelOf(p, 'help'), 'Info').click();
+    await flush();
+    expect(infoOf(p).hidden).toBe(false);
+    expect(menuPanelOf(p, 'help').hidden).toBe(true);
+    // Info-Inhalt (statisch, keine dynamischen Daten).
+    expect(infoOf(p).querySelector('.info-title')?.textContent?.trim()).toBe('Info');
+    expect(infoOf(p).querySelector('.info-text')?.textContent).toMatch(/webspice/);
+  });
+
+  it('„Schließen“ (Info-Fenster) schließt das Fenster; Escape ebenfalls (Settings geschlossen)', async () => {
+    const p = await page();
+    await flush();
+    // Info öffnen und per Button schließen.
+    menuTitleOf(p, 'help').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'help'), 'Info').click();
+    await flush();
+    expect(infoOf(p).hidden).toBe(false);
+    buttonIn(infoOf(p), 'Schließen').click();
+    await flush();
+    expect(infoOf(p).hidden).toBe(true);
+    // Info erneut öffnen und per Escape schließen.
+    menuTitleOf(p, 'help').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'help'), 'Info').click();
+    await flush();
+    expect(infoOf(p).hidden).toBe(false);
+    pressEscape();
+    await flush();
+    expect(infoOf(p).hidden).toBe(true);
   });
 });
