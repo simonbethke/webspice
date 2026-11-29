@@ -51,6 +51,13 @@ das strukturierte AST `Schematic` (siehe Abschnitt "Model / AST").
 - CRLF und LF sind gleichwertig; Argumente sind durch beliebige
   ASCII-Leerzeichen getrennt (auch Tabs)
 - Ein UTF-8-BOM am Datei-Anfang wird ignoriert
+- UTF-16-Eingabe wird erkannt und dekodiert: BOM `FF FE`/`FE FF` direkt,
+  BOM-frei per NUL-Signatur (erste Probe: in ≥ 75 % der Byte-Paare liegt
+  das Byte einer Seite auf `0x00` und deutlich mehr als auf der
+  Gegenseite) → UTF-16LE/BE (BOM-Charakter am Textanfang wird wie andere
+  BOMs ignoriert). Nicht erkennbares/ungültiges UTF-16 fällt in den
+  Fallback unten. Begründung: `sym/` enthält 99 BOM-freie UTF-16LE-
+  Dateien (s. „Symbol-Korpora"), die LTspice unter Windows liest
 - Nicht-UTF-8-Eingabe (z. B. Windows-1252 `0xB5` = µ — LTspice-Standard unter
   Windows) wird byte-für-Byte **verlustfrei als Windows-1252 (cp1252) nach
   Unicode** dekodiert und parst weiter ohne Fehler; gültiges UTF-8 bleibt
@@ -156,7 +163,7 @@ Beispiel: `Error::InvalidNumber { line: 3, field: "y1", found: "abc" }`
 ### Überblick
 
 Symboldefinitionen liegen bei LTspice als separate ASCII-Dateien `.asy`
-(vorhanden als Korpus mit ~4800 Dateien unter `sym/`). Webspice parst sie
+(Korpus unter `sym/`, s. Abschnitt „Symbol-Korpora"). Webspice parst sie
 in `AsySymbol` und zeichnet damit **echte Symbol-Geometrie** statt der
 Platzhalter-Boxen aus
 Task 08 auf der Platine. Format-Basis ist
@@ -176,12 +183,18 @@ gilt das in dieser Sektion Beschriebene.
     581× `BLOCK`).
   - `SYMATTR <key> <value…>`: `AsySymbol.properties[key] = value` verbatim,
     Duplikate: letzter gewinnt (wie `.asc`).
-  - `WINDOW <index> <x> <y> <just> <n>` (exakt 5 Argumente, wie `.asc`):
+  - `WINDOW <index> <x> <y> <just> [<n>]` (4 oder 5 Argumente — im
+    Gegensatz zu `.asc` darf das Größenfeld `<n>` in `.asy` fehlen):
     → `WindowSpec { index, x, y, name: <just>, visible: <n> }` in
-    `AsySymbol.windows`; `<just>` verbatim (Korpus: `Left`, `Center`,
-    `Top`, `Bottom`, `Right`), `<n>` Integer verbatim (Korpus: `0`–`5`);
-    fehlendes Argument → `MissingField`, zusätzliches →
-    `UnexpectedToken`, ungültige Zahlen → `InvalidNumber`.
+    `AsySymbol.windows`; fehlendes `<n>` → Default `visible: 2` (LTspice-
+    Praxis: in `.asy` wird das Größenfeld wie `2` behandelt — KiCad-
+    Import-Doku „Font Size Mapping"; Korpus-Konvention `2`);
+    `<just>` verbatim (Korpus: `Left`, `Center`, `Top`, `Bottom`,
+    `Right`, `Invisible`), vorhandenes `<n>` Integer verbatim
+    (Korpus: `0`–`5`); fehlendes anderes Argument → `MissingField`,
+    6.+ Argument → `UnexpectedToken`, ungültige Zahlen → `InvalidNumber`
+    (Korpus: 9509 WINDOW-Zeilen, davon 9508 mit 5 Feldern, 1 mit 4 —
+    `Contrib/Wurth/Optoelectronics/IR+UV-LED/WL-SIRW.asy`).
   - `LINE|RECTANGLE|CIRCLE <style> x1 y1 x2 y2 [width]`: →
     `GraphicPrimitive` (gleiche Form wie in `.asc`); `ARC <style>` + 3
     Koordinatenpaare. Stil-Tokens: `Normal` und `Wide` (→
@@ -317,9 +330,12 @@ gilt das in dieser Sektion Beschriebene.
   Window 39 existiert** (und nicht `Invisible`), sonst übersprungen,
   **kein Fallback-Render**. Auflösung pro Slot (höchste zuerst):
   Instanz-`WINDOW` im `.asc` → `WINDOW` im `.asy` → Renderer-Default.
-  Andere Slot-Indizes werden ignoriert; das letzte `WINDOW`-Feld
-  (`1`/`2`) ist der LTspice-Gruppendifferenzierer (kein
-  Rendering-Effekt). **Justification (edge-Modell, Task 14):**
+  Andere Slot-Indizes werden geparst, aber nicht gerendert (Vertei-
+  lung s. „Symbol-Korpora"); das letzte `WINDOW`-Feld
+  (`<n>`) ist die LTspice-Textgröße — in `.asc`: `0` = Feld
+  ausgeblendet, in `.asy` wie `2` behandelt (s. „Parsing
+  (`parse_asy_bytes`)"); im Web-Renderer ohne Sicht-Effekt,
+  einziges Ausblende-Signal bleibt das Token `Invisible`. **Justification (edge-Modell, Task 14):**
   Plain-Horizontal-Tokens benennen die rechte/linke Textkante am
   Anker, `V`-Tokens die Welt-Kante des Textblocks am Anker — beide
   decken sich bei `Left`/`Right`: `Left` → `text-anchor: end` (rechte
@@ -388,8 +404,9 @@ gilt das in dieser Sektion Beschriebene.
   in `wireColor`, hinten gezeichnet, **nicht** in der viewBox
   (Ausnahme, s. Geometrie-Punkt).
 - **Out of Scope** (aufgabe-spezifisch): `SYMKEY`, Parameter-Bindung,
-  Window-Slots außerhalb {0,3,39} (andere Slots werden ignoriert),
-   vollständige `DRAW`-Varianten,
+  Window-Slots außerhalb {0,3,39} — die werden **geparst**, aber
+  nicht gerendert (Verteilung s. „Symbol-Korpora"),
+  vollständige `DRAW`-Varianten,
   Symbol-Editor, `.lib`/`.inc`-Parsing.
 
 ### JSON-Format `AsySymbol` (WASM-Vertrag)
@@ -402,7 +419,52 @@ gilt das in dieser Sektion Beschriebene.
   - `graphic`: `GraphicPrimitive` (siehe `.asc`-Format),
   - `text`: `{ x, y, justification, text }`,
   - `pin`: `{ x, y, justification, offset, name?, properties{} }`
-    (`name` fehlt, wenn die `PIN`-Zeile keinen Namen hatte).
+      (`name` fehlt, wenn die `PIN`-Zeile keinen Namen hatte).
+
+## Symbol-Korpora
+Zwei LTspice-Symbol-Korpora (`.asy`) existieren; **keines wird je im
+Web-Build gebündelt** (s. „Build / Run (npm, aus `web/`)"):
+
+- `sym/` (Repository-Root): Upstream-LTspice-Symbolkorpus, **4806 `.asy`
+  Dateien**, in 59 Verzeichnissen; **read-only** (AGENTS.md, „Git and
+  files"), gitignored (nicht committet). Dient der Korpus-Abdeckung:
+  Integrationstest `tests/corpus_asy.rs` (s. „Required test cases") und
+  GUI-Evidenz (Aufnahme aus der Laufzeit, nie aus dem Build).
+- `web/webspice-symbols/`: kuratierte **65 `.asy`**-Dateien (inkl.
+  generischer Versionen aus `sym/`), ebenfalls gitignored. Lokale
+  Import-Quelle für die „Nutzer-Symbolbibliothek (Web)" — der Namensgleich
+  mit der IndexedDB `webspice-symbols` ist eine **Koinzidenz**, kein
+  Code-Bezug.
+
+**Encodings in `sym/`** (alle 4806 parsen): 3980 gültiges UTF-8, 727
+Windows-1252 (cp1252, z. B. `0xB5` = µ), 99 **BOM-freies UTF-16LE**
+(z. B. `ADC/AD4130-8.asy`) — die UTF-16-Erkennung s. „API" oben.
+
+**Rendering-Scope (fixiert):** Gerendert werden genau die Window-Slots
+0 (InstName), 3 (Value) und 39 (SpiceLine) an korrekter Position mit
+korrekter Justifizierung. Alle übrigen Window-Slots und zusätzlichen
+SYMATTRs (`SpiceModel`, `Value2`, `SpiceLine2`, `Prefix`, `Description`,
+`ModelFile`, …) werden **geparst** (in `properties`/`windows` abgelegt)
+und erscheinen **niemals** als Text auf der Leinwand (s. „Symbol-
+Rendering (.asy)").
+
+**Slot-Verteilung in `sym/`**: 9509 `WINDOW`-Zeilen = 9508 wohlgeformte
+5-Feld-Zeilen + 1 vierfeldrige Zeile (`Contrib/Wurth/Optoelectronics/
+IR+UV-LED/WL-SIRW.asy`, Zeile 19 — nach Parser-Änderung `visible: 2`
+Default, s. „Parsing"). Verteilung der 5-Feld-Zeilen pro Slot
+(≤ 1 Fenster pro Slot pro Datei):
+
+| Slot | Name       | Dateien |
+| ---- | ---------- | ------: |
+| 0    | InstName   |    4788 |
+| 1    | Type       |        2 |
+| 3    | Value      |    3706 |
+| 38   | SpiceModel |     807 |
+| 39   | SpiceLine  |      81 |
+| 40   | SpiceLine2 |      26 |
+| 123  | Value2     |      98 |
+
+(Summe = 9508; inkl. `WL-SIRW`: InstName-Slots = 4789, gesamt = 9509)
 
 ## WASM / Web-Export
 Browser-Export der Library (wasm32), vom Web-Frontend (Abschnitt
@@ -727,7 +789,9 @@ web/
 Die statische Kurzbibliothek ist entfernt (Task 15): Symbole kommen
 ausschließlich aus der Nutzer-Symbolbibliothek (IndexedDB) oder einem
 Einzel-Upload (Session). Code-Layout: `web/src/symbol-library/`
-(s. „Struktur").
+(s. „Struktur"). Originale LTspice-Symbole (`sym/`) und die lokale
+Korpus-Kopie (`web/webspice-symbols/`) werden **nie** im Web-Build
+gebündelt (s. „Symbol-Korpora") — Import läuft immer zur Laufzeit.
 
 **Quellen (Import)**
 1. **Lokales Verzeichnis** — File System Access API
@@ -804,7 +868,7 @@ Uncaught-Exception.
 | Script | Wirkung |
 |---|---|
 | `npm run build-wasm` | `wasm-pack build --target web --dev` + `normalize-wasm.cjs` → `web/wasm/{wasm.js,wasm_bg.wasm,wasm.d.ts}` |
-| `npm run build` | `build-wasm` + `stencil build` + `copy-index.cjs` → Output `web/www/` (inkl. `index.html`, `build/`, `wasm/`, `splash/` — **keine** .asy-Dateien und kein Symbolverzeichnis, Task 15) |
+| `npm run build` | `build-wasm` + `stencil build` + `copy-index.cjs` → Output `web/www/` (inkl. `index.html`, `build/`, `wasm/`, `splash/` — **keine** .asy-Dateien und kein Symbolverzeichnis, Task 15; s. „Symbol-Korpora") |
 | `npm run dev` | `build` + `serve -l 8080 www` |
 | `npm run serve` | statischer Server `serve -l 8080 www` |
 | `npm run test` | `stencil test --spec` (Unit-Tests für `render.ts`, `symbol-library/`, `deploy`) |
@@ -1086,9 +1150,29 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
    Offenes File-Panel mit **reinen weißen** Menü-Einträgen (`#FFFFFF`)
    auf dunklem Panel; großes mattes No-File-Wasserzeichen „keine
    Datei geladen" (64 px, `#ECE5DA`, `opacity: 0.1`)
+- `web/screenshots/sym-corpora-ad4695-wlsirw.png` — (2026-11-29)
+   Symbol-Korpora-Evidenz (Abschnitt „Symbol-Korpora"):
+   `corpus-evidence.zip` (2 Symbole: `AD4695` aus `sym/ADC/` bzw.
+   `WL-SIRW` aus `sym/Contrib/Wurth/Optoelectronics/IR+UV-LED/`) per
+   Setup-Wizard in die IDB importiert (Settings-Dialog: „Bibliothek:
+   corpus-evidence.zip · 2 Symbole · importiert: 29.11.2026");
+   `corpus-evidence.asc` (110 B: `SHEET 1 880 680`,
+   `SYMBOL AD4695 0 0 R0` + `InstName U1`, `SYMBOL WL-SIRW 600 0 R0`
+   + `InstName D`) geöffnet — Statuszeile `corpus-evidence.asc ·
+   110 bytes · … symbols: 2, texts: 0, graphics: 0 · Symbole: 2/2 ·
+   Bibliothek: corpus-evidence.zip · 2 Symbole`. AD4695: Körper,
+   Pins (`#C00000`), `U1`, `AD4695` (Value) und die vollständige
+   SpiceLine `OSR=1 SEQ_EN=0 CNV_FREQ_NOISE=0` (Kopf ragt aus der
+   linken Körperkante heraus — Window-Position des `.asy`);
+   WL-SIRW (`.asy` mit der 4-feldrigen `WINDOW`-Zeile) vollständig
+   mit LED-Geometrie, Strahlungsbögen und `D`; keine weiteren Texte
+   im Canvas. Framing: Viewport-/Zoom-Zustand (viewBox
+   `-175 -308 890 465`, manuell gesetzt = View-Zustand wie per
+   User-Handlung), gerenderte Inhalte unverändert.
 
 ### Grenzen
-- `.asy`: keine `SYMKEY`-/Parameter-Bindung, Window-Slots nur {0,3,39},
+- `.asy`: keine `SYMKEY`-/Parameter-Bindung (Window-Slots werden alle
+  **geparst**, gerendert werden nur {0,3,39} — s. „Symbol-Korpora"),
   keine `DRAW`-Varianten, keine `.lib`/`.inc`
 - keine Multi-Page (SHEET > 1), keine Hover-/Klick-Interaktion, kein Netlist-Export
 - Web-Symbolbibliothek (Task 15): kein Zip64, keine verschlüsselten Zips, keine
@@ -1506,7 +1590,40 @@ Menü- und Settings-Logik:
   DOM direkt nach `.canvas` (Statusleiste unten); Hover-Highlight ist
   rein CSS (kein DOM-Test).
 
+**2026-11-29, User-Request (Symbol-Korpora / WL-SIRW)** — WINDOW-
+Toleranz + Korpus-Abdeckung:
+- (a) 4-feldrige `WINDOW`-Zeilen (`WINDOW 0 17 -44 Left` — realer
+  Fall `sym/Contrib/Wurth/Optoelectronics/IR+UV-LED/WL-SIRW.asy`,
+  Zeile 19; nur `x`/`y`/Justifizierung, kein Size-Feld) → Parse
+  **erfolgreich**, `visible = 2` (Default; Begründung: KiCad "Font
+  Size Mapping" — `.asy`-Größe 0 wird als 2 behandelt; Korpus-
+  Konvention `2`). 3-feldrige `WINDOW`-Zeilen → `MissingField`;
+  6-feldrige und länger → `UnexpectedToken`.
+- (b) **Korpus-Test `tests/corpus_asy.rs`**: alle `.asy` unter
+  `sym/` (4806 Dateien) parse fehlerfrei; insgesamt 9509 `WINDOW`s
+  (Slot 0: 4789 inkl. `WL-SIRW`, 1: 2, 3: 3706, 38: 807, 39: 81,
+  40: 26, 123: 98); fehlendes `sym/` (z. B. CI ohne Korpus) →
+  Test wird übersprungen, nicht fehlgeschlagen.
+- (c) **Render-Abdeckung `render.spec.ts` (hermetisch/synthetisch)**:
+  `AsySymbol` mit `properties` `{SpiceModel, Value2, SpiceLine2,
+  Prefix, Description, ModelFile}` + Fenster in Slots 0/3/38/39/40/
+  123 + `texts` + instanzierende `.asc` → exakt die Label-Texte der
+  Slots 0/3/39 entstehen; keine der Metadaten-Strings erscheint in
+  einem Text-Node (geparst, nicht gerendert).
+- (d) **UTF-16-Dekodierung**: BOM-freies UTF-16LE und UTF-16BE (z. B.
+  reale Zeile `Version 4` als `V\0e\0r\0…` bzw. `\0V\0e…`) parse
+  fehlerfrei; UTF-16 mit BOM (`FF FE`/`FE FF`) ebenso; UTF-8 und
+  cp1252-Verhalten bleiben unverändert (Bestands-Tests).
+- (e) **GUI-Evidenz**: nach `npm run build-wasm` (ausgeliefertes
+  `web/wasm/` trägt bis dahin den alten 5-Argumente-Parsen):
+  Einzel-`.asy`-Upload (`sym/ADC/AD4695.asy`: `Value`+`SpiceLine`
+  sichtbar, `SpiceLine2`/`Description` **nicht** sichtbar;
+  `WL-SIRW.asy`: `InstName` `D` an (17, −44), `SpiceModel` **nicht**
+  sichtbar) mit minimalem instanzierenden `.asc`; Screenshot(s) in
+  `web/screenshots/`, s. „Evidence (GUI-Abnahme)".
+
 ### Changelog
+- 2026-11-29 - User-Request (Symbol-Korpora / WL-SIRW): (1) **WINDOW-Toleranz**: `parse_asy_bytes` akzeptiert 4-feldrige `WINDOW`-Zeilen (ohne Size-Feld, einziges Vorkommnis im Korpus: `sym/…/WL-SIRW.asy`, Zeile 19); fehlendes Feld = LTspice-Textgröße → **Default `visible: 2`** (Korpus-Konvention 2; KiCad "Font Size Mapping": `.asy`-Größe 0 gilt als 2; Renderer ignoriert das Feld). `MissingField` bleibt bei 3 Feldern, `UnexpectedToken` bei 6+. Damit parse das gesamte `sym/`-Korpus (4806 `.asy`) fehlerfrei; zuvor war die Datei ein harter Parse-Fehler und im Web-Import `skipped`. (2) **Neue Doku-Abschnitte**: „Symbol-Korpora" (beide Korpora, Never-Bundle-Policy, Rendering-Scope fest auf Slots 0/3/39, Slot-Tabelle 4806/9509) + Zeiger in „Build / Run", „Nutzer-Symbolbibliothek (Web)", „Grenzen", „Out-of-Scope". (3) Falsche „Gruppendifferenzierer"-Aussage im Auflösung-&-Rendering-Abschnitt ersetzt (Fenster-Feld = LTspice-Textgröße; `Invisible` = einziger Sicht-Schalter). (4) **Tests**: `.asy`-Unit-Tests (4-feldrig → `visible: 2`; 3-feldrig → `MissingField`; 6+ → `UnexpectedToken`; vorheriger „4-feldrig → Err"-Test umgedreht), neuer Korpus-Integrationstest `tests/corpus_asy.rs` (4806 Dateien, 9509 Fenster, Slot-Verteilung; skip-safe), `render.spec.ts`-Synthetik: Metadaten-`SYMATTR`s + Fenster-Slots 0/3/38/39/40/123 → nur 0/3/39 als Text, keine Metadaten-Strings. (5) **UTF-16-Unterstützung**: Dekodier-Pfad in `lib.rs` erkennt zusätzlich zu UTF-8/cp1252 nun UTF-16LE/BE — BOM (`FF FE`/`FE FF`) direkt, BOM-frei per NUL-Signatur (≥ 75 % der Paare in der ersten Probe); Grund: `sym/` enthält 99 BOM-freie UTF-16LE-Dateien (z. B. `ADC/AD4130-8.asy`), die zuvor mit `MissingVersion` scheiterten und im Web-Import `skipped` waren; damit parse der gesamte Korpus (4806). (6) **GUI-Evidenz**: nach `npm run build-wasm` Einzel-`.asy`-Upload `sym/ADC/AD4695.asy` (Value+SpiceLine sichtbar; SpiceLine2/Description nicht) + `WL-SIRW.asy` (InstName `D`, SpiceModel nicht); Screenshot `web/screenshots/sym-corpora-ad4695-wlsirw.png`. Doku: „API" (Encodings), „Parsing", „Auflösung & Rendering", „Überblick", „Out-of-Scope", **neue** „Symbol-Korpora", „Required test cases", „Evidence (GUI-Abnahme)" — synchron.
 - 2026-11-29 - User-Request (Menü-Text / No-File / Wizard-Optik / flache Buttons): (1) **Menü-Panel-Einträge**: `.menu-item`-Text jetzt **rein weiß** (`#FFFFFF`) — zuvor UA-Buttonfarbe `black` auf dunklem Panel. (2) **No-File-Wasserzeichen** „keine Datei geladen": deutlich **größer** (≈64 px statt 14 px) und **sehr viel matter** (`opacity: 0.1`, `#ECE5DA`). (3) **Wizard-Karte**: Format **3:2** (aspect-ratio; Breite `min(480px,100%)`, `min-height:320px`), Flex-Spalte — Footer am Kartenboden (`margin-top:auto`). (4) **Wizard-„Später"** (Schritt 1 **und** 3): kein Button mehr, **leiser Link** wie im Splash (`.wizard-skip`: unterstrichen, `#A29888`, keine Fläche); Schritt-3-„Später" verliert `data-wizard-cta` (bleibt bei laufendem Import klickbar, ist dort aber ohnehin hidden). (5) **Wizard-„Zurück"** (Schritt 2/3): bekommt `wizard-quiet` (dunkle Fläche `#1E1B17` + Rand; zuvor UA-Button-Weißfläche); Wizard-Footer sind **linksgruppiert** (`justify-content:flex-start`), Buttons direkt beieinander. (6) **Flache Buttons**: Splash-/Wizard-/Settings-/Info-Buttons bekommen 1 px „normal"-Rand (statt UA-outset) + `border-radius: 6px` — die Link-Regel hebt `.splash-skip`/`.wizard-skip` wieder auf. Doku: „Menüleiste (Task 22)", „Start-Erlebnis (Task 25)" (Wizard-Footer + No-File), „Evidence (GUI-Abnahme)" (neues Screenshot `wizard-flat-ui.png`) — synchron.
 - 2026-11-29 - User-Request: Plan-Grid folgt dem Plan (User-Request: Grid
    soll weiter + beim Zoomen/Pannen mit dem Plan mitwandern): CSS-

@@ -144,18 +144,20 @@ where
                 sym.properties.insert(key, value);
             }
             "window" => {
-                // Gleiche 5-Argument-Form wie `WINDOW` in `.asc`:
-                // `WINDOW <index> <x> <y> <just> <n>` (Korpus: 9311/9312
-                // Zeilen exakt 5 Argumente; `just` ∈ Left/Center/Top/
-                // Bottom/Right, `n` ∈ 0..=5).
+                // `WINDOW <index> <x> <y> <just> [<n>]`: wie in `.asc`
+                // (4 oder 5 Argumente). Das fünfte Feld ist die
+                // LTspice-Textgröße; in `.asy` darf es fehlen (einzig im
+                // Korpus `sym/…/WL-SIRW.asy`) — dann gilt das KiCad-
+                // "Font Size Mapping"-Äquivalent: Größe 0 → `2`, daher
+                // Default `visible: 2` (Korpus-Konvention `2`; `just` ∈
+                // Left/Center/Top/Bottom/Right, `n` ∈ 0..=5).
                 let args: Vec<&str> = tokens.collect();
-                if args.len() < 5 {
+                if args.len() < 4 {
                     let field = match args.len() {
                         0 => "index",
                         1 => "x",
                         2 => "y",
-                        3 => "justification",
-                        _ => "visible",
+                        _ => "justification",
                     };
                     return Err(Error::MissingField {
                         line: line_no,
@@ -175,7 +177,11 @@ where
                     x: int32(line_no, "x", args[1])?,
                     y: int32(line_no, "y", args[2])?,
                     name: args[3].to_string(),
-                    visible: int32(line_no, "visible", args[4])?,
+                    visible: if args.len() == 5 {
+                        int32(line_no, "visible", args[4])?
+                    } else {
+                        2
+                    },
                 });
             }
             "line" | "rectangle" | "circle" | "arc" => {
@@ -583,16 +589,6 @@ mod tests {
                 }
             ]
         );
-        let err = parse("Version 4\nWINDOW 1 60 70 Left").unwrap_err();
-        assert!(matches!(
-            err,
-            Error::MissingField {
-                line: 2,
-                token: "WINDOW",
-                field,
-                ..
-            } if field == "visible"
-        ));
         let err = parse("Version 4\nWINDOW 1 60 70").unwrap_err();
         assert!(matches!(
             err,
@@ -606,6 +602,25 @@ mod tests {
         assert!(matches!(err, Error::UnexpectedToken { line: 2, .. }));
         let err = parse("Version 4\nWINDOW 1 x 70 Left 2").unwrap_err();
         assert!(matches!(err, Error::InvalidNumber { line: 2, .. }));
+    }
+
+    /// `.asy`-`WINDOW` darf das Größenfeld `<n>` weglassen (einzige
+    /// Korpus-Ausnahme `sym/…/WL-SIRW.asy`): 4 Argumente → `visible`
+    /// Default `2` (KiCad "Font Size Mapping": `.asy`-Größe 0 gilt als 2).
+    /// (3- und 6+/Feld-Fehlerfälle: `window_parses_five_tokens`.)
+    #[test]
+    fn window_four_args_defaults_visible_two() {
+        let s = parse("Version 4\nWINDOW 0 17 -44 Left\n").unwrap();
+        assert_eq!(
+            s.windows,
+            vec![WindowSpec {
+                index: 0,
+                x: 17,
+                y: -44,
+                name: "Left".to_string(),
+                visible: 2
+            }]
+        );
     }
 
     /// Grafische Primitive: `Normal` + `Wide` (→ `Bold`); `Dotted`/`Dashed`

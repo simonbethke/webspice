@@ -41,11 +41,12 @@ pub fn parse_file<P: AsRef<std::path::Path>>(path: P) -> Result<Schematic, Error
 
 /// Parst `.asc`-Inhalt aus einem `&[u8]`-Buffer.
 ///
-/// Nicht-UTF-8-Bytes werden verlustfrei als Windows-1252 (cp1252) dekodiert
-/// (z. B. `0xB5` = µ in `SYMATTR Value 10µ`); siehe Dokumentation, Abschnitt
-/// „API".
+/// UTF-16 wird erkannt und dekodiert; andernfalls bleibt gültiges UTF-8
+/// unverändert und ungültiges UTF-8 fällt verlustfrei auf Windows-1252
+/// (cp1252) zurück (z. B. `0xB5` = µ in `SYMATTR Value 10µ`). Siehe
+/// Dokumentation, Abschnitt „API".
 pub fn parse_bytes(data: &[u8]) -> Result<Schematic, Error> {
-    parse_str(&decode_windows1252_fallback(data))
+    parse_str(&decode_bytes(data))
 }
 
 /// Parst `.asc`-Inhalt aus einem `BufRead`-Strom.
@@ -54,16 +55,17 @@ pub fn parse_bytes(data: &[u8]) -> Result<Schematic, Error> {
 pub fn parse_reader<R: BufRead>(mut reader: R) -> Result<Schematic, Error> {
     let mut buf = Vec::new();
     reader.read_to_end(&mut buf)?;
-    parse_str(&decode_windows1252_fallback(&buf))
+    parse_str(&decode_bytes(&buf))
 }
 
 /// Parst eine LTspice-Symboldefinition (`.asy`) aus einem `&[u8]`-Buffer
 /// zu einem [AsySymbol].
 ///
-/// Encoding wie bei [crate::parse_bytes] (cp1252-Fallback); Parsing-Regeln
-/// siehe `docs/documentation.md`, Abschnitt „Symbol-Rendering (.asy)".
+/// Encoding wie bei [crate::parse_bytes] (UTF-16, UTF-8, cp1252-Fallback);
+/// Parsing-Regeln siehe `docs/documentation.md`, Abschnitt
+/// „Symbol-Rendering (.asy)".
 pub fn parse_asy_bytes(data: &[u8]) -> Result<AsySymbol, Error> {
-    parse_asy_str(&decode_windows1252_fallback(data))
+    parse_asy_str(&decode_bytes(data))
 }
 
 /// Gemeinsame Basis für `.asy`: BOM ignorieren, Zeilen aufteilen und an
@@ -115,14 +117,75 @@ const CP1252_080_TO_09F: [char; 32] = [
     '\u{0178}', // 0x9F Ÿ
 ];
 
-/// Dekodiert `.asc`-Bytes nach Unicode.
+/// Erkennt, ob `bytes` UTF-16 sind, und liefert das BOM-Vorsilchen
+/// (`2` bei BOM, `0` sonst) plus Bytes-Reihenfolge (`true` = UTF-16LE).
 ///
-/// Gültiges UTF-8 bleibt unverändert; andernfalls fällt die Gesamteingabe
-/// auf Windows-1252 (cp1252) zurück: Bytes 0x00–0x7F bleiben gleich,
-/// 0x80–0x9F folgen [CP1252_080_TO_09F], 0xA0–0xFF sind identisch mit
-/// Latin-1. Alle 256 Byte-Werte sind gültige `char`-Abbildungen, also ist
-/// der Fallback verlustfrei.
-fn decode_windows1252_fallback(bytes: &[u8]) -> String {
+/// Regel (Doku, Abschnitt „API"): BOM `FF FE`/`FE FF` direkt erkannt;
+/// ansonsten BOM-frei per NUL-Signatur — in der ersten Probe (bis 512
+/// Bytes) liegt in ≥ 75 % der Byte-Paare das Byte einer Seite auf `0x00`
+/// und klar mehr als auf der Gegenseite. UTF-16LE hat die NUL-Bytes auf
+/// der rechten Paarseite, UTF-16BE auf der linken.
+fn detect_utf16(bytes: &[u8]) -> Option<(usize, bool)> {
+    if bytes.starts_with(&[0xFF, 0xFE]) {
+        return Some((2, true));
+    }
+    if bytes.starts_with(&[0xFE, 0xFF]) {
+        return Some((2, false));
+    }
+    let n_pairs = (bytes.len() / 2).min(256);
+    if n_pairs < 8 {
+        return None;
+    }
+    let probe = &bytes[..n_pairs * 2];
+    let (left_zero, right_zero) = probe.chunks_exact(2).fold((0u32, 0u32), |(l, r), pair| {
+        (l + u32::from(pair[0] == 0), r + u32::from(pair[1] == 0))
+    });
+    let (is_le, zeros, other) = if right_zero >= left_zero {
+        (true, right_zero, left_zero)
+    } else {
+        (false, left_zero, right_zero)
+    };
+    if zeros * 4 >= n_pairs as u32 * 3 && zeros > other {
+        return Some((0, is_le));
+    }
+    None
+}
+
+/// Dekodiert erkannte UTF-16-Bytes (optional mit BOM) zu Text.
+///
+/// Ungültige Code-Einheiten (isolierte Surrogate) liefern `None`; der
+/// Aufrufer fällt dann in den UTF-8/cp1252-Pfad zurück. Ein hängendes
+/// letztes unpaariges Byte wird verworfen.
+fn decode_utf16_bytes(bytes: &[u8], bom_len: usize, is_le: bool) -> Option<String> {
+    let payload = &bytes[bom_len..];
+    let n = (payload.len() / 2) * 2;
+    let mut units = Vec::with_capacity(n / 2);
+    for pair in payload[..n].chunks_exact(2) {
+        let unit = if is_le {
+            u16::from_le_bytes([pair[0], pair[1]])
+        } else {
+            u16::from_be_bytes([pair[0], pair[1]])
+        };
+        units.push(unit);
+    }
+    String::from_utf16(&units).ok()
+}
+
+/// Dekodiert Eingabe-Bytes nach Unicode.
+///
+/// Reihenfolge (Doku, Abschnitt „API"): erst UTF-16 (BOM `FF FE`/`FE FF`
+/// oder BOM-freie NUL-Signatur; ungültiges UTF-16 fällt durch), dann
+/// bleibt gültiges UTF-8 unverändert, andernfalls fällt die Gesamteingabe
+/// verlustfrei auf Windows-1252 (cp1252) zurück: Bytes 0x00–0x7F bleiben
+/// gleich, 0x80–0x9F folgen [CP1252_080_TO_09F], 0xA0–0xFF sind identisch
+/// mit Latin-1. Alle 256 Byte-Werte sind gültige `char`-Abbildungen, also
+/// ist der Fallback verlustfrei.
+fn decode_bytes(bytes: &[u8]) -> String {
+    if let Some((bom_len, is_le)) = detect_utf16(bytes) {
+        if let Some(text) = decode_utf16_bytes(bytes, bom_len, is_le) {
+            return text;
+        }
+    }
     if let Ok(text) = std::str::from_utf8(bytes) {
         return text.to_string();
     }
@@ -277,6 +340,92 @@ mod tests {
     fn bom_only_yields_empty_schematic() {
         let s = parse_bytes(&[0xEF, 0xBB, 0xBF]).unwrap();
         assert_eq!(s, Schematic::default());
+    }
+
+    /// Test-Helfer: ASCII-Text als BOM-freie UTF-16-Bytes (LE/BE).
+    fn utf16_bytes(content: &str, is_le: bool) -> Vec<u8> {
+        let units = content.encode_utf16();
+        let mut out = Vec::with_capacity(content.chars().count() * 2);
+        for u in units {
+            if is_le {
+                out.extend_from_slice(&u.to_le_bytes());
+            } else {
+                out.extend_from_slice(&u.to_be_bytes());
+            }
+        }
+        out
+    }
+
+    /// BOM-freies UTF-16LE wird erkannt und dekodiert (Korpus-Szenario,
+    /// s. `sym/ADC/AD4130-8.asy`).
+    #[test]
+    fn utf16le_without_bom_parses() {
+        let content = "VERSION 4\nWIRE 1 2 3 4\n";
+        assert_eq!(
+            parse_bytes(&utf16_bytes(content, true)).unwrap(),
+            parse_bytes(content.as_bytes()).unwrap()
+        );
+    }
+
+    /// BOM-freies UTF-16BE wird erkannt und dekodiert.
+    #[test]
+    fn utf16be_without_bom_parses() {
+        let content = "VERSION 4\nWIRE 1 2 3 4\n";
+        assert_eq!(
+            parse_bytes(&utf16_bytes(content, false)).unwrap(),
+            parse_bytes(content.as_bytes()).unwrap()
+        );
+    }
+
+    /// UTF-16LE mit BOM (`FF FE`) parst; der BOM-Charakter wird ignoriert.
+    #[test]
+    fn utf16le_with_bom_parses() {
+        let content = "VERSION 4\nWIRE 1 2 3 4\n";
+        let mut bytes = vec![0xFFu8, 0xFE];
+        bytes.extend(utf16_bytes(content, true));
+        assert_eq!(
+            parse_bytes(&bytes).unwrap(),
+            parse_bytes(content.as_bytes()).unwrap()
+        );
+    }
+
+    /// UTF-16BE mit BOM (`FE FF`) parst; der BOM-Charakter wird ignoriert.
+    #[test]
+    fn utf16be_with_bom_parses() {
+        let content = "VERSION 4\nWIRE 1 2 3 4\n";
+        let mut bytes = vec![0xFEu8, 0xFF];
+        bytes.extend(utf16_bytes(content, false));
+        assert_eq!(
+            parse_bytes(&bytes).unwrap(),
+            parse_bytes(content.as_bytes()).unwrap()
+        );
+    }
+
+    /// BOM-freies UTF-16LE auf dem `.asy`-Parsepfad (Korpus-Szenario mit
+    /// `Version`-Zeile).
+    #[test]
+    fn asy_utf16le_without_bom_parses() {
+        let content = "Version 4\nSYMATTR Name R\n";
+        assert_eq!(
+            parse_asy_bytes(&utf16_bytes(content, true)).unwrap(),
+            parse_asy_bytes(content.as_bytes()).unwrap()
+        );
+    }
+
+    /// Ungültiges UTF-16 (isoliertes Surrogat) mit NUL-Signatur fällt in
+    /// den UTF-8/cp1252-Fallback zurück statt zu paniken.
+    #[test]
+    fn invalid_utf16_with_nul_signature_falls_back() {
+        // 7×'A' als UTF-16LE + isoliertes Surrogat 0xD800: 8 Paare, alle
+        // rechten Bytes NUL (100 % ≥ 75 %) → wird als UTF-16LE erkannt,
+        // ist aber ungültig → Fallback (die Bytes sind gültiges UTF-8).
+        let mut bytes: Vec<u8> = "AAAAAAA"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        bytes.extend_from_slice(&[0xD8u8, 0x00]);
+        let err = parse_asy_bytes(&bytes).unwrap_err();
+        assert!(matches!(err, Error::MissingVersion { .. }));
     }
 
     /// Sehr lange Zeile (~100k Zeichen) parst ohne Hängen.

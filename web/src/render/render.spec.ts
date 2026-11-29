@@ -1195,6 +1195,79 @@ describe('Task 11: LTspice-treue Labels (Windows)', () => {
   });
 });
 
+describe('Symbol-Korpora (2026-11-29): Rendering-Scope fest auf Slots 0/3/39', () => {
+  const cfg = {
+    ...defaultConfig,
+    showTitleBlocks: false,
+    markUnconnectedPins: false,
+    showGridPoints: false,
+  };
+
+  it('Metadaten-SYMATTRs (SpiceModel/Value2/SpiceLine2/Prefix/Description/ModelFile) bleiben unsichtbar; nur Slot-0/3/39-Labels', () => {
+    const asyMeta: AsySymbol = {
+      version: '4',
+      symbolType: 'CELL',
+      properties: {
+        InstName: 'D',
+        Value: 'VAL-ASY',
+        SpiceLine: 'SL-ASY',
+        SpiceModel: 'SPC-MODEL',
+        Value2: '12',
+        SpiceLine2: 'SL2-ASY',
+        Prefix: 'X',
+        Description: 'DESC-ASY',
+        ModelFile: 'MF-ASY',
+      },
+      windows: [
+        { index: 0, x: 8, y: 40, name: 'Left', visible: 2 },
+        { index: 3, x: 16, y: 32, name: 'Center', visible: 2 },
+        { index: 38, x: 2, y: 2, name: 'Center', visible: 2 },
+        { index: 39, x: 24, y: 32, name: 'Center', visible: 2 },
+        { index: 40, x: 30, y: 2, name: 'Center', visible: 2 },
+        { index: 123, x: 40, y: 2, name: 'Center', visible: 2 },
+      ],
+      graphics: [{ Line: { x1: 0, y1: 0, x2: 48, y2: 40, style: 'Normal' } }],
+      texts: [{ x: 10, y: 44, justification: 'Left', text: 'AD4695' }],
+      pins: [],
+    };
+    const instance: Symbol = {
+      name: 'ad4695',
+      x: 50,
+      y: 50,
+      orientation: 'R0',
+      // Instanz-Attribute gewinnen über `.asy`-properties (Slots 3/39);
+      // Slot 0 (InstName) kommt nur aus der Instanz.
+      attributes: { InstName: 'U1', Value: 'VAL-INST', SpiceLine: 'SL-INST' },
+      windows: [],
+    };
+    const ast = schematic({ symbols: [instance] });
+    const svg = svgHost();
+    renderSchematic(ast, svg, new Map([['ad4695', asyMeta]]), cfg);
+
+    // Exakt die drei Slot-Labels (0/3/39) + der eine .asy-TEXT — nichts sonst.
+    const contents = Array.from(svg.querySelectorAll('text'))
+      .map((t) => t.textContent ?? '')
+      .sort();
+    expect(contents).toEqual(['AD4695', 'SL-INST', 'U1', 'VAL-INST'].sort());
+
+    // Keiner der (geparsten) Metadaten-Werte erscheint als gezeichneter
+    // Text, auch nicht über Fenster in Slots 38/40/123.
+    const joined = contents.join('\n');
+    for (const meta of [
+      'SPC-MODEL',
+      '12',
+      'SL2-ASY',
+      'X',
+      'DESC-ASY',
+      'MF-ASY',
+      'VAL-ASY',
+      'SL-ASY',
+    ]) {
+      expect(joined).not.toContain(meta);
+    }
+  });
+});
+
 describe('Task 14: LTspice-Optik-Abgleich 2 (jtk3-Geometrie)', () => {
   const cfg = {
     ...defaultConfig,
