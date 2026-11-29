@@ -19,6 +19,7 @@ import {
   centerContent,
   clampK,
   fitZoom,
+  gridRect,
   panDelta,
   pinchStep,
   zoomTarget,
@@ -64,6 +65,12 @@ export class SchematicViewer {
 
   private svgEl: SVGSVGElement | null = null;
   private viewportEl: SVGElement | null = null;
+  /**
+   * Plan-Grid-`<rect>` (User-Request 2026-11-29): erste Kinder im
+   * Viewport-`<g>` (Pattern + Rechteck), damit Grid und Plan dasselbe
+   * Transform tragen; Bounds setzt `applyTransform` per `gridRect`.
+   */
+  private gridRectEl: SVGRectElement | null = null;
   private box: Box | null = null;
   private k = 1;
   private tx = 0;
@@ -135,6 +142,13 @@ export class SchematicViewer {
     handle: FileSystemDirectoryHandle;
     name: string;
   } | null = null;
+  /**
+   * Task 26: display-only-Label der gewählten Quelle (`dir.name` bzw.
+   * Zip-`file.name`) — sichtbar als „Quelle: …"-Zeile in Schritt 2
+   * (`data-wizard-source`) und als erste Zeile von Schritt 3; in
+   * `openWizard`/`closeWizard` zurückgesetzt.
+   */
+  private wizardSourceLabel: string | null = null;
   /** Schritt-3-Zustand: `null` = „Import läuft…", sonst Ergebnis (Erfolg/Fehler). */
   private wizardResult: { ok: boolean; text: string } | null = null;
   /** Wizard Schritt 3: Status-Zeile (`data-wizard-status`). */
@@ -143,6 +157,16 @@ export class SchematicViewer {
   private wizardErrorEl: HTMLElement | null = null;
   /** Wizard Schritt 3: Footer (sichtbar nur im Fehlerfall). */
   private wizardFoot3El: HTMLElement | null = null;
+  /**
+   * Task 26: Wizard-Schritt-3-„Fertig"-Footer (`data-wizard-foot-ok`),
+   * sichtbar nur bei Erfolg; `onWizardDone` schließt nur den Wizard.
+   */
+  private wizardFootOkEl: HTMLElement | null = null;
+  /**
+   * Task 26: Throbber (Schritt 3, `.wizard-throbber`): `.is-active`
+   * genau, solange `wizardStep === 3` und `wizardResult === null`.
+   */
+  private wizardThrobberEl: HTMLElement | null = null;
   /** Button „Import starten" (Wizard Schritt 2; aktiv mit gewählter Quelle). */
   private wizardStartBtnEl: HTMLButtonElement | null = null;
   /** Eigener, versteckter Zip-Input des Wizards (Task 25; separat von Settings). */
@@ -205,10 +229,13 @@ export class SchematicViewer {
    * Volle-Ersatz-Schreibvorgang → Bibliothek neu laden → Statuszeile
    * `Bibliothek: <source> · <n> Symbole`. Fehler (defekte Datei, IDB, I/O):
    * bestehendes Fehler-Panel **immer**; der vorherige Zustand (Bibliothek,
-   * letztes Rendering) bleibt sichtbar. `fromWizard` (Task 25): Erfolg →
-   * Schritt-3-Erfolg anzeigen und ~1,2 s später das Start-Erlebnis
-   * automatisch beenden; Fehler → rote Schritt-3-Zeile, Wizard bleibt in
-   * Schritt 3 offen („Zurück" → Schritt 2, „Später" beendet das Erlebnis).
+   * letztes Rendering) bleibt sichtbar. `fromWizard` (Task 25/26): der
+   * Wizard-Pfad zeigt **zuerst** Schritt 3 „Import läuft…" + Throbber
+   * (`wizardResult === null`; wird von den Wizard-Handlern gesetzt), dann
+   * hier das Ergebnis: Erfolg → Erfolgs-Zeile + „Fertig"-Footer
+   * (`data-wizard-foot-ok`; **kein Auto-Close** — „Fertig" schließt nur
+   * den Wizard); Fehler → rote Schritt-3-Zeile, Wizard bleibt in Schritt 3
+   * offen („Zurück" → Schritt 2, „Später" beendet das Erlebnis).
    */
   private async finalizeImport(
     importRun: () => Promise<LibraryMeta>,
@@ -225,18 +252,15 @@ export class SchematicViewer {
         `Bibliothek: ${meta.source} · ${meta.parsed} Symbole` + this.resolutionTail()
       );
       if (fromWizard) {
-        // Wizard (Task 25): Schritt-3-Erfolg zeigen (User sieht den
-        // Erfolg), dann nach ~1,2 s Start-Erlebnis beenden (Splash +
-        // Wizard schließen), docs „Start-Erlebnis (Task 25)".
-        this.wizardStep = 3;
+        // Wizard (Task 26): Schritt 3 (vom Handler gesetzt) zeigt jetzt
+        // die Erfolgs-Zeile + „Fertig"-Footer; **kein Auto-Close** —
+        // „Fertig" schließt nur den Wizard, Splash bleibt offen
+        // (docs „Start-Erlebnis (Task 25)").
         this.wizardResult = {
           ok: true,
           text: `Erfolgreich: ${meta.parsed} Symbole aus ${meta.source}`,
         };
         this.renderWizard();
-        window.setTimeout(() => {
-          this.endStartExperience();
-        }, 1200);
       } else {
         // Nicht-Wizard-Pfade (Settings, Task 22/23): Fenster schließen.
         this.hideSplash();
@@ -249,9 +273,9 @@ export class SchematicViewer {
       const message = typeof err === 'string' ? err : String(err);
       this.setError(message);
       if (fromWizard) {
-        // Wizard bleibt bei Schritt 3 offen: rote Fehler-Zeile +
-        // „Zurück"/„Später" (docs „Start-Erlebnis (Task 25)").
-        this.wizardStep = 3;
+        // Wizard (Task 26) bleibt bei Schritt 3 offen: rote Fehler-Zeile
+        // + „Zurück"/„Später"; Throbber inaktiv (Ergebnis vorhanden),
+        // „Fertig"-Footer bleibt unsichtbar (docs „Start-Erlebnis").
         this.wizardResult = { ok: false, text: message };
         this.renderWizard();
       }
@@ -342,6 +366,8 @@ export class SchematicViewer {
     this.wizardStatusEl = root.querySelector('[data-wizard-status]');
     this.wizardErrorEl = root.querySelector('[data-wizard-error]');
     this.wizardFoot3El = root.querySelector('[data-wizard-foot3]');
+    this.wizardFootOkEl = root.querySelector('[data-wizard-foot-ok]');
+    this.wizardThrobberEl = root.querySelector('[data-wizard-throbber]');
     this.wizardStartBtnEl = root.querySelector('[data-wizard-start]') as HTMLButtonElement | null;
     this.wizardZipInputEl = root.querySelector('input[data-wizard-zip]') as HTMLInputElement | null;
     this.noFileEl = root.querySelector('.no-file');
@@ -413,6 +439,7 @@ export class SchematicViewer {
   private openWizard(step: number): void {
     this.wizardStep = step;
     this.wizardSource = null;
+    this.wizardSourceLabel = null;
     this.wizardResult = null;
     if (this.wizardEl !== null) this.wizardEl.hidden = false;
     this.renderWizard();
@@ -424,13 +451,16 @@ export class SchematicViewer {
     if (this.wizardEl !== null) this.wizardEl.hidden = true;
     this.wizardStep = 1;
     this.wizardSource = null;
+    this.wizardSourceLabel = null;
     this.wizardResult = null;
     this.renderWizard();
   }
 
   /**
    * Wizard imperativ rendern: Schritt-Sichtbarkeit, „Import starten"
-   * (aktiv mit gewählter Quelle), Schritt-3-Zustand (läuft/Erfolg/Fehler).
+   * (aktiv mit gewählter Quelle), Schritt-3-Zustand (läuft/Erfolg/Fehler),
+   * Quell-Anzeige (`data-wizard-source`), Throbber (`data-wizard-throbber`)
+   * und „Fertig"-Footer (`data-wizard-foot-ok`) — Task 26.
    */
   private renderWizard(): void {
     const root = this.wizardEl;
@@ -442,6 +472,17 @@ export class SchematicViewer {
     if (this.wizardStartBtnEl !== null) {
       this.wizardStartBtnEl.disabled = this.wizardSource === null;
     }
+    // Task 26: Quell-Anzeige — Schritt 2 (unter den Auswahl-Buttons) und
+    // erste Zeile von Schritt 3; ohne Auswahl: Platzhalter.
+    const sourceText =
+      this.wizardSourceLabel !== null
+        ? `Quelle: ${this.wizardSourceLabel}`
+        : 'Noch keine Quelle gewählt';
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>(
+      '[data-wizard-source]'
+    ))) {
+      el.textContent = sourceText;
+    }
     const result = this.wizardResult;
     if (this.wizardStatusEl !== null) {
       if (result === null) {
@@ -452,10 +493,20 @@ export class SchematicViewer {
         this.wizardStatusEl.textContent = '';
       }
     }
+    // Task 26: Throbber aktiv genau bei Schritt 3 + laufender Import
+    // (`wizardResult === null`); Erfolg/Fehler → inaktiv.
+    if (this.wizardThrobberEl !== null) {
+      this.wizardThrobberEl.classList.toggle(
+        'is-active',
+        this.wizardStep === 3 && result === null
+      );
+    }
     // Rote Fehler-Zeile + Footer („Zurück"/„Später") **nur** im
-    // Fehlerfall; Erfolg/Läuft → Auto-Close bzw. Fortschritts-Text.
+    // Fehlerfall; Erfolg → „Fertig"-Footer (Task 26, kein Auto-Close).
     const showError =
       this.wizardStep === 3 && result !== null && result.ok === false;
+    const showOk =
+      this.wizardStep === 3 && result !== null && result.ok === true;
     if (this.wizardErrorEl !== null) {
       this.wizardErrorEl.hidden = !showError;
       this.wizardErrorEl.textContent =
@@ -464,9 +515,17 @@ export class SchematicViewer {
     if (this.wizardFoot3El !== null) {
       this.wizardFoot3El.hidden = !showError;
     }
+    if (this.wizardFootOkEl !== null) {
+      this.wizardFootOkEl.hidden = !showOk;
+    }
   }
 
-  /** A11y: Fokus auf die primäre CTA des sichtbaren Wizard-Schritts. */
+  /**
+   * A11y: Fokus auf die primäre CTA des sichtbaren Wizard-Schritts.
+   * Task 26: Schritt 3 hat **zwei** CTAs („Fertig"/„Später") — die
+   * erste wählen, die nicht disabled ist und kein `[hidden]`-Vorfahren
+   * hat (sonst würde z. B. der versteckte „Fertig" fokussiert).
+   */
   private focusWizardCta(): void {
     const root = this.wizardEl;
     if (root === null) return;
@@ -474,8 +533,25 @@ export class SchematicViewer {
       `[data-wizard-step="${this.wizardStep}"]`
     );
     if (stepEl === null) return;
-    const cta = stepEl.querySelector<HTMLButtonElement>('[data-wizard-cta]');
-    if (cta !== null && !cta.disabled) cta.focus();
+    for (const cta of Array.from(
+      stepEl.querySelectorAll<HTMLButtonElement>('[data-wizard-cta]')
+    )) {
+      if (cta.disabled) continue;
+      let insideHidden = false;
+      for (
+        let anc: HTMLElement | null = cta.parentElement;
+        anc !== null && anc !== stepEl;
+        anc = anc.parentElement
+      ) {
+        if (anc.hidden) {
+          insideHidden = true;
+          break;
+        }
+      }
+      if (insideHidden) continue;
+      cta.focus();
+      return;
+    }
   }
 
   /**
@@ -565,12 +641,14 @@ export class SchematicViewer {
     try {
       const dir = await pick;
       this.wizardSource = { kind: 'dir', handle: dir, name: dir.name };
+      this.wizardSourceLabel = dir.name; // Task 26: Quell-Anzeige
       this.renderWizard(); // „Import starten" wird aktiv
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
       }
       this.wizardSource = null;
+      this.wizardSourceLabel = null;
       this.renderWizard();
       this.setError(typeof err === 'string' ? err : String(err));
     }
@@ -585,9 +663,9 @@ export class SchematicViewer {
   };
 
   /**
-   * Wizard-Zip (Task 25): Datei gewählt → Import **sofort** starten
-   * (`finalizeImport` mit `fromWizard`; Wizard geht zu Schritt 3,
-   * Erfolg/Fehler wie dort beschrieben).
+   * Wizard-Zip (Task 25): Datei gewählt → Import **sofort** starten;
+   * Schritt 3 zeigt davor „Import läuft…" + Throbber (Task 26),
+   * Erfolg/Fehler wie `finalizeImport`.
    */
   private onWizardZipChange = (ev: Event): void => {
     const input = ev.target as HTMLInputElement;
@@ -595,21 +673,45 @@ export class SchematicViewer {
       input.files !== null && input.files.length > 0 ? input.files[0] : null;
     input.value = '';
     if (file !== null) {
+      this.wizardSourceLabel = file.name; // Task 26: Quell-Anzeige (Schritt 3)
+      this.enterWizardPending(); // Schritt 3 „Import läuft…" + Throbber
       void this.finalizeImport(() => importFromZip(file), { fromWizard: true });
     }
   };
 
   /**
    * „Import starten" (Wizard Schritt 2): nur mit gewählter Quelle
-   * (Verzeichnispfad); Import läuft im Schritt 3, Ergebnis/Erfolg wie
-   * `finalizeImport` (docs „Start-Erlebnis (Task 25)").
+   * (Verzeichnispfad); Import läuft im Schritt 3 (Throbber, Task 26),
+   * Ergebnis/Erfolg wie `finalizeImport` (docs „Start-Erlebnis (Task 25)").
    */
   private onWizardStartImport = (): void => {
     const source = this.wizardSource;
     if (source === null) return;
+    this.enterWizardPending(); // Schritt 3 „Import läuft…" + Throbber
     void this.finalizeImport(() => importFromDirectory(source.handle), {
       fromWizard: true,
     });
+  };
+
+  /**
+   * Task 26: Wizard in den Schritt-3-Pending-Zustand versetzen
+   * (während der Import läuft): Schritt 3 aktiv, `wizardResult === null`
+   * → Status „Import läuft…" + Throbber `.is-active`; die Quell-Zeile
+   * bleibt erhalten (`wizardSourceLabel`).
+   */
+  private enterWizardPending(): void {
+    this.wizardStep = 3;
+    this.wizardResult = null;
+    this.renderWizard();
+  }
+
+  /**
+   * „Fertig" (Wizard Schritt 3, Erfolg, Task 26): schließt **nur den
+   * Wizard** (`closeWizard()`); das Splash bleibt offen. „Bibliothek
+   * einrichten" ist bereits ausgeblendet (`syncSetupButton`).
+   */
+  private onWizardDone = (): void => {
+    this.closeWizard();
   };
 
   /* ------------------------------------------------------------------ *
@@ -825,6 +927,69 @@ export class SchematicViewer {
     if (this.viewportEl !== null) {
       this.viewportEl.setAttribute('transform', `translate(${this.tx} ${this.ty}) scale(${this.k})`);
     }
+    this.applyGridRect();
+  }
+
+  /**
+   * Plan-Grid-Bounds anwenden (User-Request 2026-11-29): das
+   * Grid-`<rect>` deckt die sichtbare Weltregion (viewBox minus `t`,
+   * geteilt durch `k`) plus je 25 % Rand aus (`gridRect` in
+   * `viewport.ts`) — es liegt im Viewport-`<g>` und wandert dadurch
+   * automatisch mit dem Plan, hier werden nur die World-Bounds neu
+   * gesetzt. Ohne Grid (kein Schematic geladen) ist es ein No-Op.
+   */
+  private applyGridRect(): void {
+    const grid = this.gridRectEl;
+    if (grid === null) return;
+    const r = gridRect(this.parseViewBox(), { x: this.tx, y: this.ty }, this.k);
+    grid.setAttribute('x', String(r.x));
+    grid.setAttribute('y', String(r.y));
+    grid.setAttribute('width', String(r.w));
+    grid.setAttribute('height', String(r.h));
+  }
+
+  /**
+   * Plan-Grid installieren (User-Request 2026-11-29): SVG-`<pattern>`
+   * (50×50 Welt-Einheiten — Raster ~5× größer pro User-Request —,
+   * 1-px `non-scaling-stroke`-Linie in gaaanz dunklem Orange `#38220E`)
+   * + ein `<rect class="plan-grid">`
+   * als die ERSTEN Kinder des Viewport-`<g>` — unter allen
+   * Plan-Elementen, gleiches Pan/Zoom-Transform wie der Plan
+   * (docs „Hintergrund-Grid (2026-11-29)"). `renderSchematic()`
+   * leert den Host, daher nach JEDEM render aufrufen; Theme-Wert der
+   * Komponente, kein RenderConfig-Wert.
+   */
+  private installPlanGrid(): void {
+    const vp = this.viewportEl;
+    if (vp === null) return;
+    const ns = 'http://www.w3.org/2000/svg';
+    const defs = document.createElementNS(ns, 'defs');
+    const pattern = document.createElementNS(ns, 'pattern');
+    pattern.setAttribute('id', 'plan-grid');
+    pattern.setAttribute('patternUnits', 'userSpaceOnUse');
+    // Raster ~5× größer pro User-Request (2026-11-29): 50 Welt-Einheiten.
+    pattern.setAttribute('width', '50');
+    pattern.setAttribute('height', '50');
+    const line = document.createElementNS(ns, 'path');
+    line.setAttribute('d', 'M 50 0 L 0 0 0 50');
+    line.setAttribute('fill', 'none');
+    line.setAttribute('stroke', '#38220E');
+    line.setAttribute('stroke-width', '1');
+    line.setAttribute('vector-effect', 'non-scaling-stroke');
+    pattern.appendChild(line);
+    defs.appendChild(pattern);
+    const rect = document.createElementNS(ns, 'rect');
+    rect.setAttribute('class', 'plan-grid');
+    rect.setAttribute('fill', 'url(#plan-grid)');
+    const first = vp.firstChild;
+    if (first === null) {
+      vp.appendChild(defs);
+      vp.appendChild(rect);
+    } else {
+      vp.insertBefore(defs, first);
+      vp.insertBefore(rect, first);
+    }
+    this.gridRectEl = rect;
   }
 
   /**
@@ -890,6 +1055,7 @@ export class SchematicViewer {
       if (this.svgEl === null) return;
       this.ast = ast;
       this.viewportEl = renderSchematic(ast, this.svgEl, this.symbols);
+      this.installPlanGrid();
       this.box = contentBox(ast);
       this.resetView(1);
       const r = this.resolution();
@@ -951,6 +1117,7 @@ export class SchematicViewer {
     const ast = this.ast;
     if (ast === null || this.svgEl === null) return;
     this.viewportEl = renderSchematic(ast, this.svgEl, this.symbols);
+    this.installPlanGrid();
     this.applyTransform();
   }
 
@@ -1404,7 +1571,7 @@ export class SchematicViewer {
               <div class="wizard-footer">
                 <button
                   type="button"
-                  class="wizard-quiet"
+                  class="wizard-skip"
                   onClick={this.onSplashSkip}
                 >
                   Später
@@ -1431,8 +1598,13 @@ export class SchematicViewer {
                   Zip-Datei wählen…
                 </button>
               </div>
+              {/* Task 26: Quell-Anzeige (unter den Auswahl-Buttons):
+                  „Quelle: <name>" bzw. Platzhalter — `renderWizard()`. */}
+              <p class="wizard-source" data-wizard-source>
+                Noch keine Quelle gewählt
+              </p>
               <div class="wizard-footer">
-                <button type="button" onClick={this.onWizardBack}>
+                <button type="button" class="wizard-quiet" onClick={this.onWizardBack}>
                   Zurück
                 </button>
                 <button
@@ -1448,18 +1620,43 @@ export class SchematicViewer {
               </div>
             </div>
             <div class="wizard-step" data-wizard-step="3" hidden>
+              {/* Task 26: Quell-Zeile als erste Zeile (deckt auch den
+                  Zip-Sofortpfad ab) — `renderWizard()`. */}
+              <p class="wizard-source" data-wizard-source>
+                Noch keine Quelle gewählt
+              </p>
               <p class="wizard-status" data-wizard-status>
                 Import läuft…
               </p>
+              {/* Task 26: Throbber — `.is-active` genau solange der
+                  Import läuft (`wizardResult === null`). */}
+              <div
+                class="wizard-throbber"
+                data-wizard-throbber
+                aria-hidden="true"
+              >
+                <span></span><span></span><span></span>
+              </div>
               <p class="wizard-error-text" data-wizard-error hidden></p>
-              <div class="wizard-footer" data-wizard-foot3 hidden>
-                <button type="button" onClick={this.onWizardBack}>
-                  Zurück
-                </button>
+              {/* Task 26: „Fertig"-Footer — nur bei Erfolg sichtbar;
+                  „Fertig" schließt nur den Wizard (kein Auto-Close). */}
+              <div class="wizard-footer" data-wizard-foot-ok hidden>
                 <button
                   type="button"
                   class="wizard-primary"
                   data-wizard-cta
+                  onClick={this.onWizardDone}
+                >
+                  Fertig
+                </button>
+              </div>
+              <div class="wizard-footer" data-wizard-foot3 hidden>
+                <button type="button" class="wizard-quiet" onClick={this.onWizardBack}>
+                  Zurück
+                </button>
+                <button
+                  type="button"
+                  class="wizard-skip"
                   onClick={this.onSplashSkip}
                 >
                   Später

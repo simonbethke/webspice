@@ -12,11 +12,13 @@
  */
 
 import {
+  GRID_MARGIN,
   MAX_K,
   MIN_K,
   centerContent,
   clampK,
   fitZoom,
+  gridRect,
   panDelta,
   pinchStep,
   zoomTarget,
@@ -167,5 +169,69 @@ describe('pinchStep (Task 21)', () => {
     const t2 = pinchStep(t0, 2, mid, mid, Number.NaN);
     expect(Number.isFinite(t2.x)).toBe(true);
     expect(t2.x).toBeCloseTo(5 - (1 / 2) * (5 - 1), 10);
+  });
+});
+
+describe('gridRect (2026-11-29, User-Request: Grid wandert mit dem Plan)', () => {
+  it('GRID_MARGIN bleibt 25 %', () => {
+    expect(GRID_MARGIN).toBe(0.25);
+  });
+
+  it('sichtbare Weltregion: (viewBox − t) / k', () => {
+    const vb = { x: 0, y: 0, w: 100, h: 60 };
+    const t = { x: 30, y: -10 };
+    const k = 2;
+    const r = gridRect(vb, t, k);
+    /** Ohne Rand: x0 = (0−30)/2 = −15, y0 = (0+10)/2 = 5, w = 50, h = 30. */
+    const mx = 12.5; // 0.25 · (100/2)
+    const my = 7.5; // 0.25 · (60/2)
+    expect(r.x).toBe(-15 - mx);
+    expect(r.y).toBe(5 - my);
+    expect(r.w).toBe(50 + 2 * mx);
+    expect(r.h).toBe(30 + 2 * my);
+  });
+
+  it('k = 1, t = 0: viewBox plus je 25 % Rand an jeder Seite', () => {
+    const vb = { x: 0, y: 0, w: 100, h: 60 };
+    const r = gridRect(vb, { x: 0, y: 0 }, 1);
+    expect(r.x).toBe(-25);
+    expect(r.y).toBe(-15);
+    expect(r.w).toBe(150);
+    expect(r.h).toBe(90);
+  });
+
+  it('Zoom-Stufe: bei k=4, t=(20, 8) deckt das Grid die sichtbare Region plus Rand', () => {
+    const vb = { x: 0, y: 0, w: 100, h: 100 };
+    const t = { x: 20, y: 8 };
+    const k = 4;
+    const r = gridRect(vb, t, k);
+    /** Welt-Region: x ∈ [(0−20)/4, (100−20)/4] = [−5, 20], y ∈ [−2, 23]. */
+    const w = 100 / k; // 25
+    const mx = w * GRID_MARGIN; // 6.25
+    expect(r.x).toBe(-5 - mx);
+    expect(r.w).toBe(w + 2 * mx);
+    expect(r.y).toBe(-2 - 25 * GRID_MARGIN);
+    expect(r.h).toBe(25 + 2 * 25 * GRID_MARGIN);
+    /** Sichtbare Region liegt ganz im Grid (mit Rand). */
+    expect(r.x <= -5 && r.x + r.w >= 20).toBe(true);
+    expect(r.y <= -2 && r.y + r.h >= 23).toBe(true);
+  });
+
+  it('nicht-finite Eingaben → endliche Rechteckwerte (kein NaN)', () => {
+    const vb = { x: NaN, y: 0, w: Infinity, h: 60 };
+    const r = gridRect(vb, { x: NaN, y: -Infinity }, Number.POSITIVE_INFINITY);
+    /** k=±Inf/NaN → 1; NaN/±Inf aus vb/t → 0 (keine NaN-Propagation). */
+    expect(Number.isFinite(r.x)).toBe(true);
+    expect(Number.isFinite(r.y)).toBe(true);
+    expect(Number.isFinite(r.w)).toBe(true);
+    expect(Number.isFinite(r.h)).toBe(true);
+    // k = 0 (Division durch 0) → k = 1, endliche Werte;
+    // x0 = (0−5)/1 = −5, Rand 25 ⇒ x = −30;
+    // y0 = (0−5)/1 = −5, Rand 12.5 ⇒ y = −17.5.
+    const r0 = gridRect({ x: 0, y: 0, w: 100, h: 50 }, { x: 5, y: 5 }, 0);
+    expect(r0.x).toBe(-30);
+    expect(r0.w).toBe(150);
+    expect(r0.y).toBe(-17.5);
+    expect(r0.h).toBe(75);
   });
 });

@@ -280,10 +280,21 @@ gilt das in dieser Sektion Beschriebene.
   bleibt pure; Tests dürfen Ad-hoc-Configs übergeben. Mapping:
   Wires + Blatt-Rahmen → `wireColor`; `.asy`-Grafik, `.asc`-Grafik,
   Fallback-Box-Rahmen, Erd-Symbol → `symbolColor`;
-  `Value`/`InstName`, `.asy`-`TEXT`, `.asc`-`TEXT` → `textColor`;
+  `Value`/`InstName`, `.asy`-`TEXT`, `.asc`-`TEXT` → `textColor`
+  (Default `#ECE5DA` seit Task 26 — heller Text auf dunkler Canvas,
+  zuvor `#000000`; s. „Theme (Task 26)");
   Netlabels → `netlabelColor`; `BUSTAP` → `pinColor`;
   Grid-Punkte → `gridPointColor`; Unverdrahtete-Pin-Marker →
   `unconnectedPinColor`; Strich: `penThickness` (Bold = 2×).
+   **Default-Farben (Stand 2026-11-29):** `wireColor`, `symbolColor`,
+   `netlabelColor`, `pinColor` = `#FFA12E` (Kupfer-Orange, deutlich
+   heller per User-Request; Verlauf `#0000C0` → `#D56802` → `#FFA12E`);
+   `gridPointColor` (Junction-Quadrate) = etwas hellerer Ton desselben
+   Orange, `#FFBE5C` (zuvor `#FC881C`); `unconnectedPinColor` =
+   `#C00000` (unverändert). Das Hintergrund-Grid ist **kein**
+   RenderConfig-Wert, sondern liegt im Viewport-`<g>` der
+    Komponente (SVG-`<pattern>`- + `<rect>`-Grid, s.
+   „Hintergrund-Grid (2026-11-29)").
 - **Schrift/TEXT-Größen (Task 10, Gewicht Task 11):** alle Texte:
   `font-family` und `font-weight` (nur wenn `fontBold`) aus der Config
   (ersetzt `monospace`). **Gewicht (Task 11):** `InstName`, `Value`,
@@ -345,6 +356,28 @@ gilt das in dieser Sektion Beschriebene.
   Wire-Endpunkte + aufgelöste Pin-World-Enden (Pins über das
   Orientation-Mapping); 2-Draht-Ecke und Pin+Draht (je 2 Enden) →
   **kein** Punkt; Flag/BUSTAP/Text werden nicht gezählt.
+- **Hintergrund-Grid (2026-11-29, User-Request):** folgt dem Plan —
+   zweite Forderung am 2026-11-29 (das statische Raster soll
+   „weiter“ und „beim Zoomen und Panning mit dem Plan
+   mitwandern“): das frühere CSS-`background-image`-Raster an
+   `.canvas` ist entfernt; stattdessen legt die Komponente nach
+   jeweils neuem `renderSchematic()` ein SVG-`<pattern>`
+   (`patternUnits="userSpaceOnUse"`, Kachel 50×50 Welt-Einheiten (5× Fläche pro User-Request),
+   eine 1-px-`non-scaling-stroke`-Linie) + ein
+   `<rect class="plan-grid" fill="url(#…)">` als die ersten Kinder
+   des Viewport-`<g>` an — es tragen damit exakt dasselbe
+   Pan/Zoom-Transform (`translate(…) scale(k)`) wie der Plan und
+   liegen unter allen Plan-Elementen. Pattern-Linienfarbe `#38220E`
+   (gaaanz dunkles Orange, sehr dunkler Ton des Kupfer-Oranges)
+   auf Canvas-Hintergrund `#12100D`. Das Rechteck deckt die
+   sichtbare Weltregion (viewBox minus `t`, geteilt durch `k`) plus
+   je 25 % Rand — pure Funktion `gridRect(vb, t, k)` in
+   `viewport.ts` — und wird bei jedem `applyTransform()` neu
+   gesetzt; das Grid wandert also in jeder Zoomstufe mit dem Plan
+   und reicht immer über den sichtbaren Ausschnitt hinaus.
+   Wie die Canvas-Hintergrundfarbe ist es ein Theme-Wert der
+   Komponente (`schematic-viewer.tsx`), **kein** RenderConfig-Wert
+   (kein render.ts-Codeweg, `render.ts` bleibt pure).
 - **Unverdrahtete Pins (Task 11):** Toggle `markUnconnectedPins` —
   gefüllte Kreise (Radius 2) in `unconnectedPinColor` an jedem Pin-Endpunkt eines
   aufgelösten `.asy`-Symbols, an dem kein Wire-Endpunkt innerhalb
@@ -439,15 +472,18 @@ web/
         ├── schematic-viewer.tsx        # Start-Erfahrung: Splash (Hero-Strip, Task 25) + Setup-Wizard (Verzeichnis/Zip) + No-File-Hinweis (löst Task 23/20 ab) + Menüleiste File/Edit/View/Help + Settings-Fenster (Bibliothek, Task 22), DropZone, Status, Error-Panel, Pan/Zoom (freies Drag, Task 19; 2-Finger-Pinch, Task 21)
         ├── schematic-viewer.css
         ├── schematic-viewer.spec.ts    # Spec-Tests: freies Pan-Start/Ende, 1:1-Pan-Mathematik (Task 17, 19), Pinch (Task 21), Start-Erfahrung: Splash + Wizard + No-File (Task 25, löst 23/20 ab), Menü + Settings (Task 22)
-        ├── viewport.ts                 # PURE: Pan/Zoom-Viewport-Mathmetik (Task 17, + pinchStep Task 21)
-        └── viewport.spec.ts            # Unit-Tests: Pan-Delta, Zoom-Anker, Fit (Task 17), pinchStep (Task 21)
+        ├── viewport.ts                 # PURE: Pan/Zoom-Viewport-Mathmetik (Task 17, + pinchStep Task 21, + gridRect 2026-11-29)
+        └── viewport.spec.ts            # Unit-Tests: Pan-Delta, Zoom-Anker, Fit (Task 17), pinchStep (Task 21), gridRect (User-Request 2026-11-29)
 ```
 
 ### Verhalten `<schematic-viewer>`
 - **Menüleiste (Task 22)** statt Toolbar: `File · Edit · View · Help`
   über der Canvas. Die Dropzone (Canvas als Drop-Ziel) bleibt, die
   sichtbare Dropzone-Hinweiszeile ist entfernt (User-Request 2026-11-28).
-  Menütitel und -Einträge erhalten ein **Hover-Highlight** (User-Request).
+  Menütitel und -Einträge erhalten ein **Hover-Highlight** (User-Request);
+  die Texte sind **rein weiß** (`#FFFFFF`) — die Titel bereits, seit
+  User-Request 2026-11-29 auch die Einträge im geöffneten Panel
+  (zuvor UA-Buttonfarbe `black` auf dunklem Grund).
   Öffnen per Klick auf einen Menüpunkt; Schließen per Klick außerhalb
   **oder** Escape — nicht modal, blockiert die Canvas nicht.
   - **File**: „Open…" (verstecktes `<input accept=".asc">`, bestehender
@@ -500,8 +536,9 @@ web/
   Space-Taste **nicht** nötig — Space-Gating aus Task 17 rückgebaut,
   Task 19): Drag mit Button 0 beginnt einen Pan (Cursor `grab`),
   Pointer-Up beendet ihn; Drag bewegt die Ansicht **1:1 mit der Maus**,
-  unabhängig vom Zoom-Faktor und überall auf der Canvas (auch weiße
-  Ränder); nicht-primäre Buttons (1/2) pannen nicht (Task 17/19).
+  unabhängig vom Zoom-Faktor und überall auf der Canvas (auch die
+  dunklen Ränder, Theme Task 26); nicht-primäre Buttons (1/2) pannen
+  nicht (Task 17/19).
   Wheel um den Cursor, Zoom-Aktionen im **View-Menü** („Hinein zoomen"/
    „Heraus zoomen"/„1:1"/„An Fenster anpassen", Task 22 — ersetzt die
    alten Toolbar-Buttons `+`/`−`/`1:1`/`Fit`);
@@ -539,13 +576,16 @@ web/
   Das Task-22-Settings-Fenster wird für den Setup-Pfad **nicht**
   verwendet (bleibt über File → „Settings…" erreichbar; das Splash deckt
   die Menüleiste, Settings ist im Start-Zustand also nicht erreichbar).
-- **Splash-Karte** (≈ 5:4, Breite `min(480px,100%)`), zentriert über die
-  **gesamte** `.viewer` (inkl. Menüleiste + Statuszeile), getöntes Weiß:
+- **Splash-Karte** (≈ 5:4, Breite `min(720px,100%)` — bei breitem
+  Viewport 720 px, in schmalen Views 100 %, Task 26), zentriert über
+  die **gesamte** `.viewer` (inkl. Menüleiste + Statuszeile),
+  **dunkles Theme** (Task 26, s. „Theme" unten):
   - **Oberer Bild-Strip** („Hero", `aspect-ratio: 2/1` ≈ die oberen
     60–70%): `splash/splash.png` (1600×800 px, 2:1), `object-fit:cover`,
     im Shadow-DOM relativ gegen die Document-Base aufgelöst
     (`deploy.spec.ts` scannt nur `index.html` — kein Guard-Change). Stil:
-    hell/weiß, feine blaue Schaltungsmotive, **kein Text**;
+    dunkel (nahezu schwarz), Kupfer-/Amber-Schaltungsmotive,
+    **kein Text**;
     `onerror`-Fallback: bei Fehlschlag wird der Strip ausgeblendet
     (Karte bleibt mit dem CSS-Flächen-Layout lesbar).
   - **Untere CSS-Fläche** (≈ 40%): App-Name „webspice", Claim
@@ -565,26 +605,53 @@ web/
       Splash erneut. Kein Backdrop-Klick, keine Escape-Entbindung; auch
       der Wizard nimmt **nicht** an der Escape-Kette teil.
 - **Setup-Wizard** (3 Schritte, imperative Refs / kein `@State`,
-  `data-wizard`):
+  `data-wizard`); Karte im Format **3:2** (aspect-ratio; Breite
+  `min(480px, 100%)`, `min-height: 320px`, Footer am Kartenboden;
+  Buttons **flach** — 1 px normaler Rand, `border-radius: 6px`,
+  keine UA-3D-Optik; User-Request 2026-11-29):
   - **Schritt 1 — Begrüßung/Erklärung:** kurze Beschreibung (welche
     Dateien: `.asy`-Katalog; Verzeichnis oder Zip-Datei; Import ersetzt
-    die bisherige Bibliothek). Footer `[Später | Weiter]`.
+    die bisherige Bibliothek). Footer: „Später" als **leiser Link**
+    (kein Button, wie die Splash-Fußzeile „Später") + primäre CTA
+    „Weiter"; linksgruppiert.
   - **Schritt 2 — Quelle wählen:** „Verzeichnis wählen…" (nur wenn
     `canPickDirectory`, `showDirectoryPicker()`; `AbortError` → still,
     Wizard bleibt in Schritt 2) **oder** „Zip-Datei wählen…" (eigener
     versteckter Zip-`<input>` im Wizard, separat vom Settings-Zip-Input;
     `importFromZip(file)`). Auswahl → `wizardSource`
-    (`{kind:'dir',handle}` bzw. `{kind:'zip',file}`); „Import starten"
+    (`{kind:'dir',handle}` bzw. `{kind:'zip',file}`) **sowie** das
+    display-only-Label `wizardSourceLabel` (`dir.name` bzw. Zip-
+    `file.name`). Sichtbar als Zeile „Quelle: `<name>`"
+    (`data-wizard-source`): **unter den Auswahl-Buttons** (vor der Wahl:
+    Platzhalter „Noch keine Quelle gewählt") und als **erste Zeile**
+    von Schritt 3 (deckt den Zip-Sofortpfad ab) — Task 26: die
+    Quell-Auswahl ist sichtbar. „Import starten"
     erst **aktiv**, wenn `wizardSource !== null`. Footer
-    `[Zurück | Import starten]`.
-  - **Schritt 3 — Fortschritt + Ergebnis:** „Import läuft…" →
-    **Erfolg**: „Erfolgreich: `<n>` Symbole aus `<source>`" — nach ~1,2 s
-    **Auto-Close**: Start-Erlebnis endet (Splash + Wizard schließen),
-    Statuszeile `Bibliothek: <source> · <n> Symbole`, IDB besetzt.
+    `[Zurück | Import starten]` — „Zurück" als **sekundärer**
+    Button (dunkle Fläche + Rand, keine UA-Weißfläche), links
+    direkt neben „Import starten" gruppiert.
+  - **Schritt 3 — Fortschritt + Ergebnis (Task 26):** „Import läuft…"
+    + sichtbarer Fortschritt: Throbber `.wizard-throbber`
+    (`data-wizard-throbber`, drei pulsierende Punkte, `.is-active`)
+    aktiv genau solange `wizardStep === 3` **und** noch kein Ergebnis
+    (`wizardResult === null`); die erste Zeile ist zugleich die
+    Quell-Zeile „Quelle: `<source>`" (deckt auch den Zip-Sofort-
+    pfad ab).
+    **Erfolg**: „Erfolgreich: `<n>` Symbole aus `<source>`" +
+    Fußzeile `data-wizard-foot-ok` mit primärem „Fertig"-Button
+    (`data-wizard-cta`) — `onWizardDone` schließt **nur den Wizard**
+    (`closeWizard()`); das Splash bleibt offen; **kein Auto-Close**
+    (die Task-25-`setTimeout` 1,2 s ist entfernt). Statuszeile
+    `Bibliothek: <source> · <n> Symbole`, IDB besetzt,
+    „Bibliothek einrichten" ist nun ausgeblendet
+    (`syncSetupButton`, `libraryMeta !== null`).
     **Fehler**: rote Zeile `String(err)` im Schritt 3, Footer
-    `[Zurück | Später]` (Zurück → Schritt 2; Später = Start-Erlebnis
-    beenden); zusätzlich das **Haupt**-Fehler-Panel — immer gesetzt,
-    egal welcher Pfad.
+    `[Zurück | Später]` (Zurück → Schritt 2, sekundärer Button;
+    „Später" als **leiser Link** wie im Splash; linksgruppiert;
+    Später = Start-Erlebnis beenden; ohne `data-wizard-cta` —
+    bleibt bei laufendem Import klickbar, ist in diesem Zustand
+    aber hidden); zusätzlich das **Haupt**-Fehler-Panel — immer
+    gesetzt, egal welcher Pfad.
 - **Fehlermodell (neu):** `setError` (Haupt-Fehler-Panel) wird **immer**
   gesetzt; auf dem Wizard-Pfad erscheint zusätzlich die Schritt-3-Zeile.
   Die Task-23-`[data-splash-error]`-Zeile (Splash-Fußzeile) ist
@@ -592,16 +659,20 @@ web/
   „Splash sichtbar + Settings geöffnet" nicht erreichbar.
 - **No-File-Hinweis (neu):** Wenn das Start-Erlebnis ohne geladene
   Schematic beendet wurde (oder eine Schematic nicht geladen ist) und
-  `ast === null`, zeigt die Canvas zentriert einen dezenten Hinweis
-  „keine Datei geladen" (`pointer-events:none`). `.asc`-Erfolgs-Laden
+  `ast === null`, zeigt die Canvas zentriert einen Hinweis
+  „keine Datei geladen" (`pointer-events:none`) — groß (≈64 px,
+  `#ECE5DA`) und sehr viel matter (`opacity: 0.1`);
+  User-Request 2026-11-29, zuvor 14 px / `#A29888` bei voller Deckung. `.asc`-Erfolgs-Laden
   blendet ihn aus; ein `.asy`-Laden allein **nicht** (semantisch: keine
   *Schematic* geladen).
-- **Automatisch schließen / Reopen:** Erfolgreicher Import (Wizard-
-  **oder** Settings-Pfad) schließt **alle** Start-Overlays. Kein
-  automatisches Reöffnen nach „Bibliothek entfernen" — der Splash wird
-  nicht neu geöffnet; „Bibliothek einrichten" ist aber wieder sichtbar/
-  aktiv (d.h. `libraryMeta === null` → Button gerendert), da der
-  App-Start der einzige Trigger bleibt.
+- **Schließen / Reopen (Task 26):** „Fertig" (Wizard-Schritt 3)
+  schließt **nur den Wizard**, das Splash bleibt offen. Der
+  **Settings**-Import-Pfad schließt bei Erfolg weiterhin **alle**
+  Overlays (Splash + Settings). Kein automatisches Reöffnen nach
+  „Bibliothek entfernen" — der Splash wird nicht neu geöffnet;
+  „Bibliothek einrichten" ist aber wieder sichtbar/aktiv (d.h.
+  `libraryMeta === null` → Button gerendert), da der App-Start der
+  einzige Trigger bleibt.
 - A11y: `role="dialog"`, `aria-modal="true"`, `aria-labelledby` auf den
   App-Namen (Splash); Wizard entsprechend (eigene A11y-Ref, Titel);
   bei Anzeige erhält die primäre CTA (Splash bzw. „Weiter" im Wizard)
@@ -615,6 +686,41 @@ web/
   per Stencil-Copy-Regel nach `www/splash/` kopiert (neue `copy`-Eintrag
   in `stencil.config.ts`; `www/` enthält dann `splash/` neben
   `wasm/`/`build/`/`index.html`).
+
+### Theme (Task 26): dunkles Kupfer-/Amber-Theme
+- **Scope (User-Request „Alles komplett dunkel"):** ganzes
+  `<schematic-viewer>`-Frontend — Menüleiste, Hover, Statuszeile,
+  Canvas (dunkle Ränder), No-File-Hinweis, Fehler-Panel, Splash-
+  Overlay/-Karte, Wizard, Settings, Info-Fenster; dazu die
+  Document-Seite (`web/index.html` Body-Styles) und die
+  Canvas-Textfarbe (`render-config.json` `textColor`).
+- **Palette** (Kupfer-/Amber-Töne, aus `web/splash/splash.png`
+  per Pixel-Histogramm): App-Background (Splash-Overlay, Body)
+  `#141210`; Text primär `#ECE5DA`, muted (Claims/Status/Labels)
+  `#A29888`; Oberflächen (Karten) `#1E1B17`; Rahmen/Trennungen
+  `#332E27`; **primärer Akzent (alle CTAs) `#E18D1A`** mit dunklem
+  Button-Text `#1A130B`; Hero-Fallback + Canvas `#12100D`, Canvas-
+  Plan-Grid-Pattern `#38220E` (1-px-Linien im
+   50-Welt-Einheiten-Raster im SVG-Viewport, folgt dem Plan, s.
+  „Hintergrund-Grid (2026-11-29)");
+  Menü-/Item-Hover `#2A251E` (ersetzt `#d9e6d9`); deaktivierter CTA
+  `#3A352C` (ersetzt `#b9cabc`); Fehler-Zeilen auf dunklem Grund
+  `#FF8A80` (leesbar); **Fehler-Panel-Grund bleibt `#C62828`**,
+  Panel-Text hell (`#FFD6D6`).
+- **Splash-Breite:** `min(720px, 100%)` — bei breiterem Viewport
+  720 px, in schmalen Views 100 % (zuvor `min(480px,100%)`);
+  Hero-Aspect unverändert 2:1.
+- **Menüleistentitel (File/Edit/View/Help):** reines Weiß `#FFFFFF`
+  (User-Request 2026-11-29, `.menu-title`; zuvor geerbt vom `.menubar`-
+  Text `#ECE5DA`); Menü-Panel-Items, Hover und alle weiteren Texte
+  bleiben `#ECE5DA`/`#A29888`.
+- **Canvas-Texte:** `render-config.json` → `textColor` `#ECE5DA`
+  (heller Text auf dunkler Canvas; zuvor `#000000`); alle anderen
+  Config-Werte und das Rendering-Mapping bleiben unverändert —
+  s. „Render-Konfiguration".
+- Implementiert in `schematic-viewer.css` (alle oben genannten
+  Flächen/Buttons/Overlays) — keine neuen Abhängigkeiten, kein
+  `any`; `render.ts` bleibt pure.
 
 ### Nutzer-Symbolbibliothek (Web, Task 15)
 
@@ -925,6 +1031,61 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
   (`res`-Symbol aus der importierten Bibliothek: R1/1k, Wires, Flags,
   V1), Statuszeile `resistor-bridge.asc · … · Symbole: 1/1 ·
   Bibliothek: mylib.zip · 2 Symbole`
+- `web/screenshots/task26-01-splash-dark.png` — Task 26: dunkles
+  Splash (Karte `#1E1B17` auf `#141210`-Overlay, Breite 720 px,
+  Kupfer-CTA `#E18D1A`, Hero-Strip), Wizard Schritt 1 dunkel darüber
+- `web/screenshots/task26-02-wizard-step2-source.png` — Task 26:
+  Wizard-Schritt 2 mit gewählter Quelle — Zeile „Quelle: …"
+  (`data-wizard-source`) sichtbar
+- `web/screenshots/task26-03-wizard-step3-throbber.png` — Task 26:
+  Schritt 3 während des Imports — Throbber (drei pulsierende Punkte,
+  `.is-active`) + „Import läuft…", Quell-Zeile oben
+- `web/screenshots/task26-04-wizard-success-fertig.png` — Task 26:
+  Schritt 3 nach Erfolg — „Erfolgreich: N Symbole aus …" +
+  Fußzeile mit „Fertig"-Button (kein Auto-Close)
+- `web/screenshots/task26-05-post-fertig.png` — Task 26: nach
+  „Fertig" — Wizard geschlossen, **Splash bleibt offen**,
+  „Bibliothek einrichten" versteckt, Statuszeile
+  `Bibliothek: … · N Symbole`
+- `web/screenshots/task26-06-canvas-dark.png` — Task 26: geladene
+  `.asc` auf dunkler Canvas (`#12100D`) mit hellem Text
+  (`textColor` `#ECE5DA`), blaue Wires/Netlabels
+- `web/screenshots/menu-titles-white.png` — (2026-11-29)
+  Menüleistentitel File/Edit/View/Help in reinem Weiß `#FFFFFF`
+  (computed `rgb(255,255,255)` im echten Browser; übrige Texte
+  `#ECE5DA`), dunkle Canvas + Statuszeile `Bibliothek: …`
+- `web/screenshots/orange-plan.png` — (2026-11-29) Plan-Farben nach
+  User-Request: Wires/Netlabels/Symbole in `#D56802` (zuvor blau
+  `#0000C0`), Junction-Quadrate etwas heller `#FC881C` (im echten
+  Browser verifiziert: computed stroke/fill-Werte), dunkle Canvas
+  `#12100D`
+- `web/screenshots/brighter-orange-grid.png` — (2026-11-29)
+  Plan-Farben deutlich heller + Hintergrund-Grid (`jtk3.asc`):
+  Wires/Netlabels/Symbole `#FFA12E` (computed stroke verifiziert),
+  Junction-Quadrate `#FFBE5C` (computed fill verifiziert); neue
+  Canvas-Hintergrund-Grid `#38220E` im 10-px-Raster via
+  `background-image`/`background-size` an `.canvas` (computed
+  Styles verifiziert) auf `#12100D`
+- `web/screenshots/grid-follows-plan.png` — (2026-11-29)
+   Plan-Grid wandert mit dem Plan (User-Request, `jtk3.asc`): SVG-
+   `<pattern>`-Grid (50-Einheiten-Raster, `#38220E`) im Viewport-`<g>` —
+   im echten Browser verifiziert: Grid-`<rect>`-Randwerte folgen exakt
+   dem Viewport-Transform bei Zoom-/Pan-Schritten (Grid wandert mit),
+   Grid deckt den sichtbaren Ausschnitt plus Rand aus; Plan-Farben
+   unverändert `#FFA12E`
+- `web/screenshots/wizard-flat-ui.png` — (2026-11-29)
+   Wizard-Optik (User-Request „Bibliothek einrichten"), Schritt 1:
+   Karte 3:2, Footer linksgruppiert am Kartenboden, „Später" als
+   leiser Link (unterstrichen, `#A29888`), „Weiter" flach (1 px Rand,
+   `border-radius: 6px`)
+- `web/screenshots/wizard-flat-schritt2.png` — (2026-11-29)
+   Wizard-Schritt 2: „Zurück" als sekundärer Button (dunkle Fläche
+   `#1E1B17` + Rand, links direkt vor „Import starten"), „Import
+   starten" deaktiviert/matt (noch keine Quelle)
+- `web/screenshots/menu-nofile-flat.png` — (2026-11-29)
+   Offenes File-Panel mit **reinen weißen** Menü-Einträgen (`#FFFFFF`)
+   auf dunklem Panel; großes mattes No-File-Wasserzeichen „keine
+   Datei geladen" (64 px, `#ECE5DA`, `opacity: 0.1`)
 
 ### Grenzen
 - `.asy`: keine `SYMKEY`-/Parameter-Bindung, Window-Slots nur {0,3,39},
@@ -1068,8 +1229,11 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
 - Blatt-Rahmen (SHEET) bei `showTitleBlocks: true` (stroke
   `wireColor`, hinten), **nicht** in der viewBox
 - Default-Config = JSON-Import (`render-config.json`): Tahoma/10/
-  bold; Labels `textColor` `#000000`, rest `#0000C0`/`#C00000`;
-  `gridPointSize` 6; Toggles an
+  bold; Labels `textColor` `#ECE5DA` (Task 26; zuvor `#000000`),
+  Wires/Symbole/Netlabels/BUSTAP `#FFA12E` (User-Request 2026-11-29,
+  Verlauf `#0000C0` → `#D56802` → `#FFA12E`), Junction-Quadrate
+  `#FFBE5C` (deutlich hellerer Orange-Ton, zuvor `#FC881C`),
+  `unconnectedPinColor` `#C00000`; `gridPointSize` 6; Toggles an
 - GUI: `web/screenshots/ltspice-look.png` — `jtk3.asc` +
   Kurz-Bibliothek: TREBLE/BASS/VOLUME/MID upright, blaue
   Wires/Netlabels/Erd-Symbol, Knotenpunkte, bold Tahoma
@@ -1129,9 +1293,13 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
 - 90°/270°-gedrehte Bauteile: InstName/Value bleiben **horizontal**
   (nur Position/Justierung/Größe/Farbe, keine Textrichtung; kein
   zusätzlicher Text-Rotations-Transform)
-- Farben: `textColor` `#000000` (schwarz) für InstName/Value/`.asc`-
-  TEXT/`.asy`-TEXT; Netlabels/BUSTAP/Flags/Pins/Wires/Symbols bleiben
-  `netlabelColor`/`symbolColor`/`wireColor`/`pinColor` `#0000C0`-Familie
+- Farben: `textColor` für InstName/Value/`.asc`-
+  TEXT/`.asy`-TEXT (aktueller Default `#ECE5DA`, Task 26;
+  ursprünglich `#000000`); Netlabels/BUSTAP/Flags/Pins/Wires/Symbols
+  = `netlabelColor`/`symbolColor`/`wireColor`/`pinColor` (aktueller
+  Default `#FFA12E`, User-Request 2026-11-29, Verlauf `#0000C0` →
+  `#D56802`), Junction-Quadrate `gridPointColor` = `#FFBE5C`
+  (deutlich hellerer Orange-Ton)
 - Schriftgröße: Default `fontSize` `10`; `.asc`-`TEXT`-Regel
   `fontSize·size/3` skaliert mit (size 4 → 13.3, size 2 → 6.7);
   Netlabels/InstName/Value/`.asy`-TEXT → `10`
@@ -1183,6 +1351,10 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
   - `pointerup` beendet den Pan (`panning`-Klasse weg, `lastClient` null)
   - gestubbeltes `getScreenCTM` (Skala 2): 100 px Drag = 50 Δtx bei
     k=2 ohne Space (Skalaunabhängigkeit, Regressions-Schritt)
+   - Plan-Grid (2026-11-29, `viewport.spec.ts`): `gridRect(vb, t, k)` =
+     sichtbare Weltregion (viewBox minus `t`, geteilt durch
+     `k`) plus je 25 % Rand; nicht-finite Eingabe → endliche
+     Rechteckwerte (kein NaN)
 
 **Ab Task 18 (`.asy`-Arc-Fidelity, `render.spec.ts`)** — BBox-Ellipsen-Modell:
 - LED (`sym/LED.asy`, echte Korpus-Daten, 4 Arcs — alle `large=0`,
@@ -1234,14 +1406,20 @@ Semantik bleibt, Trigger/Darstellung/Fehlermodell neu):
 - (c) „Weiter" → Wizard-Schritt 2 („Verzeichnis wählen…"/„Zip-Datei
   wählen…", „Import starten" initial **deaktiviert**); „Zurück" →
   Schritt 1.
-- (d) Verzeichnis wählen (Fake-`showDirectoryPicker`) → „Import starten"
+- (d) Verzeichnis wählen (Fake-`showDirectoryPicker`) → **Quell-Zeile
+  „Quelle: mylib"** (`data-wizard-source`) sichtbar, „Import starten"
   aktiv → erfolgreicher Import (Fake-IDB) → Schritt 3 „Erfolgreich:
-  …" → **Auto-Close nach ~1,2 s**: Splash **und** Wizard `hidden`,
+  …" + **`data-wizard-foot-ok` mit „Fertig"-Button**; „Fertig" →
+  **nur der Wizard wird geschlossen** (Splash bleibt sichtbar),
+  „Bibliothek einrichten" ist ausgeblendet (`libraryMeta !== null`),
   Statuszeile `Bibliothek: mylib · 2 Symbole`, IDB enthält die neuen
-  Einträge + `meta`.
+  Einträge + `meta`; **kein Auto-Close** (Task 26, `setTimeout`
+  entfernt).
 - (e) Zip (Wizard): defekte Zip → Schritt-3-Fehler-Zeile `String(err)`
   **und** Haupt-Fehler-Panel; Wizard bleibt offen (Schritt 3);
-  „Zurück" → Schritt 2. Zip-Erfolg → Source-Label = Zip-Dateiname.
+  „Zurück" → Schritt 2. Zip-Erfolg → Quell-Zeile zeigt den
+  Zip-Dateinamen (`Quelle: mylib.zip`), Erfolgs-Zeile +
+  `data-wizard-foot-ok`/„Fertig" (kein Auto-Close — Aufgabe d).
 - (f) Vorbestückte Bibliotheks-DB (meta + Symbole) → Splash ist vom
   Start an sichtbar (neuer Trigger), **Wizard ist `hidden`** und
   „Bibliothek einrichten" ist **nicht** im DOM.
@@ -1255,6 +1433,25 @@ Semantik bleibt, Trigger/Darstellung/Fehlermodell neu):
 - (j) Bestehende Suites (Pan/Pinch/Import/Menü — inkl. Task-22
   „Settings bleibt offen" umgekehrt) bleiben grün; `npm run test` +
   `npm run build` grün.
+- **Ab Task 26 (dunkles Theme + Wizard-UX): dazu neu** —
+  (1) **Quell-Anzeige**: Schritt 2 ohne Auswahl →
+  `data-wizard-source` = „Noch keine Quelle gewählt"; nach Verzeichnis-
+  bzw. Zip-Wahl → „Quelle: `dir.name`"/„Quelle: `file.name`";
+  `wizardSourceLabel` wird in `openWizard`/`closeWizard` zurückgesetzt;
+  die Zeile ist zugleich die erste Zeile von Schritt 3.
+  (2) **Throbber**: `.wizard-throbber`/`data-wizard-throbber`
+  `.is-active` genau bei `wizardStep === 3` **und**
+  `wizardResult === null` (import läuft), danach (Erfolg/Fehler)
+  inaktiv; Basis-CSS `display:none`, `.is-active` → `display:flex`.
+  (3) **„Fertig"**: `data-wizard-foot-ok` sichtbar nur bei Erfolg;
+  Klick → `onWizardDone` schließt **nur** den Wizard (Splash bleibt
+  sichtbar, „Bibliothek einrichten" ausgeblendet); bei Fehler ist
+  `data-wizard-foot-ok` **nicht** sichtbar (dort bleibt
+  `[Zurück | Später]`).
+  (4) **Kein Auto-Close**: auf dem Wizard-Erfolgspfad wird
+  `endStartExperience` nicht mehr aufgerufen (Task-25-`setTimeout`
+  1,2 s entfernt); der Settings-Pfad schließt bei Erfolg weiterhin
+  alle Overlays.
 
 **Ab Task 21 (Pinch-Zoom)** — 2-Finger-Gestus, Mathematik in
 `viewport.spec.ts` (pure) + Pointer-Sequenzen in `schematic-viewer.spec.ts`:
@@ -1309,7 +1506,77 @@ Menü- und Settings-Logik:
   DOM direkt nach `.canvas` (Statusleiste unten); Hover-Highlight ist
   rein CSS (kein DOM-Test).
 
-## Changelog
+### Changelog
+- 2026-11-29 - User-Request (Menü-Text / No-File / Wizard-Optik / flache Buttons): (1) **Menü-Panel-Einträge**: `.menu-item`-Text jetzt **rein weiß** (`#FFFFFF`) — zuvor UA-Buttonfarbe `black` auf dunklem Panel. (2) **No-File-Wasserzeichen** „keine Datei geladen": deutlich **größer** (≈64 px statt 14 px) und **sehr viel matter** (`opacity: 0.1`, `#ECE5DA`). (3) **Wizard-Karte**: Format **3:2** (aspect-ratio; Breite `min(480px,100%)`, `min-height:320px`), Flex-Spalte — Footer am Kartenboden (`margin-top:auto`). (4) **Wizard-„Später"** (Schritt 1 **und** 3): kein Button mehr, **leiser Link** wie im Splash (`.wizard-skip`: unterstrichen, `#A29888`, keine Fläche); Schritt-3-„Später" verliert `data-wizard-cta` (bleibt bei laufendem Import klickbar, ist dort aber ohnehin hidden). (5) **Wizard-„Zurück"** (Schritt 2/3): bekommt `wizard-quiet` (dunkle Fläche `#1E1B17` + Rand; zuvor UA-Button-Weißfläche); Wizard-Footer sind **linksgruppiert** (`justify-content:flex-start`), Buttons direkt beieinander. (6) **Flache Buttons**: Splash-/Wizard-/Settings-/Info-Buttons bekommen 1 px „normal"-Rand (statt UA-outset) + `border-radius: 6px` — die Link-Regel hebt `.splash-skip`/`.wizard-skip` wieder auf. Doku: „Menüleiste (Task 22)", „Start-Erlebnis (Task 25)" (Wizard-Footer + No-File), „Evidence (GUI-Abnahme)" (neues Screenshot `wizard-flat-ui.png`) — synchron.
+- 2026-11-29 - User-Request: Plan-Grid folgt dem Plan (User-Request: Grid
+   soll weiter + beim Zoomen/Pannen mit dem Plan mitwandern): CSS-
+   `background-image`-Raster an `.canvas` entfernt; stattdessen legt
+   `schematic-viewer.tsx` nach jedem `renderSchematic()` ein SVG-
+   `<pattern>` (50×50 Welt-Einheiten, 1-px `non-scaling-stroke`-
+   Linie, `#38220E`) + ein Grid-`<rect>` als erste Kinder des
+   Viewport-`<g>` an — gleiches Transform wie der Plan, unter
+   allen Plan-Elementen, deckt sichtbare Weltregion + 25 % Rand; neue
+   pure Funktion `gridRect` in `viewport.ts` + Unit-Tests in
+   `viewport.spec.ts`; `render-config.json`/`render.spec.ts`
+   unverändert (kein RenderConfig-Wert). Doku: „Render-
+   Konfiguration“, „Hintergrund-Grid (2026-11-29)“,
+   „Theme (Task 26)“, „Required test cases“,
+   „Evidence (GUI-Abnahme)“ — synchron.
+- 2026-11-29 - Plan-Farben deutlich heller (User-Request) + sehr
+  dunkles Orange-Hintergrund-Grid auf der Canvas:
+  `render-config.json` `wireColor`/`symbolColor`/`netlabelColor`/
+  `pinColor` `#D56802` → `#FFA12E`, `gridPointColor` (Junction-
+  Quadrate) `#FC881C` → `#FFBE5C`; `.canvas` (schematic-viewer.css)
+  trägt zusätzlich zu `background: #12100D` eine `background-image`-
+  Grid (1-px-Linien, senkrecht + waagerecht, 10-px-Raster) in
+  gaaanz dunklem Orange `#38220E` — CSS-Theme (kein RenderConfig-
+  Wert), Bildschirmraster (folgt nicht dem Pan/Zoom), unter dem
+  SVG-Plan. `render.spec.ts`-Assertions synchron. Doku:
+  „Render-Konfiguration", „Required test cases", „Theme (Task 26)",
+  „Evidence (GUI-Abnahme)" — synchron.
+- 2026-11-29 - Plan-Farben: blau `#0000C0` → Kupfer-Orange `#D56802`
+  (User-Request): `render-config.json` `wireColor`, `symbolColor`,
+  `netlabelColor`, `pinColor` → `#D56802`; Junction-Quadrate
+  (`gridPointColor`) etwas heller → `#FC881C`; `unconnectedPinColor`
+  `#C00000` unverändert. `render.spec.ts` synchron (Default-Config,
+  Wire-/Netlabel-/BUSTAP-/Symbol-Assertions, Junction-Filter,
+  Ad-hoc-`symbolColor` → `#333333`). Doku: „Render-Konfiguration",
+  „Required test cases", „Evidence (GUI-Abnahme)" — synchron.
+- 2026-11-29 - Menüleistentitel weiß (User-Request „Textfarbe
+  File/Edit/View/Help auf weiß"): `.menu-title` in
+  `schematic-viewer.css` mit `color: #FFFFFF` (zuvor geerbt vom
+  `.menubar`-Text `#ECE5DA`); Panel-Items und übrige Texte unverändert.
+  Doku: „Theme (Task 26)", „Evidence (GUI-Abnahme)"
+  (`web/screenshots/menu-titles-white.png`) — synchron.
+- 2026-11-29 - Task 26 (dunkles Theme + Wizard-UX): User-Request
+  „Alles komplett dunkel" + drei Wizard-Mängel. (1) **Theme**
+  (s. „Theme (Task 26)"): gesamtes Frontend dunkel — App-Background
+  `#141210`, Karten `#1E1B17`, Text `#ECE5DA`/muted `#A29888`,
+  Rahmen `#332E27`, **Kupfer-CTAs `#E18D1A`** (Text `#1A130B`),
+  Hover `#2A251E`, Canvas `#12100D`, deaktiver CTA `#3A352C`,
+  Fehler-Zeinen `#FF8A80` (Panel-Grund `#C62828` bleibt) — ersetzt die
+  grüne Button-Palette; Palette aus `web/splash/splash.png`
+  (Pixel-Histogramm); `render-config.json` `textColor` `#000000` →
+  `#ECE5DA`; `web/index.html` Body-Styles dunkel. (2) **Splash-Breite**
+  `min(720px, 100%)` (zuvor 480 px). (3) **Wizard-Quell-Anzeige**:
+  neues display-only-Feld `wizardSourceLabel` (`dir.name`/
+  `file.name`) → Zeile „Quelle: …" (`data-wizard-source`) in Schritt 2
+  (vorher: keine sichtbare Auswahl) und als erste Zeile von Schritt 3;
+  Reset in `openWizard`/`closeWizard`. (4) **Fortschritt**:
+  `.wizard-throbber` (`data-wizard-throbber`, drei pulsierende Punkte,
+  `.is-active`) aktiv genau bei `wizardStep === 3 && wizardResult ===
+  null`. (5) **Erfolg**: `data-wizard-foot-ok` mit „Fertig"-Button
+  (`data-wizard-cta`) — `onWizardDone` = `closeWizard()` **nur der
+  Wizard**, das Splash bleibt offen, „Bibliothek einrichten"
+  ausgeblendet (`libraryMeta !== null`); das Task-25-`setTimeout`
+  `endStartExperience(1200 ms)` aus dem Wizard-Pfad ist **entfernt**
+  (kein Auto-Close); Fehler-Footer `[Zurück | Später]` unverändert;
+  Settings-Pfad schließt bei Erfolg weiterhin alle Overlays. Spec:
+  Task-25-Block (d)/(e) + neu-Task-26-Tests (Quell-Anzeige,
+  Throbber, „Fertig", kein Auto-Close) in `schematic-viewer.spec.ts`;
+  `render.spec.ts` `textColor`-Assertions `#ECE5DA`. GUI: 6
+  Screenshots `web/screenshots/task26-01…06-*.png` (s. „Evidence
+  (GUI-Abnahme)").
 - 2026-11-28 - Task 25 (Start-Erfahrung: Splash + Setup-Wizard +
   No-File-Hinweis): löst das Task-23-Splash ab — (1) **Trigger**: das
   Splash erscheint **immer** beim App-Start (zuvor nur bei leerer IDB);

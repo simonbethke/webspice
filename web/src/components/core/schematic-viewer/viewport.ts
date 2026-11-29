@@ -133,3 +133,53 @@ export function fitZoom(
   const ch = box.h > 0 ? box.h : 1;
   return Math.min(vb.w / cw, vb.h / ch);
 }
+
+/** Rand des Plan-Grids um die sichtbare Weltregion, pro Seite (2026-11-29). */
+export const GRID_MARGIN = 0.25;
+
+/** Rechteck (x/y oben-linke Ecke, w/h Ausdehnung), Welt-Einheiten. */
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Bounds des Plan-Grids (User-Request 2026-11-29: Grid soll „weiter"
+ * und „beim Zoomen und Panning mit dem Plan mitwandern").
+ *
+ * Sichtbare Weltregion aus dem Modell `screen = S·(k·x + t)`:
+ * `x_welt = (x_vb − t) / k`. Das Grid-Rechteck ist diese Region
+ * (`viewBox` minus `t`, geteilt durch `k`) plus je 25 % Rand an jeder
+ * Seite (`GRID_MARGIN`) — das Grid reicht also in jeder Zoomstufe
+ * über den sichtbaren Ausschnitt hinaus. Da der Grid-`<rect>` im
+ * Viewport-`<g>` liegt (dasselbe Transform wie der Plan), wandert er
+ * automatisch mit; diese Funktion liefert nur die (statischen)
+ * Welt-Bounds.
+ *
+ * Pure; nicht-finite Eingaben (NaN/±Infinity, `k ≤ 0`) werden auf
+ * endliche Werte normalisiert (respektive `k = 1`), damit das
+ * Rechteck nie NaN-haltig wird.
+ */
+export function gridRect(vb: ViewBox, t: Point, k: number): Rect {
+  const kf = Number.isFinite(k) && k > 0 ? k : 1;
+  const vbx = finite(vb.x);
+  const vby = finite(vb.y);
+  const vw = finite(vb.w);
+  const vh = finite(vb.h);
+  const tx = finite(t.x);
+  const ty = finite(t.y);
+  const x0 = (vbx - tx) / kf;
+  const y0 = (vby - ty) / kf;
+  const w = vw / kf;
+  const h = vh / kf;
+  const mx = w * GRID_MARGIN;
+  const my = h * GRID_MARGIN;
+  return { x: x0 - mx, y: y0 - my, w: w + 2 * mx, h: h + 2 * my };
+}
+
+/** Nicht-finite Zahlen auf `0` normalisieren (keine NaN-Propagation). */
+function finite(v: number): number {
+  return Number.isFinite(v) ? v : 0;
+}

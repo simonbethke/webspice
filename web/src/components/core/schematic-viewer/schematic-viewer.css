@@ -2,6 +2,8 @@
   display: flex;
   width: 100%;
   height: 100%;
+  /* Task 26: dunkles Basis-Text-Theme (Kupfer-/Amber-Palette). */
+  color: #ECE5DA;
 }
 
 .viewer {
@@ -19,8 +21,9 @@
 .menubar {
   display: flex;
   padding: 0 8px;
-  border-bottom: 1px solid #dddddd;
-  background: #f7f7f7;
+  border-bottom: 1px solid #332E27;
+  background: #1E1B17;
+  color: #ECE5DA;
   font-size: 14px;
 }
 
@@ -31,14 +34,17 @@
 .menu-title {
   padding: 6px 10px;
   font-size: 14px;
+  /* User-Request 2026-11-29: Menüleistentitel rein weiß */
+  color: #FFFFFF;
   background: none;
   border: none;
   cursor: pointer;
 }
 
-/* Hover-Highlight (Task-22-Nachtrag, User-Request 2026-11-28): */
+/* Hover-Highlight (Task-22-Nachtrag, User-Request 2026-11-28):
+   Task 26: warmes Kupfer-Tint statt hellem Grün-Tint. */
 .menu-title:hover {
-  background: #d9e6d9;
+  background: #2A251E;
 }
 
 .menu-panel {
@@ -50,9 +56,9 @@
   padding: 4px 0;
   list-style: none;
   min-width: 180px;
-  background: #ffffff;
-  border: 1px solid #cccccc;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+  background: #1E1B17;
+  border: 1px solid #332E27;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
 }
 
 /* Position/List-Styles überschreiben die UA-`[hidden]`-Regel — explizit: */
@@ -70,17 +76,21 @@
   background: none;
   border: none;
   cursor: pointer;
+  /* User-Request 2026-11-29: wie die Menütitel rein weiß — die
+     UA-Buttonfarbe wäre `black` auf dem dunklen Panel. */
+  color: #FFFFFF;
 }
 
 .menu-separator {
   height: 1px;
   margin: 4px 8px;
-  background: #dddddd;
+  background: #332E27;
 }
 
-/* Hover-Highlight (Task-22-Nachtrag, User-Request 2026-11-28): */
+/* Hover-Highlight (Task-22-Nachtrag, User-Request 2026-11-28):
+   Task 26: warmes Kupfer-Tint statt hellem Grün-Tint. */
 .menu-item:hover {
-  background: #d9e6d9;
+  background: #2A251E;
 }
 
 /* Statusleiste ganz unten (Task-22-Nachtrag): im DOM nach der Canvas,
@@ -89,14 +99,16 @@
   padding: 6px 12px;
   font-family: ui-monospace, Consolas, monospace;
   font-size: 12px;
-  background: #eef6ee;
-  border-top: 1px solid #cccccc;
+  color: #ECE5DA;
+  background: #1E1B17;
+  border-top: 1px solid #332E27;
 }
 
 .error-panel {
   margin: 8px 12px 0;
   padding: 8px 12px;
-  color: #ffffff;
+  /* Task 26: leichtes Pink auf dem rot-dunklen Panel (Lesbarkeit). */
+  color: #FFD6D6;
   background: #c62828;
   font-family: ui-monospace, Consolas, monospace;
   white-space: pre-wrap;
@@ -106,7 +118,12 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  background: #ffffff;
+  /* Task 26: dunkle Canvas-Grundfläche (Kupfer-/Amber-Palette). */
+  background-color: #12100D;
+  /* 2026-11-29 (User-Request): das frühere CSS-background-image-Raster
+     ist entfernt — das Plan-Grid ist jetzt ein SVG-<pattern> + <rect>
+     im Viewport-<g> und wandert mit dem Pan/Zoom-Transform (docs
+     „Hintergrund-Grid (2026-11-29)"). */
   /* Task 25: Bezugspunkt für das No-File-Wasserzeichen (`.no-file`). */
   position: relative;
 }
@@ -120,9 +137,13 @@
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  color: #9a9a9a;
-  font-size: 14px;
-  letter-spacing: 0.02em;
+  /* User-Request 2026-11-29: deutlich größer und sehr viel matter
+     (zuvor 14 px / `#A29888` bei voller Deckung). */
+  color: #ECE5DA;
+  font-size: 64px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  opacity: 0.1;
 }
 
 /* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
@@ -156,7 +177,8 @@ svg.panning {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: linear-gradient(180deg, #f7f9f8 0%, #edf1ef 100%);
+  /* Task 26: dunkles Overlay (Kupfer-/Amber-Palette). */
+  background: #141210;
   z-index: 10;
 }
 
@@ -168,11 +190,12 @@ svg.panning {
 /* Karte (Task 25): hero-Strip oben, Body darunter; `overflow:hidden`
    schneidet die hero-Strip-Ecken an der Kartenrundung. */
 .splash {
-  background: #ffffff;
-  border: 1px solid #d8dedb;
+  background: #1E1B17;
+  border: 1px solid #332E27;
   border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(40, 60, 50, 0.14);
-  width: min(480px, 100%);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  /* Task 26: breitere Karte (mindestens 720 px, schmal → 100 %). */
+  width: min(720px, 100%);
   overflow: hidden;
   text-align: left;
 }
@@ -183,7 +206,8 @@ svg.panning {
   aspect-ratio: 2 / 1;
   width: 100%;
   overflow: hidden;
-  background: #10251a;
+  /* Task 26: Fallback dunkles Kupfer-Tint (statt `#10251a`). */
+  background: #12100D;
 }
 
 .splash-hero[hidden] {
@@ -211,7 +235,7 @@ svg.panning {
   margin: 0 0 14px;
   font-size: 13px;
   line-height: 1.45;
-  color: #444444;
+  color: #A29888;
 }
 
 .splash-actions {
@@ -225,19 +249,20 @@ svg.panning {
   font-size: 14px;
 }
 
-/* Primäre CTA „Schematic öffnen" (Task 25). */
+/* Primäre CTA "Schematic öffnen" (Task 25);
+   Task 26: Kupfer-Akzent statt Grün. */
 .splash-actions button.splash-primary {
-  background: #1a6b3c;
-  border-color: #145430;
-  color: #ffffff;
+  background: #E18D1A;
+  border-color: #B97413;
+  color: #1A130B;
 }
 
 /* Sekundär „Bibliothek einrichten" (Task 25); `hidden`, wenn die
    Bibliothek bereits importiert ist (`syncSetupButton`). */
 .splash-actions button.splash-setup {
-  background: #ffffff;
-  border-color: #1a6b3c;
-  color: #1a6b3c;
+  background: #1E1B17;
+  border-color: #332E27;
+  color: #ECE5DA;
 }
 
 .splash-footer {
@@ -245,7 +270,7 @@ svg.panning {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  border-top: 1px solid #eeeeee;
+  border-top: 1px solid #332E27;
   padding-top: 8px;
 }
 
@@ -253,7 +278,7 @@ svg.panning {
   flex: none;
   padding: 0;
   font-size: 12px;
-  color: #666666;
+  color: #A29888;
   text-decoration: underline;
   background: none;
   border: none;
@@ -278,12 +303,32 @@ svg.panning {
 }
 
 .wizard {
-  background: #ffffff;
-  border: 1px solid #cccccc;
+  background: #1E1B17;
+  border: 1px solid #332E27;
   border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   width: min(480px, 100%);
   padding: 16px 20px 12px;
+  /* User-Request 2026-11-29: Format 3:2 (etwas höher); Spalten-Layout,
+     Schritt wächst, der Footer sitzt am Kartenboden (`margin-top:auto`). */
+  aspect-ratio: 3 / 2;
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Schritt-Container: nimmt die freie Höhe auf, damit der Footer am
+   Kartenboden landet (User-Request 2026-11-29). */
+[data-wizard-step] {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+[data-wizard-step][hidden] {
+  display: none;
 }
 
 .wizard-title {
@@ -296,7 +341,7 @@ svg.panning {
   margin: 0 0 12px;
   font-size: 13px;
   line-height: 1.45;
-  color: #444444;
+  color: #A29888;
 }
 
 /* Sekundäre Aktions-Buttons („Verzeichnis wählen…", „Zip-Datei wählen…");
@@ -315,33 +360,88 @@ svg.panning {
 .wizard-actions button {
   padding: 6px 12px;
   font-size: 14px;
-  background: #ffffff;
-  border-color: #cccccc;
-  color: #444444;
+  background: #1E1B17;
+  border-color: #332E27;
+  color: #ECE5DA;
 }
 
 .wizard-status {
   margin: 0 0 8px;
   font-size: 13px;
-  color: #444444;
+  color: #A29888;
 }
 
-/* Rote Fehler-Zeile (Schritt 3, nur im Fehlerfall sichtbar). */
+/* Rote Fehler-Zeile (Schritt 3, nur im Fehlerfall sichtbar).
+   Task 26: helleres Rot (Lesbarkeit auf dunklem Hintergrund). */
 .wizard-error-text {
   margin: 0 0 8px;
-  color: #c62828;
+  color: #FF8A80;
   font-size: 12px;
   font-family: ui-monospace, Consolas, monospace;
   white-space: pre-wrap;
 }
 
-/* Footer (alle Schritte); „Später" (links) + CTA (rechts): */
+/* Task 26: Quell-Anzeige (Schritt 2 unter den Auswahl-Buttons, erste
+   Zeile von Schritt 3) — `data-wizard-source`; dezent, monospace-fremd. */
+.wizard-source {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #A29888;
+  font-family: ui-monospace, Consolas, monospace;
+  word-break: break-all;
+}
+
+/* Task 26: Throbber (Schritt 3, `data-wizard-throbber`) — drei
+   pulsierende Punkte; Basis `display:none`, `.is-active` → `display:flex`. */
+.wizard-throbber {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.wizard-throbber.is-active {
+  display: flex;
+}
+
+.wizard-throbber span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #E18D1A;
+  animation: wizard-throbber-pulse 1.05s ease-in-out infinite;
+}
+
+.wizard-throbber span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.wizard-throbber span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes wizard-throbber-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+/* Footer (alle Schritte); User-Request 2026-11-29: Buttons links
+   gruppiert (direkt beieinander) am Kartenboden. */
 .wizard-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
-  border-top: 1px solid #eeeeee;
+  margin-top: auto;
+  border-top: 1px solid #332E27;
   padding-top: 8px;
 }
 
@@ -358,22 +458,47 @@ svg.panning {
 /* Primär (grün, wie `.splash-primary`): „Weiter", „Import starten",
    Schritt-3-„Später". */
 .wizard button.wizard-primary {
-  background: #1a6b3c;
-  border-color: #145430;
-  color: #ffffff;
+  background: #E18D1A;
+  border-color: #B97413;
+  color: #1A130B;
 }
 
 .wizard button.wizard-primary:disabled {
-  background: #b9cabc;
-  border-color: #b9cabc;
-  color: #ffffff;
+  background: #3A352C;
+  border-color: #3A352C;
+  color: #A29888;
 }
 
-/* Sekundär („Später" Schritt 1, „Zurück"/nicht-grüne CTA-Nahe): */
+/* Sekundär („Zurück" Schritt 2/3 — User-Request 2026-11-29: keine
+   UA-Button-Weißfläche mehr; „Später" ist jetzt `.wizard-skip`): */
 .wizard button.wizard-quiet {
-  background: #ffffff;
-  border-color: #cccccc;
-  color: #444444;
+  background: #1E1B17;
+  border-color: #332E27;
+  color: #ECE5DA;
+}
+
+/* „Später" im Wizard: nur ein Link wie im Splash (User-Request
+   2026-11-29) — keine Buttonfläche, gedämpft, unterstrichen.
+   Spezifität schlägt die flache Button-Basis unten. */
+.splash button.splash-skip,
+.wizard button.wizard-skip {
+  padding: 0;
+  font-size: 12px;
+  color: #A29888;
+  text-decoration: underline;
+  background: none;
+  border: none;
+}
+
+/* User-Request 2026-11-29: flache Buttons — 1 px „normal"-Rand statt
+   UA-outset (keine 3D-Optik) + leichter `border-radius`; die
+   Link-Regel oben hebt ihre `.splash-skip`/`.wizard-skip` wieder auf. */
+.splash button,
+.wizard button,
+.settings button,
+.info button {
+  border: 1px solid #332E27;
+  border-radius: 6px;
 }
 
 /* ---- Task 22: Settings-Fenster (docs „Settings-Fenster (Task 22)") ---- */
@@ -395,10 +520,10 @@ svg.panning {
 }
 
 .settings {
-  background: #ffffff;
-  border: 1px solid #cccccc;
+  background: #1E1B17;
+  border: 1px solid #332E27;
   border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   width: min(440px, 100%);
   padding: 16px 20px 12px;
 }
@@ -410,7 +535,7 @@ svg.panning {
 }
 
 .settings-section {
-  border-top: 1px solid #eeeeee;
+  border-top: 1px solid #332E27;
   padding-top: 8px;
   margin-bottom: 12px;
 }
@@ -425,7 +550,7 @@ svg.panning {
   margin: 0 0 10px;
   font-family: ui-monospace, Consolas, monospace;
   font-size: 12px;
-  color: #444444;
+  color: #A29888;
 }
 
 .settings-actions {
@@ -437,6 +562,10 @@ svg.panning {
 .settings-actions button {
   padding: 6px 12px;
   font-size: 14px;
+  /* Task 26: dunkler Sekundär-Button (Kupfer-/Amber-Palette). */
+  background: #1E1B17;
+  border: 1px solid #332E27;
+  color: #ECE5DA;
 }
 
 .settings-footer {
@@ -444,13 +573,17 @@ svg.panning {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  border-top: 1px solid #eeeeee;
+  border-top: 1px solid #332E27;
   padding-top: 8px;
 }
 
 .settings-close {
   padding: 6px 12px;
   font-size: 14px;
+  /* Task 26: dunkler Sekundär-Button (Kupfer-/Amber-Palette). */
+  background: #1E1B17;
+  border: 1px solid #332E27;
+  color: #ECE5DA;
 }
 
 /* ---- Task 22: Info-Fenster (Help → „Info") ---- */
@@ -472,10 +605,10 @@ svg.panning {
 }
 
 .info {
-  background: #ffffff;
-  border: 1px solid #cccccc;
+  background: #1E1B17;
+  border: 1px solid #332E27;
   border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   width: min(380px, 100%);
   padding: 16px 20px 12px;
 }
@@ -489,17 +622,21 @@ svg.panning {
 .info-text {
   margin: 0 0 12px;
   font-size: 13px;
-  color: #444444;
+  color: #A29888;
 }
 
 .info-footer {
   display: flex;
   justify-content: flex-end;
-  border-top: 1px solid #eeeeee;
+  border-top: 1px solid #332E27;
   padding-top: 8px;
 }
 
 .info-close {
   padding: 6px 12px;
   font-size: 14px;
+  /* Task 26: dunkler Sekundär-Button (Kupfer-/Amber-Palette). */
+  background: #1E1B17;
+  border: 1px solid #332E27;
+  color: #ECE5DA;
 }

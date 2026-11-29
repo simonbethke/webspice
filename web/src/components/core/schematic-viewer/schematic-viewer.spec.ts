@@ -850,6 +850,35 @@ function wizardZipInputOf(p: SpecPage): HTMLInputElement {
   return el;
 }
 
+/**
+ * Quell-Anzeige-Zeilen des Wizards (Task 26, `data-wizard-source`):
+ * eine unter Schritt 2, eine als erste Zeile von Schritt 3.
+ */
+function wizardSourceLinesOf(p: SpecPage): HTMLElement[] {
+  return Array.from(wizardOf(p).querySelectorAll<HTMLElement>('[data-wizard-source]'));
+}
+
+/** Wizard-Throbber (Task 26, `data-wizard-throbber`; drei Punkte). */
+function wizardThrobberOf(p: SpecPage): HTMLElement {
+  const el = wizardOf(p).querySelector<HTMLElement>('[data-wizard-throbber]');
+  if (el === null) throw new Error('Wizard-Throbber (`data-wizard-throbber`) nicht gefunden');
+  return el;
+}
+
+/** „Fertig"-Footer (Task 26, `data-wizard-foot-ok`; nur bei Erfolg sichtbar). */
+function wizardFootOkOf(p: SpecPage): HTMLElement {
+  const el = wizardOf(p).querySelector<HTMLElement>('[data-wizard-foot-ok]');
+  if (el === null) throw new Error('„Fertig"-Footer (`data-wizard-foot-ok`) nicht gefunden');
+  return el;
+}
+
+/** Wizard-Fehler-Footer (Task 25, `data-wizard-foot3`; nur bei Fehler sichtbar). */
+function wizardFoot3Of(p: SpecPage): HTMLElement {
+  const el = wizardStepOf(p, 3).querySelector<HTMLElement>('[data-wizard-foot3]');
+  if (el === null) throw new Error('Wizard-Fehler-Footer (`data-wizard-foot3`) nicht gefunden');
+  return el;
+}
+
 /** No-File-Wasserzeichen (Task 25, `.no-file`). */
 function noFileOf(p: SpecPage): HTMLElement {
   const el = shadowOf(p).querySelector<HTMLElement>('.no-file');
@@ -1063,7 +1092,8 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(wizardOf(p).hidden).toBe(false);
   });
 
-  it('Verzeichnis-Pick → „Import starten" → Schritt-3-Erfolg `aus mylib`; Auto-Close nach ~1,2 s: Splash+Wizard hidden, Status `Bibliothek: mylib · 2 Symbole`, IDB besetzt (Test (d))', async () => {
+  it('Verzeichnis-Pick → „Import starten" → Pending (Throbber) → Erfolg `aus mylib` + „Fertig": ' +
+     'nur Wizard schließt (Splash bleibt); kein Auto-Close; Status `Bibliothek: mylib · 2 Symbole`, IDB besetzt (Test (d))', async () => {
     currentPicker = dirHandle('mylib', [
       fileHandle('diode.asy', 'DIODE'),
       fileHandle('res.asy', 'RES'),
@@ -1073,35 +1103,65 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     buttonIn(wizardStepOf(p, 1), 'Weiter').click();
     await flush();
     const step2 = wizardStepOf(p, 2);
+    // Vor der Wahl: Platzhalter in **beiden** Quell-Zeilen (Test (1)).
+    expect(
+      wizardSourceLinesOf(p).every((el) => el.textContent === 'Noch keine Quelle gewählt')
+    ).toBe(true);
     buttonIn(step2, 'Verzeichnis wählen…').click();
     await flush();
-    // Quelle gewählt → „Import starten" wird aktiv.
+    // Quelle gewählt → „Import starten" aktiv; Quell-Anzeige `Quelle: mylib`.
     const start = step2.querySelector<HTMLButtonElement>('[data-wizard-start]');
     expect(start !== null).toBe(true);
     if (start !== null) expect(start.disabled).toBe(false);
+    expect(
+      wizardSourceLinesOf(p).every((el) => el.textContent === 'Quelle: mylib')
+    ).toBe(true);
+    // Throbber vor dem Import (Schritt 2) inaktiv.
+    expect(wizardThrobberOf(p).classList.contains('is-active')).toBe(false);
     start?.click();
-    await flush();
-    // Schritt 3: Erfolg (Source = Verzeichnisname, docs
-    // „Start-Erlebnis (Task 25)"); keine Fehler-Zeile, kein
-    // Fehler-Footer („Zurück"/„Später"); Haupt-Fehler-Panel aus.
+    // Task 26: Pending-Zustand **synchron** sichtbar (vor Auflösung des
+    // Imports): Schritt 3 + „Import läuft…" + Throbber aktiv.
     const step3 = wizardStepOf(p, 3);
     expect(step3.hidden).toBe(false);
     const status = step3.querySelector<HTMLElement>('[data-wizard-status]');
     expect(status !== null).toBe(true);
+    if (status !== null) expect(status.textContent).toBe('Import läuft…');
+    expect(wizardThrobberOf(p).classList.contains('is-active')).toBe(true);
+    expect(wizardFootOkOf(p).hidden).toBe(true);
+    await flush();
+    // Schritt 3: Erfolg (Source = Verzeichnisname, docs
+    // „Start-Erlebnis (Task 25)"); keine Fehler-Zeile, kein
+    // Fehler-Footer; Throbber inaktiv (Ergebnis vorhanden);
+    // Haupt-Fehler-Panel aus.
+    expect(step3.hidden).toBe(false);
     if (status !== null) expect(status.textContent).toBe('Erfolgreich: 2 Symbole aus mylib');
-    const wizErr = step3.querySelector<HTMLElement>('[data-wizard-error]');
-    expect(wizErr !== null).toBe(true);
-    if (wizErr !== null) expect(wizErr.hidden).toBe(true);
-    const foot3 = step3.querySelector<HTMLElement>('[data-wizard-foot3]');
-    expect(foot3 !== null).toBe(true);
-    if (foot3 !== null) expect(foot3.hidden).toBe(true);
+    expect(wizardFoot3Of(p).hidden).toBe(true);
+    expect(wizardThrobberOf(p).classList.contains('is-active')).toBe(false);
     expect(errorPanelOf(p).hidden).toBe(true);
-    // Auto-Close nach ~1,2 s: Splash **und** Wizard schließen,
-    // Wasserzeichen kommt auf (keine Schematic geladen), IDB besetzt.
+    // „Fertig"-Footer sichtbar (primärer CTA-Button)…
+    const footOk = wizardFootOkOf(p);
+    expect(footOk.hidden).toBe(false);
+    const fertig = footOk.querySelector<HTMLButtonElement>('[data-wizard-cta]');
+    expect(fertig !== null).toBe(true);
+    if (fertig !== null) {
+      expect(fertig.classList.contains('wizard-primary')).toBe(true);
+      expect(fertig.textContent?.trim()).toBe('Fertig');
+    }
+    // **Kein Auto-Close** (Task 26; Task-25-`setTimeout` 1,2 s entfernt):
+    // nach > 1,2 s sind Splash **und** Wizard (Schritt 3) noch sichtbar.
     await flush(1500);
-    expect(splashOf(p).hidden).toBe(true);
+    expect(splashOf(p).hidden).toBe(false);
+    expect(wizardOf(p).hidden).toBe(false);
+    expect(step3.hidden).toBe(false);
+    // „Fertig" schließt **nur** den Wizard (Splash bleibt sichtbar);
+    // Wasserzeichen bleibt weg (Splash noch offen); „Bibliothek einrichten"
+    // ist ausgeblendet (`syncSetupButton`, `libraryMeta !== null`).
+    if (fertig !== null) fertig.click();
+    await flush();
     expect(wizardOf(p).hidden).toBe(true);
-    expect(noFileOf(p).hidden).toBe(false);
+    expect(splashOf(p).hidden).toBe(false);
+    expect(setupBtnOf(p).hidden).toBe(true);
+    expect(noFileOf(p).hidden).toBe(true);
     expect(statusOf(p).textContent).toBe('Bibliothek: mylib · 2 Symbole');
     const load = await loadLibrary();
     expect(load.symbols.map((s) => s.name).sort()).toEqual(['diode', 'res']);
@@ -1160,6 +1220,10 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
       expect(buttonIn(foot3, 'Zurück')).toBeInstanceOf(HTMLButtonElement);
       expect(buttonIn(foot3, 'Später')).toBeInstanceOf(HTMLButtonElement);
     }
+    // Task 26: Throbber inaktiv (Ergebnis vorhanden); „Fertig"-Footer
+    // ist im Fehlerfall **nicht** sichtbar (dort bleibt [Zurück | Später]).
+    expect(wizardThrobberOf(p).classList.contains('is-active')).toBe(false);
+    expect(wizardFootOkOf(p).hidden).toBe(true);
     expect(errorPanelOf(p).hidden).toBe(false);
     expect(errorPanelOf(p).textContent).toMatch(/defekte Zip-Datei/);
     expect(splashOf(p).hidden).toBe(false);
@@ -1179,7 +1243,8 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     if (start !== null) expect(start.disabled).toBe(true);
   });
 
-  it('Wizard-Zip (Erfolg) → Schritt-3-Erfolg `aus mylib.zip`; Auto-Close nach ~1,2 s: Status `Bibliothek: mylib.zip · 2 Symbole`, IDB besetzt (Source = Zip-Dateiname) (Test (e))', async () => {
+  it('Wizard-Zip (Erfolg) → Pending (Throbber) → Erfolg `aus mylib.zip` + „Fertig": ' +
+     'nur Wizard schließt (Splash bleibt); kein Auto-Close; Status `Bibliothek: mylib.zip · 2 Symbole`, IDB besetzt (Source = Zip-Dateiname) (Test (e))', async () => {
     const zipBytes = buildZip([
       { name: 'lib/c.asy', data: ASCII('CAP'), method: 0 },
       { name: 'lib/d.asy', data: ASCII('DIODE'), method: 0 },
@@ -1202,27 +1267,51 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
       value: [fileLike('mylib.zip', zipBytes)],
     });
     input.dispatchEvent(new Event('change'));
-    await flush();
-    // Schritt 3: Erfolg; keine Fehler-Zeile, kein Fehler-Footer;
-    // Haupt-Fehler-Panel aus.
+    // Task 26: Pendend-Zustand **synchron** sichtbar (Import läuft):
+    // Schritt 3 + „Import läuft…" + Throbber aktiv + `Quelle: mylib.zip`
+    // als erste Zeile (deckt den Zip-Sofortpfad ab).
     const step3 = wizardStepOf(p, 3);
     expect(step3.hidden).toBe(false);
     const status = step3.querySelector<HTMLElement>('[data-wizard-status]');
     expect(status !== null).toBe(true);
+    if (status !== null) expect(status.textContent).toBe('Import läuft…');
+    expect(wizardThrobberOf(p).classList.contains('is-active')).toBe(true);
+    expect(
+      wizardSourceLinesOf(p).every((el) => el.textContent === 'Quelle: mylib.zip')
+    ).toBe(true);
+    expect(wizardFootOkOf(p).hidden).toBe(true);
+    await flush();
+    // Schritt 3: Erfolg (Source = Zip-Dateiname); keine Fehler-Zeile,
+    // kein Fehler-Footer; Throbber inaktiv; Haupt-Fehler-Panel aus.
+    expect(step3.hidden).toBe(false);
     if (status !== null) expect(status.textContent).toBe('Erfolgreich: 2 Symbole aus mylib.zip');
     const wizErr = step3.querySelector<HTMLElement>('[data-wizard-error]');
     expect(wizErr !== null).toBe(true);
     if (wizErr !== null) expect(wizErr.hidden).toBe(true);
-    const foot3 = step3.querySelector<HTMLElement>('[data-wizard-foot3]');
-    expect(foot3 !== null).toBe(true);
-    if (foot3 !== null) expect(foot3.hidden).toBe(true);
+    expect(wizardFoot3Of(p).hidden).toBe(true);
+    expect(wizardThrobberOf(p).classList.contains('is-active')).toBe(false);
     expect(errorPanelOf(p).hidden).toBe(true);
-    // Auto-Close nach ~1,2 s: Splash **und** Wizard schließen,
-    // Wasserzeichen kommt auf (keine Schematic geladen).
+    // „Fertig"-Footer sichtbar (primärer CTA-Button)…
+    const footOk = wizardFootOkOf(p);
+    expect(footOk.hidden).toBe(false);
+    const fertig = footOk.querySelector<HTMLButtonElement>('[data-wizard-cta]');
+    expect(fertig !== null).toBe(true);
+    if (fertig !== null) {
+      expect(fertig.classList.contains('wizard-primary')).toBe(true);
+      expect(fertig.textContent?.trim()).toBe('Fertig');
+    }
+    // **Kein Auto-Close** (Task 26): nach > 1,2 s sind Splash **und**
+    // Wizard (Schritt 3) noch sichtbar.
     await flush(1500);
-    expect(splashOf(p).hidden).toBe(true);
+    expect(splashOf(p).hidden).toBe(false);
+    expect(wizardOf(p).hidden).toBe(false);
+    // „Fertig" schließt **nur** den Wizard (Splash bleibt sichtbar).
+    if (fertig !== null) fertig.click();
+    await flush();
     expect(wizardOf(p).hidden).toBe(true);
-    expect(noFileOf(p).hidden).toBe(false);
+    expect(splashOf(p).hidden).toBe(false);
+    expect(setupBtnOf(p).hidden).toBe(true);
+    expect(noFileOf(p).hidden).toBe(true);
     expect(statusOf(p).textContent).toBe('Bibliothek: mylib.zip · 2 Symbole');
     const load = await loadLibrary();
     expect(load.symbols.map((s) => s.name).sort()).toEqual(['c', 'd']);
@@ -1344,6 +1433,160 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(wizardOf(p).hidden).toBe(true);
     expect(noFileOf(p).hidden).toBe(false);
     expect(errorPanelOf(p).hidden).toBe(true);
+  });
+
+  it('Quell-Anzeige (Task 26 (1)): Schritt 2 + 3 = Platzhalter; nach Wahl „Quelle: mylib"; ' +
+     'Close/Reopen setzt die Auswahl zurück', async () => {
+    currentPicker = dirHandle('mylib', [fileHandle('diode.asy', 'DIODE')]);
+    const p = await page();
+    await flush();
+    buttonIn(wizardStepOf(p, 1), 'Weiter').click();
+    await flush();
+    // Vor der Wahl: **beide** Quell-Zeilen (Schritt 2 und 3) mit
+    // Platzhalter „Noch keine Quelle gewählt".
+    const before = wizardSourceLinesOf(p);
+    expect(before.length).toBe(2);
+    expect(before.every((el) => el.textContent === 'Noch keine Quelle gewählt')).toBe(true);
+    // Nach Verzeichnis-Wahl: beide Zeilen `Quelle: mylib`.
+    buttonIn(wizardStepOf(p, 2), 'Verzeichnis wählen…').click();
+    await flush();
+    expect(
+      wizardSourceLinesOf(p).every((el) => el.textContent === 'Quelle: mylib')
+    ).toBe(true);
+    // Wizard schließen („Später" via Schritt 1) → `wizardSourceLabel`
+    // wird zurückgesetzt (closeWizard).
+    buttonIn(wizardStepOf(p, 2), 'Zurück').click();
+    await flush();
+    buttonIn(wizardStepOf(p, 1), 'Später').click();
+    await flush();
+    expect(wizardOf(p).hidden).toBe(true);
+    // Reopen (Splash „Bibliothek einrichten") → Schritt 2 zeigt wieder
+    // nur den Platzhalter (openWizard setzt das Label zurück).
+    setupBtnOf(p).click();
+    await flush();
+    expect(wizardStepOf(p, 1).hidden).toBe(false);
+    buttonIn(wizardStepOf(p, 1), 'Weiter').click();
+    await flush();
+    expect(
+      wizardSourceLinesOf(p).every((el) => el.textContent === 'Noch keine Quelle gewählt')
+    ).toBe(true);
+    // „Import starten" ist nach dem Reopen wieder deaktiviert
+    // (keine Quelle gewählt).
+    const start = wizardStepOf(p, 2).querySelector<HTMLButtonElement>('[data-wizard-start]');
+    expect(start !== null).toBe(true);
+    if (start !== null) expect(start.disabled).toBe(true);
+  });
+
+  it('Throbber (Task 26 (2)): `.is-active` genau bei Schritt 3 + laufendem Import; ' +
+     'inaktiv in Schritt 1/2 und nach Erfolg', async () => {
+    currentPicker = dirHandle('mylib', [
+      fileHandle('diode.asy', 'DIODE'),
+      fileHandle('res.asy', 'RES'),
+    ]);
+    const p = await page();
+    await flush();
+    const throbber = wizardThrobberOf(p);
+    // Struktur (Task 26): drei Punkte, `aria-hidden`.
+    expect(throbber.getAttribute('aria-hidden')).toBe('true');
+    expect(throbber.querySelectorAll('span').length).toBe(3);
+    // Schritt 1 + Schritt 2 (vor Import) → inaktiv.
+    expect(throbber.classList.contains('is-active')).toBe(false);
+    buttonIn(wizardStepOf(p, 1), 'Weiter').click();
+    await flush();
+    expect(throbber.classList.contains('is-active')).toBe(false);
+    buttonIn(wizardStepOf(p, 2), 'Verzeichnis wählen…').click();
+    await flush();
+    expect(throbber.classList.contains('is-active')).toBe(false);
+    const start = wizardStepOf(p, 2).querySelector<HTMLButtonElement>('[data-wizard-start]');
+    expect(start !== null).toBe(true);
+    start?.click();
+    // Schritt 3, Import läuft (`wizardResult === null`) → **aktiv**.
+    expect(wizardStepOf(p, 3).hidden).toBe(false);
+    expect(throbber.classList.contains('is-active')).toBe(true);
+    await flush();
+    // Erfolg (Ergebnis vorhanden) → inaktiv.
+    expect(throbber.classList.contains('is-active')).toBe(false);
+    expect(
+      wizardStepOf(p, 3).querySelector<HTMLElement>('[data-wizard-status]')?.textContent
+    ).toBe('Erfolgreich: 2 Symbole aus mylib');
+  });
+
+  it('„Fertig"-Footer (Task 26 (3)): unsichtbar bei Fehler (dort [Zurück | Später]); ' +
+     'nach erneuter (gültiger) Zip-Wahl wieder sichtbar', async () => {
+    const zipOk = buildZip([
+      { name: 'lib/c.asy', data: ASCII('CAP'), method: 0 },
+      { name: 'lib/d.asy', data: ASCII('DIODE'), method: 0 },
+    ]);
+    const p = await page();
+    await flush();
+    buttonIn(wizardStepOf(p, 1), 'Weiter').click();
+    await flush();
+    const input = wizardZipInputOf(p);
+    // Defekte Zip → Fehler: foot3 sichtbar, „Fertig"-Footer **nicht**.
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [fileLike('defekt.zip', 'keine zip-bytes')],
+    });
+    input.dispatchEvent(new Event('change'));
+    await flush();
+    expect(wizardStepOf(p, 3).hidden).toBe(false);
+    expect(wizardFootOkOf(p).hidden).toBe(true);
+    expect(wizardFoot3Of(p).hidden).toBe(false);
+    // „Zurück" → Schritt 2; erneute (gültige) Zip-Wahl → Erfolg →
+    // „Fertig"-Footer sichtbar, Fehler-Footer unsichtbar.
+    buttonIn(wizardStepOf(p, 3), 'Zurück').click();
+    await flush();
+    expect(wizardStepOf(p, 2).hidden).toBe(false);
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [fileLike('mylib.zip', zipOk)],
+    });
+    input.dispatchEvent(new Event('change'));
+    await flush();
+    expect(wizardStepOf(p, 3).hidden).toBe(false);
+    expect(wizardFootOkOf(p).hidden).toBe(false);
+    const fertig = wizardFootOkOf(p).querySelector<HTMLButtonElement>('[data-wizard-cta]');
+    expect(fertig !== null).toBe(true);
+    if (fertig !== null) expect(fertig.textContent?.trim()).toBe('Fertig');
+    expect(wizardFoot3Of(p).hidden).toBe(true);
+    // „Fertig" schließt den Wizard (Splash bleibt offen).
+    if (fertig !== null) fertig.click();
+    await flush();
+    expect(wizardOf(p).hidden).toBe(true);
+    expect(splashOf(p).hidden).toBe(false);
+  });
+
+  it('kein Auto-Close (Task 26 (4)): Wizard-Erfolg bleibt > 1,2 s sichtbar; ' +
+     '„Fertig" schließt ausschließlich auf Klick', async () => {
+    const zipBytes = buildZip([
+      { name: 'lib/c.asy', data: ASCII('CAP'), method: 0 },
+      { name: 'lib/d.asy', data: ASCII('DIODE'), method: 0 },
+    ]);
+    const p = await page();
+    await flush();
+    buttonIn(wizardStepOf(p, 1), 'Weiter').click();
+    await flush();
+    const input = wizardZipInputOf(p);
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [fileLike('mylib.zip', zipBytes)],
+    });
+    input.dispatchEvent(new Event('change'));
+    await flush();
+    // Erfolg: Wizard (Schritt 3) **und** Splash offen …
+    expect(wizardStepOf(p, 3).hidden).toBe(false);
+    expect(wizardOf(p).hidden).toBe(false);
+    expect(splashOf(p).hidden).toBe(false);
+    await flush(1500); // > Task-25-Auto-Close (1,2 s)
+    // … auch nach > 1,2 s — das Auto-Close ist entfernt.
+    expect(wizardOf(p).hidden).toBe(false);
+    expect(splashOf(p).hidden).toBe(false);
+    expect(wizardFootOkOf(p).hidden).toBe(false);
+    // „Fertig" schließt explizit nur den Wizard.
+    buttonIn(wizardFootOkOf(p), 'Fertig').click();
+    await flush();
+    expect(wizardOf(p).hidden).toBe(true);
+    expect(splashOf(p).hidden).toBe(false);
   });
 });
 
@@ -1731,9 +1974,12 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(settingsOf(p).hidden).toBe(false);
     buttonIn(settingsOf(p), 'Verzeichnis…').click();
     await flush();
-    // Task 23: erfolgreicher Import schließt das Settings-Fenster
-    // (docs „Splash-Screen (Task 23)" → Test (d)).
+    // Task 23/26: erfolgreicher Import (Settings-Pfad) schließt bei
+    // Erfolg weiterhin **alle** Overlays (docs „Start-Erlebnis":
+    // Settings-Pfad vs. Wizard-Pfad ohne Auto-Close).
     expect(settingsOf(p).hidden).toBe(true);
+    expect(splashOf(p).hidden).toBe(true);
+    expect(wizardOf(p).hidden).toBe(true);
     // Status mit Datum (LOCALE `de-DE`); Hauptstatus ohne Datum (feste Format).
     expect(settingsStatusOf(p).textContent).toMatch(
       /^Bibliothek: mylib · 1 Symbole · importiert: .+$/

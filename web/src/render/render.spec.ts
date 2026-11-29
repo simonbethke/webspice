@@ -129,7 +129,7 @@ describe('render: Wires, Flags, BUSTAP', () => {
     expect(lines[0]).toEqualAttribute('y1', '10');
     expect(lines[0]).toEqualAttribute('x2', '100');
     expect(lines[0]).toEqualAttribute('y2', '10');
-    expect(lines[0]).toEqualAttribute('stroke', '#0000C0');
+    expect(lines[0]).toEqualAttribute('stroke', '#FFA12E');
     expect(lines[0]).toEqualAttribute('stroke-width', '1');
     expect(lines[0]).toEqualAttribute('fill', 'none');
   });
@@ -144,7 +144,7 @@ describe('render: Wires, Flags, BUSTAP', () => {
     expect(texts[0].textContent).toBe('VCC');
     expect(texts[0]).toEqualAttribute('x', '20');
     expect(texts[0]).toEqualAttribute('y', '30');
-    expect(texts[0]).toEqualAttribute('fill', '#0000C0');
+    expect(texts[0]).toEqualAttribute('fill', '#FFA12E');
     expect(texts[0]).toEqualAttribute('font-weight', 'bold');
     expect(texts[0]).toEqualAttribute('font-family', 'Tahoma');
     expect(texts[0]).toEqualAttribute('font-size', '10');
@@ -167,7 +167,7 @@ describe('render: Wires, Flags, BUSTAP', () => {
     const lines = Array.from(svg.querySelectorAll('line'));
     expect(lines).toHaveLength(4);
     lines.forEach((l) => {
-      expect(l).toEqualAttribute('stroke', '#0000C0');
+      expect(l).toEqualAttribute('stroke', '#FFA12E');
       expect(l).toEqualAttribute('fill', 'none');
     });
     expect(lines[0]).toEqualAttribute('stroke-dasharray', 'none');
@@ -191,7 +191,7 @@ describe('render: Wires, Flags, BUSTAP', () => {
     expect(rect).toEqualAttribute('y', '18');
     expect(rect).toEqualAttribute('width', '4');
     expect(rect).toEqualAttribute('height', '4');
-    expect(rect).toEqualAttribute('fill', '#0000C0');
+    expect(rect).toEqualAttribute('fill', '#FFA12E');
     expect(rect).toEqualAttribute('stroke', 'none');
     expect(Array.from(svg.querySelectorAll('line'))).toHaveLength(0);
     expect(Array.from(svg.querySelectorAll('text'))).toHaveLength(0);
@@ -214,7 +214,7 @@ describe('render: .asc TEXT', () => {
     const texts = Array.from(svg.querySelectorAll('text'));
     expect(texts).toHaveLength(4);
     texts.forEach((t) => {
-      expect(t).toEqualAttribute('fill', '#000000');
+      expect(t).toEqualAttribute('fill', '#ECE5DA');
       expect(t).toEqualAttribute('font-weight', 'bold');
       expect(t).toEqualAttribute('font-family', 'Tahoma');
     });
@@ -239,7 +239,7 @@ describe('render: Symbole (aufgelöst .asy und Fallback)', () => {
     expect(group).toEqualAttribute('transform', 'translate(0 0)');
     const line = group.querySelector('line');
     expect(line).not.toBeNull();
-    expect(line).toEqualAttribute('stroke', '#0000C0');
+    expect(line).toEqualAttribute('stroke', '#FFA12E');
 
     // Keine Pin-Punkte in der Symbol-Darstellung (LTspice-Abgleich);
     // Pins fließen nur in die Junction- und Unverdrahtet-Regel ein.
@@ -256,7 +256,7 @@ describe('render: Symbole (aufgelöst .asy und Fallback)', () => {
     expect(value).toEqualAttribute('x', '0');
     expect(value).toEqualAttribute('y', '0');
     expect(value).toEqualAttribute('text-anchor', 'middle');
-    expect(value).toEqualAttribute('fill', '#000000');
+    expect(value).toEqualAttribute('fill', '#ECE5DA');
 
     const inst = byText('R1');
     expect(inst.parentElement).toEqualAttribute('transform', 'translate(0 0)');
@@ -282,7 +282,7 @@ describe('render: Symbole (aufgelöst .asy und Fallback)', () => {
     expect(frame).toEqualAttribute('y', '-7');
     expect(frame).toEqualAttribute('width', '32');
     expect(frame).toEqualAttribute('height', '14');
-    expect(frame).toEqualAttribute('stroke', '#0000C0');
+    expect(frame).toEqualAttribute('stroke', '#FFA12E');
     expect(frame).toEqualAttribute('fill', 'none');
 
     expect(Array.from(group.querySelectorAll('circle'))).toHaveLength(0);
@@ -382,7 +382,7 @@ describe('render: Junctions (> 2 Verbindungsenden)', () => {
       return (
         r.getAttribute('width') === '6' &&
         r.getAttribute('height') === '6' &&
-        r.getAttribute('fill') === '#0000C0' &&
+        r.getAttribute('fill') === '#FFBE5C' &&
         r.getAttribute('stroke') === 'none'
       );
     });
@@ -410,7 +410,7 @@ describe('render: Junctions (> 2 Verbindungsenden)', () => {
       return (
         r.getAttribute('width') === '6' &&
         r.getAttribute('height') === '6' &&
-        r.getAttribute('fill') === '#0000C0' &&
+        r.getAttribute('fill') === '#FFBE5C' &&
         r.getAttribute('stroke') === 'none'
       );
     });
@@ -453,7 +453,7 @@ describe('render: Junctions (> 2 Verbindungsenden)', () => {
     const squares = Array.from(svg.querySelectorAll('rect')).filter((r) => {
       return (
         r.getAttribute('width') === '6' &&
-        r.getAttribute('fill') === '#0000C0' &&
+        r.getAttribute('fill') === '#FFBE5C' &&
         r.getAttribute('stroke') === 'none'
       );
     });
@@ -477,7 +477,7 @@ describe('render: Junctions (> 2 Verbindungsenden)', () => {
     const squares = Array.from(svg.querySelectorAll('rect')).filter((r) => {
       return (
         r.getAttribute('width') === '6' &&
-        r.getAttribute('fill') === '#0000C0' &&
+        r.getAttribute('fill') === '#FFBE5C' &&
         r.getAttribute('stroke') === 'none'
       );
     });
@@ -502,7 +502,7 @@ describe('render: Junctions (> 2 Verbindungsenden)', () => {
     const squares = Array.from(svg.querySelectorAll('rect')).filter((r) => {
       return (
         r.getAttribute('width') === '6' &&
-        r.getAttribute('fill') === '#0000C0' &&
+        r.getAttribute('fill') === '#FFBE5C' &&
         r.getAttribute('stroke') === 'none'
       );
     });
@@ -528,7 +528,7 @@ describe('render: Junctions (> 2 Verbindungsenden)', () => {
     const squares = Array.from(svg.querySelectorAll('rect')).filter((r) => {
       return (
         r.getAttribute('width') === '6' &&
-        r.getAttribute('fill') === '#0000C0' &&
+        r.getAttribute('fill') === '#FFBE5C' &&
         r.getAttribute('stroke') === 'none'
       );
     });
@@ -537,7 +537,7 @@ describe('render: Junctions (> 2 Verbindungsenden)', () => {
     // BUSTAP bleibt sichtbar (4×4, pinColor), zählt aber nicht als Ende.
     const bustap = Array.from(svg.querySelectorAll('rect')).find((r) => {
       return (
-        r.getAttribute('width') === '4' && r.getAttribute('fill') === '#0000C0'
+        r.getAttribute('width') === '4' && r.getAttribute('fill') === '#FFA12E'
       );
     }) as SVGRectElement;
     expect(bustap).toEqualAttribute('x', '48');
@@ -626,7 +626,7 @@ describe('render: Erd-Symbol (FLAG 0)', () => {
     const lines = Array.from(svg.querySelectorAll('line'));
     expect(lines).toHaveLength(4);
     lines.forEach((l) => {
-      expect(l).toEqualAttribute('stroke', '#0000C0');
+      expect(l).toEqualAttribute('stroke', '#FFA12E');
       expect(l).toEqualAttribute('stroke-width', '1');
     });
     const x1 = (v: number) => lines.find((l) => l.getAttribute('x1') === String(v));
@@ -672,7 +672,7 @@ describe('render: Blatt-Rahmen (SHEET)', () => {
     expect(frame).toEqualAttribute('y', '0');
     expect(frame).toEqualAttribute('width', '880');
     expect(frame).toEqualAttribute('height', '680');
-    expect(frame).toEqualAttribute('stroke', '#0000C0');
+    expect(frame).toEqualAttribute('stroke', '#FFA12E');
     expect(frame).toEqualAttribute('stroke-width', '1');
     expect(frame).toEqualAttribute('fill', 'none');
     // viewBox = Content-Box ±10, SHEET-Rahmen bleibt außen.
@@ -762,19 +762,19 @@ describe('render: contentBox / viewBox', () => {
 });
 
 describe('Task 10: Render-Konfiguration', () => {
-  it('defaultConfig = render-config.json (Tahoma/10/bold/#000000)', () => {
+  it('defaultConfig = render-config.json (Tahoma/10/bold/#ECE5DA)', () => {
     expect(defaultConfig).toStrictEqual({
       fontFamily: 'Tahoma',
       fontSize: 10,
       fontBold: true,
       penThickness: 1,
-      wireColor: '#0000C0',
-      symbolColor: '#0000C0',
-      textColor: '#000000',
-      netlabelColor: '#0000C0',
-      pinColor: '#0000C0',
+      wireColor: '#FFA12E',
+      symbolColor: '#FFA12E',
+      textColor: '#ECE5DA',
+      netlabelColor: '#FFA12E',
+      pinColor: '#FFA12E',
       gridPointSize: 6,
-      gridPointColor: '#0000C0',
+      gridPointColor: '#FFBE5C',
       unconnectedPinColor: '#C00000',
       showTitleBlocks: true,
       markUnconnectedPins: true,
@@ -790,7 +790,7 @@ describe('Task 10: Render-Konfiguration', () => {
       fontBold: false,
       penThickness: 3,
       wireColor: '#123456',
-      symbolColor: '#0000C0',
+      symbolColor: '#333333',
       textColor: '#222222',
       netlabelColor: '#444444',
       pinColor: '#555555',
@@ -844,7 +844,7 @@ describe('Task 10: Render-Konfiguration', () => {
     const group = Array.from(svg.querySelectorAll('g')).find((g) => {
       return (g.getAttribute('transform') ?? '').startsWith('translate(0 0)');
     }) as SVGGElement;
-    expect(group.querySelector('line')).toEqualAttribute('stroke', '#0000C0');
+    expect(group.querySelector('line')).toEqualAttribute('stroke', '#333333');
 
     // Netlabel: netlabelColor
     const netlabel = texts.find((t) => t.textContent === 'VCC') as SVGTextElement;

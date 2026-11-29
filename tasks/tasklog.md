@@ -19,6 +19,71 @@ Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Completed
 
+### 26 — Dark Theme (Kupfer/Amber) + Wizard-UX-Fixes + Splash-Breite
+2026-11-29 17:20 — User-Request: „Alles komplett dunkel" + 3 Wizard-UX-Mängel:
+(1) nach Verzeichnis-/Zip-Auswahl kein Feedback was gewählt wurde, (2) Schritt 3
+hat keinen Fortschritts-Indikator, (3) Auto-Close nach erfolgreichem Wizard-Import
+ist zu früh — gewünscht: Erfolg sichtbar bleiben, Wizard über „Fertig" schließen,
+Splash bleibt offen. Umsetzung (Web only, keine Rust-Änderungen):
+- Palette (aus `splash/splash.png` abgeleitet): App-Hintergrund `#141210`,
+  Text `#ECE5DA`, gedämpft `#A29888`, Oberfläche `#1E1B17`, Rand `#332E27`,
+  CTA `#E18D1A` (Rand `#B97413`, Text `#1A130B`), Hero+Canvas `#12100D`,
+  Hover `#2A251E`, inaktiver CTA `#3A352C`, Fehler-Text `#FF8A80`;
+  Fehler-Panel farbig intakt (Hintergrund `#C62828` / Text `#FFD6D6`).
+  Grüne Button-Palette vollständig ersetzt.
+- `schematic-viewer.css`: komplettes Theme dunkel (`.viewer`, `.canvas`,
+  Menüleiste, Settings, Splash, Wizard, Statuszeile, Fehler-Panel);
+  `web/index.html`: Body-Styles (Hintergrund/Text) dunkel.
+- `render-config.json`: `textColor` `#000000` → `#ECE5DA` (render.ts bleibt
+  rein — alle Farben weiterhin config-gesteuert).
+- `schematic-viewer.tsx`: `wizardSource` State + `wizardSourceLabel`
+  (gesetzt in `onWizardPickDir`/`onWizardZipChange`, zurückgesetzt in
+  `openWizard`/`closeWizard`; No-Source-Platzhalter exakt
+  „Noch keine Quelle gewählt"); Quellen-Zeile `data-wizard-source` sichtbar
+  auf Schritt 2 **und** als erste Zeile von Schritt 3;
+  `.wizard-throbber` (`data-wizard-throbber`) `.is-active` genau iff
+  `wizardStep === 3 && wizardResult === null` (Fortritt nur solange ausstehend);
+  Erfolgs-Zeile + neuer Button `data-wizard-foot-ok` „Fertig"
+  (`onWizardDone = closeWizard()` — schließt nur den Wizard); der Task-25-
+  Auto-Close (1,2 s) wurde aus dem Wizard-Pfad von `finalizeImport` entfernt
+  (Settings-Pfad schließt weiterhin alle Overlays).
+- Splash-Karte: `width: min(720px, 100%)` (vorher `min(480px, 100%)`).
+- Tests: `schematic-viewer.spec.ts` Task-25-Block an die neue Semantik
+  angepasst (kein Auto-Close aus dem Wizard) + neue Fälle: Quellen-Zeile auf
+  Schritt 2 und 3, Throbber `.is-active` bei Pending und inaktiv bei Erfolg,
+  „Fertig" schließt nur den Wizard (Splash sichtbar, Setup versteckt, Status
+  + IDB/Meta intakt); `render.spec.ts`: `textColor` `#ECE5DA`.
+- Verifikation: `npm run test` grün, `npm run build` grün (`web/www/` sauber);
+  Rust unverändert: `cargo clippy --all-targets -D warnings` sauber,
+  `cargo test -q` grün, `cargo fmt --all` sauber. Keine Konsolenfehler im
+  Browser (Konsole leer in allen Szenarien).
+- GUI-Verifikation (echter Browser, `web/www` via lokalem HTTP-Server):
+  6 Szenarien — (1) dunkler Splash min. 720 px breit, Hero + Buttons;
+  (2) Wizard Schritt 2: `Quelle: mylib` sichtbar, Start aktiv;
+  (3) Schritt 3: `Import läuft…` + Throbber `.is-active` (deterministisch
+  per verzögerter `finalizeImport`-Stub); (4) Erfolg:
+  `Erfolgreich: 2 Symbole aus mylib` + Button „Fertig", Throbber inaktiv,
+  Wizard + Splash weiterhin offen, Bibliothek committet, Status
+  `Bibliothek: mylib · 2 Symbole`; (5) „Fertig" → Wizard versteckt,
+  Splash sichtbar, Setup versteckt; (6) `resistor-bridge.asc` (223 bytes)
+  gerendert (`res` aufgelöst 1/1, Viewport 9 Kinder), Splash + Wizard
+  und No-File-Wasserzeichen versteckt, Status `resistor-bridge.asc · 223
+  bytes · Parse: 3 ms · wires: 2, flags: 2, bustaps: 0, symbols: 1, texts: 1,
+  graphics: 0 · Symbole: 1/1 · Bibliothek: mylib · 2 Symbole`.
+- GUI-Evidence (echte PNG-Aufnahmen):
+  `web/screenshots/task26-01-splash-dark.png`,
+  `task26-02-wizard-step2-source.png`,
+  `task26-03-wizard-step3-throbber.png`,
+  `task26-04-wizard-success-fertig.png`,
+  `task26-05-post-fertig.png`,
+  `task26-06-canvas-dark.png` (s. „Evidence (GUI-Abnahme)").
+- Doku: „Theme (Task 26)" (neue Sektion mit Palette), „Start-Erfahrung
+  (Task 25/26)" (Quellen-Zeile, Throbber, „Fertig", kein Auto-Close im
+  Wizard, Splash-Breite), „Render-Konfiguration" (`textColor`),
+  „Required test cases", „Evidence (GUI-Abnahme)" (6 Screenshots),
+  Changelog — synchron mit dem Code.
+- Task-Datei `26-dark-theme-wizard-ux.md` mit Abschluss gelöscht.
+
 ### 25 — Splash + 3-Schritte-Setup-Wizard + No-File-Wasserzeichen
 2026-11-29 10:53 — User-Request (Kontext: Tasks 22/23, Bild-Briefing Task 24):
 "Photoshop-artiges" Start-Erlebnis: (1) Hero-Bild `splash/splash.png`
