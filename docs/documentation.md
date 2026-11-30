@@ -386,11 +386,31 @@ gilt das in dieser Sektion Beschriebene.
    liegen unter allen Plan-Elementen. Pattern-Linienfarbe `#38220E`
    (gaaanz dunkles Orange, sehr dunkler Ton des Kupfer-Oranges)
    auf Canvas-Hintergrund `#12100D`. Das Rechteck deckt die
-   sichtbare Weltregion (viewBox minus `t`, geteilt durch `k`) plus
-   je 25 % Rand — pure Funktion `gridRect(vb, t, k)` in
-   `viewport.ts` — und wird bei jedem `applyTransform()` neu
-   gesetzt; das Grid wandert also in jeder Zoomstufe mit dem Plan
-   und reicht immer über den sichtbaren Ausschnitt hinaus.
+   sichtbare Weltregion (**sichtbare viewBox-Region** minus `t`,
+   geteilt durch `k`) plus je 25 % Rand — pure Funktion
+   `gridRect(vb, t, k)` in `viewport.ts` — und wird bei jedem
+   `applyTransform()` neu gesetzt; das Grid wandert also in jeder
+   Zoomstufe mit dem Plan und reicht immer über den sichtbaren
+   Ausschnitt hinaus.
+   **Letterbox-Fix (Task 30, 2026-11-30):** Die sichtbare
+   viewBox-Region ist bei `preserveAspectRatio="xMidYMid meet"`
+   **nicht** immer das gesetzte `viewBox`: weicht das
+   Element-Seitenverhältnis vom viewBox ab, zeigt das Element in der
+   „längeren“ Dimension mehr (Letterbox) — vorher deckte das Grid
+   nur das viewBox-Band (exakt dessen Seitenverhältnis, z. B. 4:3;
+   auf Hochkant-Displays oben/unten nackter Canvas-Hintergrund).
+   Jetzt wird die *sichtbare* Region aus der Client-Größe des
+   SVG-Elements berechnet — pure Funktion `visibleViewBox(vb, ew,
+   eh)` in `viewport.ts` (Skala `s = min(ew/vw, eh/vh)`, sichtbare
+   Ausdehnung `ew/s` bzw. `eh/s`, zentriert; Fallback = `vb`
+   unverändert, wenn Element- oder viewBox-Größe nicht-finit/≤ 0
+   (z. B. jsdom ohne Layout)) — und `applyGridRect()` übergibt sie
+   an `gridRect`; ein `window`-`resize`-Listener
+   (`onWindowResize` → `applyGridRect()`, in `componentDidLoad`
+   an-, in `componentWillUnmount` abgehängt) setzt das
+   Grid-Rechteck bei Fenster-Resize/Rotation neu (kein Re-Render
+   nötig). Das Grid deckt damit die **gesamte** sichtbare
+   Canvas-Fläche in jedem Seitenverhältnis.
    Wie die Canvas-Hintergrundfarbe ist es ein Theme-Wert der
    Komponente (`schematic-viewer.tsx`), **kein** RenderConfig-Wert
    (kein render.ts-Codeweg, `render.ts` bleibt pure).
@@ -521,21 +541,23 @@ web/
     ├── app.tsx                         # <app-root> → <schematic-viewer>
     ├── wasm.ts                         # lazy WASM-Loader (einmalig, gecacht)
     ├── types/ast.ts                    # TS-Interfaces = JSON-Vertrag (Abschnitt „WASM / Web-Export")
-    ├── symbol-library/                 # Task 15: Nutzer-Symbolbibliothek (Verzeichnis/Zip → IndexedDB)
-    │   ├── idb.ts                      # IndexedDB-Wrapper (DB `webspice-symbols` v1, Stores `symbols`/`meta`)
+    ├── symbol-library/                 # Task 15: Nutzer-Symbolbibliothek (Verzeichnis/Zip/Archiv → IndexedDB, Task 27: Merge)
+    │   ├── idb.ts                      # IndexedDB-Wrapper (DB `webspice-symbols` v1, Stores `symbols`/`meta`; Task 27: `mergeLibrary()`)
     │   ├── zip.ts                      # reiner Zip-Reader (EOCD + Central Directory; store + deflate-raw)
-    │   ├── symbol-library.ts           # Import-Orchestrierung (Verzeichnis/Zip → IDB; Parse beim Import)
-    │   └── symbol-library.spec.ts      # Unit-Tests (synth. Zip-Fixtures, in-memory IDB-Fake, Priorität)
+    │   ├── symbol-library.ts           # Import-Orchestrierung (Verzeichnis/Zip/Archiv → IDB-Merge; Parse beim Import)
+    │   ├── archive.ts                  # Task 27: JSON-Bibliotheks-Archiv, PURE (Export/Import, Round-trip)
+    │   ├── symbol-library.spec.ts      # Unit-Tests (synth. Zip-Fixtures, in-memory IDB-Fake, Priorität, Merge)
+    │   └── archive.spec.ts             # Task 27: Unit-Tests (Round-trip, ungültige Einträge, Format/Version)
     ├── render/
     │   ├── render-config.json          # LTspice-Theme/-Toggles (JSON, Task 10; Default-Config für render.ts)
-    │   ├── render.ts                   # PURE: AST → SVG-DOM
-    │   └── render.spec.ts              # jsdom-Unit-Tests
+    │   ├── render.ts                   # PURE: AST → SVG-DOM (Task 27: + `renderSymbolPreview()`)
+    │   └── render.spec.ts              # jsdom-Unit-Tests (inkl. `renderSymbolPreview`, Task 27)
     └── components/core/schematic-viewer/
-        ├── schematic-viewer.tsx        # Start-Erfahrung: Splash (Hero-Strip, Task 25) + Setup-Wizard (Verzeichnis/Zip) + No-File-Hinweis (löst Task 23/20 ab) + Menüleiste File/Edit/View/Help + Settings-Fenster (Bibliothek, Task 22), DropZone, Status, Error-Panel, Pan/Zoom (freies Drag, Task 19; 2-Finger-Pinch, Task 21)
+        ├── schematic-viewer.tsx        # Start-Erfahrung: Splash (Hero-Strip, Task 25) + Setup-Wizard (Verzeichnis/Zip) + No-File-Hinweis (löst Task 23/20 ab) + Menüleiste File/Edit/View/Help + Settings-Fenster (Bibliothek, Task 22) + Bibliotheks-Fenster (Task 27), DropZone, Status, Error-Panel, Pan/Zoom (freies Drag, Task 19; 2-Finger-Pinch, Task 21)
         ├── schematic-viewer.css
-        ├── schematic-viewer.spec.ts    # Spec-Tests: freies Pan-Start/Ende, 1:1-Pan-Mathematik (Task 17, 19), Pinch (Task 21), Start-Erfahrung: Splash + Wizard + No-File (Task 25, löst 23/20 ab), Menü + Settings (Task 22)
-        ├── viewport.ts                 # PURE: Pan/Zoom-Viewport-Mathmetik (Task 17, + pinchStep Task 21, + gridRect 2026-11-29)
-        └── viewport.spec.ts            # Unit-Tests: Pan-Delta, Zoom-Anker, Fit (Task 17), pinchStep (Task 21), gridRect (User-Request 2026-11-29)
+        ├── schematic-viewer.spec.ts    # Spec-Tests: freies Pan-Start/Ende, 1:1-Pan-Mathematik (Task 17, 19), Pinch (Task 21), Start-Erfahrung: Splash + Wizard + No-File (Task 25, löst 23/20 ab), Menü + Settings (Task 22), Bibliotheks-Fenster + Merge + Archiv (Task 27)
+        ├── viewport.ts                 # PURE: Pan/Zoom-Viewport-Mathmetik (Task 17, + pinchStep Task 21, + gridRect 2026-11-29, + visibleViewBox Task 30)
+        └── viewport.spec.ts            # Unit-Tests: Pan-Delta, Zoom-Anker, Fit (Task 17), pinchStep (Task 21), gridRect (User-Request 2026-11-29), visibleViewBox (Task 30)
 ```
 
 ### Verhalten `<schematic-viewer>`
@@ -551,21 +573,76 @@ web/
   - **File**: „Open…" (verstecktes `<input accept=".asc">`, bestehender
     `onFileChange`/`loadFile`-Pfad), „Open Symbol…" (verstecktes
     `<input accept=".asy">`, bestehender `loadAsyFile`-Pfad), Trennlinie,
+    „Bibliothek…" (öffnet das Bibliotheks-Fenster, Task 27),
     „Settings…" (öffnet das Settings-Fenster).
   - **Edit**: Platzhalter (öffnet leer, noch keine Einträge, Task 23+).
   - **View**: „Hinein zoomen", „Heraus zoomen", „1:1",
     „An Fenster anpassen" (ersetzt die alten Zoom-Buttons `+`/`−`/`1:1`/`Fit`).
   - **Help**: „Info" → kleines Modal-Fenster (Projekt-Info).
-- **Settings-Fenster (Task 22)**: Modal-Overlay (`.settings-overlay`)
+- **Dialog-Header (Task 28, geteilt)**: Die Settings-, Bibliotheks-,
+  Info- und Wizard-Fenster tragen eine gemeinsame Header-Row
+  (`.dialog-header`): Titel links, ✕-Button
+  (`<button class="dialog-close-x" aria-label="Schließen">`) rechts — der
+  ✕ schließt über denselben Pfad wie der „Schließen"-Button im Footer
+  (der bleibt erhalten). Die Header-Row ist der **Drag-Griff**
+  (`cursor:grab`, `touch-action:none`): `pointerdown` (primärer Button,
+  **nicht** auf dem ✕-Button) startet den Drag, window-level
+  `pointermove` verschiebt die Karte per `transform: translate3d(x, y, 0)`
+  (Offset je Karte, imperativ, kein `@State`; während des Drags
+  `.is-dragging` — Cursor `grabbing`, ✕ `pointer-events:none`),
+  `pointerup`/`pointercancel` beendet den Drag (Offset bleibt erhalten,
+  ein zweiter Drag setzt davon fort). Die Karte ist an das Overlay
+  geklemmt: maximaler Versatz =
+  `max(0, (overlay.clientWidth − card.clientWidth) / 2)` (analog Höhe).
+  Beim Schließen (alle Pfade) wird der Offset zurückgesetzt → nächste
+  Öffnung zentriert. Das **Splash** (Task 25) bleibt **fix zentriert** —
+  keine `.dialog-header`, kein ✕, kein Drag.
+- **Settings-Fenster (Task 22, Task 27, Task 28, Task 29)**: Modal-Overlay (`.settings-overlay`)
   mit einer Sektion **„Bibliothek"** — Statuszeile
   (`Bibliothek: <source> · <n> Symbole` inkl. Importdatum bzw.
-  `keine Symbol-Bibliothek` + Importdatum, wenn vorhanden), Aktionen
-  „Verzeichnis…" (nur wenn `canPickDirectory`), „Zip…" (klickt das
-  versteckte `.zip`-`<input>`, bestehender `onZipChange`-Pfad) und
-  „Bibliothek entfernen" — exakt die bestehenden Handler
-  `chooseDirectory`/`openZipPicker`/`removeLibrary`. Schließen über
-  Button **oder** Escape; **Backdrop-Klick schließt nicht**
+  `keine Symbol-Bibliothek` + Importdatum, wenn vorhanden), Hinweis-Zeile
+  `.settings-note` (Task 27): „Der Import ergänzt die Bibliothek;
+  Symbole mit gleichem Namen werden überschrieben" (gleicher Wortlaut
+  wie Wizard Schritt 1), Aktionen (Task 29: **ausschließlich**)
+  „Datei importieren…" (klickt das versteckte `<input>` mit
+  `accept=".zip,.json"`, `data-import-file-input`; `onImportFileChange`
+  routet per Dateiendung: `.zip` → `importFromZip`, `.json` →
+  `importFromArchive` (Merge, `archiveSuccess`-Zeile), andere Endungen
+  → ignoriert (kein Import, kein Fehler)), „Verzeichnis…" (nur wenn
+  `canPickDirectory`) und „Export…" (JSON-Archiv-Download, **disabled**
+  bei leerer Bibliothek, Task 27, Task 29 umbenannt); „Bibliothek
+  entfernen" (einziger Full-Reset) steht **abgesetzt** in eigener Row
+  `.settings-actions-remove` (Trennlinie + Abstand, Task 29).
+  Schließen über
+  ✕ (Header, Task 28), Button **oder** Escape; **Backdrop-Klick schließt nicht**
   (Task-20-Entscheidung).
+- **Bibliotheks-Fenster (Task 27, `.library-overlay` /
+  `[data-library]`)**: modales Fenster mit denselben Konventionen wie
+  das Settings-Fenster (Task 22): Schließen per Escape,
+   ✕ (Header, Task 28) +
+  „Schließen"-Button; **Backdrop-Klick schließt nicht** (Task-20-
+  Entscheidung); A11y `role="dialog"`-Muster wie Settings; Theme laut
+  „Theme (Task 26)". Inhalt (oben nach unten): Titel „Bibliothek" +
+  Statuszeile (Wortlaut wie die Statusleiste; `<n>` =
+  Bibliotheks-Größe), Suchfeld `[data-library-search]`
+  (case-insensitive Teilzeichenketten-Match auf den Symbolnamen,
+  live-Filter bei `input`), Liste `[data-library-list]` — je Symbol
+  eine Zeile `[data-library-row]` (Daten per `data-*`: `name`,
+  `source`, `imported`), sortiert nach Name aufsteigend; Zeileninhalt
+  = **name**, Source-Label, Importdatum (de-DE, gleiches Format wie
+  Settings); leere Bibliothek → Platzhalter-Zeile „keine Symbole".
+  Zeilen-Klick → Vorschau `[data-library-preview]`: SVG des
+  ausgewählten Symbols (neue **pure** Funktion `renderSymbolPreview()`
+  in `render.ts`: Geometrie wie das Symbol-Rendering
+  (`line`/`rectangle`/`circle`/`arc` + `TEXT`), **ohne Rotierung**,
+  viewBox = BBox der Geometrie ± 10 px, ohne Geometrie 100×100).
+  Die Liste zeigt den aktuellen IDB-Stand (wird beim Öffnen gelesen —
+  dieselbe Quelle, die der Viewer beim App-Start lädt). Öffnen per
+  File → „Bibliothek…" und per Settings-Button „Bibliothek
+  ansehen…"; im zweiten Fall liegt es **über** dem geöffneten
+  Settings-Fenster (`z-index` über `z-30`, wie Settings über dem
+  Splash), Settings bleibt darunter geöffnet; Escape-Kette:
+  Bibliothek → Settings → Info → Menüs.
 - `.asc` laden per „Open…" (File-Menü) + DropZone; Laden:
   `file.arrayBuffer()` → `Uint8Array` → WASM `parse()` → `JSON.parse`
 - `.asy`-Symbolauflösung (Abschnitte „Symbol-Rendering (.asy)" und
@@ -574,18 +651,29 @@ web/
   (leere DB → Platzhalter-Boxen, kein Fehlerzustand); eine per
   Filepicker/Drop geladene `.asy` ersetzt den Eintrag mit demselben
   Namen (höchste Priorität, nur diese Session)
+- `.json`-Drop (Task 27): Bibliotheks-Archiv-Import (Merge, s.
+  „Nutzer-Symbolbibliothek (Web)" → „Export (JSON-Bibliotheks-Archiv)");
+  nur die **erste** gedroppte Datei; ungültiges Archiv → Fehler-Panel,
+  Bibliothek unverändert
 - Statuszeile: Dateiname, Bytes, Parse-Dauer (ms),
   Zählungen wires/flags/bustaps/symbols/texts/graphics, zusätzlich
   Symbol-Auflösung: `<aufgelöst>/<gesamt>`, und am Ende das
   Bibliotheks-Label (`Bibliothek: <source> · <n> Symbole`, bzw.
-  `keine Symbol-Bibliothek`, wenn keine importiert) — als
+  `keine Symbol-Bibliothek`, wenn keine importiert; `<n>` =
+  Bibliotheks-Größe, d. h. **alle** gespeicherten Symbole —
+  Union aller Importe, Task 27) — als
   **Statusleiste ganz unten** in der Viewer-Fläche (im DOM direkt nach
   der Canvas, wie in Desktop-Anwendungen; User-Request 2026-11-28,
   bisher lag sie direkt unter der Menüleiste)
 - Bibliotheks-Verwaltung (Task 15, seit Task 22 im Settings-Fenster,
-  s. oben): „Verzeichnis…" (nur wenn `showDirectoryPicker` existiert),
-  „Zip…" (`accept=".zip"`) und „Bibliothek entfernen"; Status nach Import:
-  `Bibliothek: <source> · <n> Symbole`; App-Start: leere DB →
+  s. oben): „Datei importieren…" (`.zip`/`.json`, Task 29),
+  „Verzeichnis…" (nur wenn `showDirectoryPicker` existiert) und
+  „Export…" (Task 27, JSON-Archiv, Task 29 umbenannt) sowie
+  „Bibliothek entfernen" (einziger Full-Reset, abgesetzte Row
+  `.settings-actions-remove`, Task 29); **alle** Importe mergen
+  (Upsert, Task 27);
+  Status nach Import: `Bibliothek: <source> · <n> Symbole`
+  (`<n>` = Bibliotheks-Größe); App-Start: leere DB →
   `keine Symbol-Bibliothek`, sonst das Bibliotheks-Label; Details
   s. Abschnitt „Nutzer-Symbolbibliothek (Web)"
 - Fehler-Panel: roter Block mit `String(e)` (geworfener String enthält
@@ -641,6 +729,8 @@ web/
 - **Splash-Karte** (≈ 5:4, Breite `min(720px,100%)` — bei breitem
   Viewport 720 px, in schmalen Views 100 %, Task 26), zentriert über
   die **gesamte** `.viewer` (inkl. Menüleiste + Statuszeile),
+   **fix** (Task 28: keine `.dialog-header`, kein ✕, kein Drag —
+   s. „Verhalten" → „Dialog-Header"),
   **dunkles Theme** (Task 26, s. „Theme" unten):
   - **Oberer Bild-Strip** („Hero", `aspect-ratio: 2/1` ≈ die oberen
     60–70%): `splash/splash.png` (1600×800 px, 2:1), `object-fit:cover`,
@@ -670,10 +760,15 @@ web/
   `data-wizard`); Karte im Format **3:2** (aspect-ratio; Breite
   `min(480px, 100%)`, `min-height: 320px`, Footer am Kartenboden;
   Buttons **flach** — 1 px normaler Rand, `border-radius: 6px`,
-  keine UA-3D-Optik; User-Request 2026-11-29):
+  keine UA-3D-Optik; User-Request 2026-11-29; Task 28:
+   Header-Row `.dialog-header` mit ✕-Button oben rechts — schließt
+   per `closeWizard()` wie „Später"/„Fertig" — und Drag über die
+   Header-Row, s. „Verhalten" → „Dialog-Header"):
   - **Schritt 1 — Begrüßung/Erklärung:** kurze Beschreibung (welche
-    Dateien: `.asy`-Katalog; Verzeichnis oder Zip-Datei; Import ersetzt
-    die bisherige Bibliothek). Footer: „Später" als **leiser Link**
+    Dateien: `.asy`-Katalog; Verzeichnis oder Zip-Datei; der Import
+    **ergänzt** die bestehende Bibliothek (Merge) — Symbole mit
+    gleichem Namen werden überschrieben, Task 27). Footer:
+    „Später" als **leiser Link**
     (kein Button, wie die Splash-Fußzeile „Später") + primäre CTA
     „Weiter"; linksgruppiert.
   - **Schritt 2 — Quelle wählen:** „Verzeichnis wählen…" (nur wenn
@@ -728,7 +823,8 @@ web/
   blendet ihn aus; ein `.asy`-Laden allein **nicht** (semantisch: keine
   *Schematic* geladen).
 - **Schließen / Reopen (Task 26):** „Fertig" (Wizard-Schritt 3)
-  schließt **nur den Wizard**, das Splash bleibt offen. Der
+  schließt **nur den Wizard**, das Splash bleibt offen (gilt
+   identisch für den Header-✕, Task 28). Der
   **Settings**-Import-Pfad schließt bei Erfolg weiterhin **alle**
   Overlays (Splash + Settings). Kein automatisches Reöffnen nach
   „Bibliothek entfernen" — der Splash wird nicht neu geöffnet;
@@ -796,17 +892,23 @@ gebündelt (s. „Symbol-Korpora") — Import läuft immer zur Laufzeit.
 **Quellen (Import)**
 1. **Lokales Verzeichnis** — File System Access API
    `window.showDirectoryPicker()` (Chromium, Secure Context). Nicht
-   verfügbar → Settings-Aktion „Verzeichnis…" ausgeblendet (der Zip-Weg ist
-   immer verfügbar). Alle Einträge rekursiv; aufgenommen werden nur
-   Dateien mit Endung `.asy` (case-insensitive).
-2. **Zip-Archiv** (`.zip`, File Picker) — gleicher Inhalt wie beim
-   Verzeichnis (verschachtelte Ordner erlaubt, z. B. ein kompletter
-   LTspice-`sym`-Baum). Entpacken **im Browser, ohne neue npm-
-   Abhängigkeit** (`zip.ts`): manuelles Parsing von `EOCD` +
-   `Central Directory`; Methoden 0 (store) und 8 (deflate) via
-   `DecompressionStream('deflate-raw')`.
+   verfügbar → Settings-Aktion „Verzeichnis…" ausgeblendet (die
+   Datei-Import-Aktion ist immer verfügbar). Alle Einträge rekursiv;
+   aufgenommen werden nur Dateien mit Endung `.asy` (case-insensitive).
+2. **Zip-Archiv** (`.zip`, Settings „Datei importieren…", Task 29) —
+   gleicher Inhalt wie beim Verzeichnis (verschachtelte Ordner erlaubt,
+   z. B. ein kompletter LTspice-`sym`-Baum). Entpacken **im Browser,
+   ohne neue npm-Abhängigkeit** (`zip.ts`): manuelles Parsing von
+   `EOCD` + `Central Directory`; Methoden 0 (store) und 8 (deflate)
+   via `DecompressionStream('deflate-raw')`.
 3. **Einzel-`.asy`-Datei** (bestehender Picker/DropZone) — Session-
    Eintausch, **höchste Priorität**; Semantik unverändert.
+4. **JSON-Bibliotheks-Archiv** (`.json`, Task 27, Task 29) — Settings
+   „Datei importieren…" (gemeinsamer Zip/JSON-Picker mit
+   `accept=".zip,.json"`, Routing per Dateiendung) oder DropZone
+   (Canvas, nur die erste Datei); Format s. „Export (JSON-
+   Bibliotheks-Archiv)" unten; Import = Merge (Upsert, s.
+   „Import-Semantik").
 
 **Zip-Grenzen (v1):** klassisches Zip — **kein zip64, keine
 Verschlüsselung, keine Data Descriptors**; Einträge mit anderen
@@ -824,16 +926,29 @@ Uncaught-Exception.
     geparste `symbol` direkt verwendet (kein Parse nötig); `raw`
     bleibt für spätere Nutzung;
 - ObjectStore `meta`, Key `meta`:
-  `{ source, importedAt, total, parsed, skipped, schemaVersion: 1 }`.
+  `{ source, importedAt, total, parsed, skipped, schemaVersion: 1 }`
+  — Statistik des **letzten Import-Laufs** (Task 27); `total`/
+  `parsed`/`skipped` sind **keine** Bibliotheks-Größen (die
+  Bibliotheks-Größe = Anzahl der Einträge im `symbols`-Store).
 
-**Import-Semantik (`symbol-library.ts`)**
-- Import = **kompletter Ersatz**: eine `readwrite`-Transaction über
-  beide ObjectStores (alle alten Einträge löschen + alle neuen
-  schreiben + `meta`); letzter Import gewinnt (ein Korpus ist ein
-  vollständiger Satz, keine Merge-Semantik).
-- Nicht parsebare Dateien werden übersprungen und in `skipped`
-  gezählt (kein harter Fehler — reale Korpora können defekte
-  Dateien enthalten).
+**Import-Semantik (`symbol-library.ts`, Task 27: Merge)**
+- Import = **Merge (Upsert nach Name)**: eine `readwrite`-Transaction
+  über beide ObjectStores — `mergeLibrary()` in `idb.ts` schreibt
+  alle neuen Einträge (gleiche Namen überschreiben den
+  Bestands-Eintrag **als Ganzes**: `symbol`, `raw`, `source`,
+  `importedAt`), alle übrigen bleiben erhalten, `meta` wird gesetzt;
+  kein `clear()` (Task 15 war „kompletter Ersatz").
+- `meta` = Statistik des **letzten Import-Laufs** (`source`,
+  `importedAt`, `total`/`parsed`/`skipped` von genau diesem Lauf);
+  `schemaVersion` bleibt `1`. Statusleiste, Settings-Fenster und
+  Wizard zeigen `<n> Symbole` = **Bibliotheks-Größe** (Union aller
+  gespeicherten Symbole) — bei frischem Import in die leere
+  Bibliothek identisch zu `meta.parsed`.
+- „Bibliothek entfernen" = **einziger Full-Reset** (leert beide
+  ObjectStores).
+- Nicht parsebare Dateien/Einträge werden übersprungen und in
+  `skipped` gezählt (kein harter Fehler — reale Korpora können
+  defekte Dateien enthalten).
 - Nach Import: `navigator.storage?.persist?.()` (best-effort).
 - App-Start: DB öffnen; `meta` vorhanden → alle `symbols` in die
   `symbols`-Map des Viewers laden (vor erstem Render) + Statuszeile
@@ -846,6 +961,41 @@ Uncaught-Exception.
 - Fehler (defektes Zip, I/O, IDB): bestehendes Fehler-Panel
   (`String(err)`); der vorherige Zustand (Bibliothek, letztes
   Rendering) bleibt sichtbar.
+
+**Export (JSON-Bibliotheks-Archiv, Task 27)**
+- **Format** (selbstbeschreibend, bewusst kein re-paketiertes
+  `.asy`; Round-trip-Eigenschaft — das Exportierte lässt sich wieder
+  importieren):
+  ```json
+  { "format": "webspice-library",
+    "version": 1,
+    "exportedAt": <epoch ms>,
+    "symbols": [ { "name", "raw", "symbol", "source", "importedAt" } ] }
+  ```
+  `name` = Bibliotheks-Key (lowercase), `raw` = `.asy`-Quelltext,
+  `source`/`importedAt` = pro-Symbol-Labels, `symbol` = `AsySymbol`-
+  JSON laut bestehendem WASM-Vertrag (dort **keine** Änderung).
+- **Implementierung**: pure Funktionen in `archive.ts` (s.
+  „Struktur"): `libraryToArchive(symbols, exportedAt)` → JSON-String;
+  `archiveToSymbols(json)` → `{symbols, skipped}` — validiert
+  `format`/`version`/Einträge; ungültige **Einträge** (z. B.
+  `symbol` kein Objekt, `name` leer) werden übersprungen und in
+  `skipped` gezählt (kein Wurf); falsches `format`/`version` oder
+  0 gültige Einträge → klarer, abfängbarer `Error` (bestehendes
+  Fehler-Panel, Bibliothek unverändert).
+- **Export**: Settings-Button „Export…" (Task 27, Task 29 umbenannt) →
+  `libraryToArchive()` → `Blob` + `URL.createObjectURL` +
+  `a[download]`; Dateiname-Vorschlag `webspice-bibliothek-v1.json`;
+  bei leerer Bibliothek **disabled**.
+- **Import**: Settings-Button „Datei importieren…" (verstecktes
+  `<input accept=".zip,.json">`, Task 29; `.json`-Zweig via
+  `onImportFileChange`) oder DropZone (`.json`-Zweig, nur die erste
+  Datei) → Merge-Import (Upsert, s. „Import-Semantik"); Erfolgs-Status
+  `Erfolgreich: N Symbole aus <Dateiname>` (N = gültige Einträge des
+  Archivs), Statuszeile zeigt die neue Bibliotheks-Größe.
+- **Round-trip**: exportiertes Archiv lässt sich nach „Bibliothek
+  entfernen" wieder importieren (identische Bibliothek) — getestet
+  (s. „Required test cases") + GUI-Evidenz (s. „Evidence").
 
 ### AST → SVG-Mapping
 | AST-Element | SVG |
@@ -1030,7 +1180,7 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
   (`.settings-overlay`) mit „Bibliothek"-Sektion — Statuszeile
   (`Bibliothek: <source> · <n> Symbole` inkl. Importdatum) + Aktionen
   „Verzeichnis…" (falls `canPickDirectory`), „Zip…",
-  „Bibliothek entfernen"
+  „Bibliothek entfernen" (überholt durch Task 29)
 - `web/screenshots/task22-04-view-menu.png` — Task 22: „View" eröffnet
   das View-Menü („Hinein zoomen", „Heraus zoomen", „1:1",
   „An Fenster anpassen")
@@ -1169,6 +1319,42 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
    im Canvas. Framing: Viewport-/Zoom-Zustand (viewBox
    `-175 -308 890 465`, manuell gesetzt = View-Zustand wie per
    User-Handlung), gerenderte Inhalte unverändert.
+- `web/screenshots/task27-01-library-window.png` — Task 27
+  (Bibliotheks-Fenster): Fenster „Bibliothek" mit Statuszeile,
+  Liste mit ≥ 3 Symbolen aus **zwei** Quellen (sortiert, Source- +
+  Importdatum je Zeile) und ausgewählter Zeile mit sichtbarer
+  SVG-Vorschau in `[data-library-preview]`
+- `web/screenshots/task27-02-library-search.png` — Task 27:
+  Bibliotheks-Fenster mit gefülltem Suchfeld — Liste auf die
+  passenden Zeilen gefiltert
+- `web/screenshots/task27-03-settings-actions.png` — Task 27:
+  Settings-Fenster, Sektion „Bibliothek" mit den neuen Buttons
+  „Bibliothek ansehen…", „Bibliothek exportieren…" (bei leerer
+  Bibliothek disabled) und „Archiv importieren…" neben den
+  bestehenden Aktionen (überholt durch Task 29)
+- `web/screenshots/task27-04-roundtrip.png` — Task 27
+  (Round-trip): exportiertes Archiv nach „Bibliothek entfernen"
+  wieder importiert → Statuszeile `Bibliothek: … · N Symbole`
+  (N = Vorgröße) und identische Liste im Bibliotheks-Fenster
+- `web/screenshots/task28-01-settings-dragged.png` — Task 28
+  (Dialog-Header: Drag + ✕): Settings-Fenster über den Header
+  **aus der Zentrierung gedraggt** (Transform-Versatz sichtbar),
+  ✕-Button oben rechts in der Header-Row
+- `web/screenshots/task28-02-wizard-dragged.png` — Task 28:
+  Wizard-Karte über dem Splash gedraggt, ✕ sichtbar
+- `web/screenshots/task28-03-library-dragged.png` — Task 28:
+  Bibliotheks-Fenster gedraggt, ✕ sichtbar
+- `web/screenshots/task29-01-settings.png` — Task 29: Settings-Fenster,
+  Sektion „Bibliothek" aufgeräumt — ausschließlich „Datei
+  importieren…", „Verzeichnis…", „Export…" (Export **disabled** bei
+  leerer Bibliothek) + abgesetzte „Bibliothek entfernen"-Row
+  (Trennlinie); „Bibliothek ansehen…", „Zip…", „Archiv importieren…"
+  nicht mehr vorhanden
+- `web/screenshots/task30-01-grid-portrait.png` — Task 30:
+  Hochkant-Browser (750×1000), `resistor-bridge.asc` geladen —
+  Hintergrund-Grid deckt die **gesamte** Canvas-Fläche (auch die
+  Letterbox-Bereiche oben/unten; programmatisch verifiziert:
+  Screen-BBox der `.plan-grid`-Rect ⊇ Canvas-Element-BBox)
 
 ### Grenzen
 - `.asy`: keine `SYMKEY`-/Parameter-Bindung (Window-Slots werden alle
@@ -1178,6 +1364,11 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
 - Web-Symbolbibliothek (Task 15): kein Zip64, keine verschlüsselten Zips, keine
   Data-Descriptor-Besonderheiten (nicht unterstützte Einträge = übersprungen + gezählt);
 - Verzeichnis-Import nur, wo `window.showDirectoryPicker` existiert
+- Bibliotheks-Fenster (Task 27): v1 = nur Liste + Suche + Vorschau —
+  kein Pro-Symbol-Export/-Löschung (Verwaltung bleibt im
+  Settings-Fenster); Archiv: kein `version ≥ 2`, kein Zip-Export
+  (Re-Paketieren der `raw`-Texte), Mehrfach-Archiv-Drop = nur die
+  erste Datei
 
 ## Required test cases
 **Ab Task 01**
@@ -1410,7 +1601,8 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
   Pfade; Fremde-Dateien werden übersprungen + gezählt
 - Zip: kein/gültiges EOCD → klare, abgefangene Fehlermeldung; nicht unterstützte
   Methode → Einträge übersprungen + gezählt, die anderen werden geparst
-- IDB (In-Memory-Fake): Volle-Ersatz (B nach A importieren → nur B-Einträge); `clear()`
+- IDB (In-Memory-Fake): Merge (B nach A importieren → Union; gemeinsame
+  Namen tragen B's `source`/`importedAt`/`symbol`, Task 27); `clear()`
   → leer + `meta` weg; App-Start: Bibliothek vor dem ersten Render geladen
 - Priorität-Assert: Einzel-`.asy`-Upload > Bibliothek > Platzhalter
 - Verzeichnis-Import (Handle-Fake: verschachtelt + `.asx` + fehlerhaftes `.asy`):
@@ -1436,9 +1628,20 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
   - gestubbeltes `getScreenCTM` (Skala 2): 100 px Drag = 50 Δtx bei
     k=2 ohne Space (Skalaunabhängigkeit, Regressions-Schritt)
    - Plan-Grid (2026-11-29, `viewport.spec.ts`): `gridRect(vb, t, k)` =
-     sichtbare Weltregion (viewBox minus `t`, geteilt durch
-     `k`) plus je 25 % Rand; nicht-finite Eingabe → endliche
-     Rechteckwerte (kein NaN)
+     sichtbare Weltregion (sichtbare viewBox-Region minus `t`,
+     geteilt durch `k`) plus je 25 % Rand; nicht-finite Eingabe →
+     endliche Rechteckwerte (kein NaN);
+   - `visibleViewBox` (Task 30, `viewport.spec.ts`): gleiches
+     Element-/viewBox-Seitenverhältnis → `vb` unverändert;
+     Hochkant-Element → sichtbare Höhe wächst, Breite gleich
+     (zentriertes Offset); Quer → umgekehrt; 0×0/nicht-finite
+     Elementgröße → Fallback `vb` unverändert (kein NaN);
+   - Plan-Grid-Anbindung (Task 30, `schematic-viewer.spec.ts`):
+     gestubbeltes `getBoundingClientRect()` — Hochkant-Element
+     (300×500, viewBox 100×100, k=1, t=0) → Grid-Höhe ≈ 250
+     (Letterbox, statt 150); jsdom-0×0-Fallback → 150×150
+     (altes Verhalten); `window`-resize nach Größen-Stub-Wechsel
+     (500×300) → Rechteck aktualisiert (Breite ≈ 250, Höhe ≈ 150)
 
 **Ab Task 18 (`.asy`-Arc-Fidelity, `render.spec.ts`)** — BBox-Ellipsen-Modell:
 - LED (`sym/LED.asy`, echte Korpus-Daten, 4 Arcs — alle `large=0`,
@@ -1579,16 +1782,53 @@ Menü- und Settings-Logik:
   Bibliotheks-Sektion sichtbar); Escape schließt sie, Close-Button
   schließt sie; **Backdrop-Klick lässt sie geöffnet** (Task-20-
   Entscheidung).
-- (d) Settings „Verzeichnis…" ruft den `chooseDirectory`-Pfad auf
-  (`showDirectoryPicker`-Fake wie Task 20); „Zip…" klickt das
-  versteckte `.zip`-`<input>`; „Bibliothek entfernen" leert die IDB
-  (Fake-IDB wie Task 15/20) — danach Status `keine Symbol-Bibliothek`.
+- (d) Settings „Datei importieren…" klickt das versteckte
+  `<input>` (`accept=".zip,.json"`, Task 29); „Verzeichnis…" ruft
+  den `chooseDirectory`-Pfad auf (`showDirectoryPicker`-Fake wie
+  Task 20); „Bibliothek entfernen" leert die IDB (Fake-IDB wie
+  Task 15/20) — danach Status `keine Symbol-Bibliothek`.
 - (e) alle Bestands-Suiten (Pan/Pinch/Splash/Import) bleiben grün;
   `npm run test` + `npm run build` grün.
 - (f) **User-Anpassungen (2026-11-28)**: Dropzone-Hinweiszeile
   (`.hint-row`) existiert **nicht** im Schattenbaum; `.status` folgt im
   DOM direkt nach `.canvas` (Statusleiste unten); Hover-Highlight ist
   rein CSS (kein DOM-Test).
+
+**Ab Task 27 (Bibliotheks-Fenster + Merge + Archiv,
+`schematic-viewer.spec.ts` / `symbol-library.spec.ts` /
+`archive.spec.ts` / `render.spec.ts`):**
+- Merge (`symbol-library.spec.ts`): A importieren, dann B (gemeinsamer
+  Name) → Union; der überschriebene Eintrag trägt B's
+  `source`/`importedAt`/`symbol`; nur-A-Einträge intakt; `meta` =
+  letzter Lauf (Lauf-Statistik, zählbar); alte „Volle-Ersatz"-
+  Erwartung ersetzt (nie schwächen).
+- Archiv (`archive.spec.ts`): Round-trip
+  `archiveToSymbols(libraryToArchive(X)) == X` (alle Felder
+  inkl. `raw`); ungültige Einträge (z. B. `symbol` kein Objekt,
+  `name` leer) → `skipped` gezählt, kein Wurf; falsches
+  `format`-Feld bzw. fremde `version` → `Error`; 0 gültige Einträge
+  (leeres `symbols`) → `Error`.
+- Vorschau (`render.spec.ts`): `renderSymbolPreview` — synthetisches
+  Symbol (`line`/`rectangle`/`circle`/`arc` + `TEXT`): Primitive
+  vorhanden (Typ), Texte ohne Rotierung (kein Rotation-Transform),
+  viewBox = Geometrie-BBox ± 10 px, ohne Geometrie → 100×100,
+  Farben/Dicken aus der übergebenen Config (nicht hartkodiert).
+- Bibliotheks-Fenster (`schematic-viewer.spec.ts`): File-Menü
+  „Bibliothek…" vorhanden → öffnet `[data-library]`; Zeilen mit
+  `data-name`/`data-source`/`data-imported` (Sortierung aufsteigend,
+  Anzahl); Suchfeld filtert live (case-insensitive Teilzeichenkette);
+  Zeilen-Klick → `[data-library-preview]` mit `<svg>` (viewBox gem.
+  Render-Tests); leere Bibliothek → Platzhalter-Zeile „keine Symbole".
+- Settings (Task 29): „Export…" disabled bei leerer Bibliothek /
+  enabled mit Symbolen (JSON-Download,
+  `webspice-bibliothek-v1.json`); „Datei importieren…" mit `.json` →
+  Merge (Statuszähler = Union; Liste enthält Einträge beider Quellen);
+  ungültiges Archiv → Fehler-Panel, IDB-Zustand unverändert
+  (Fake-IDB); „Bibliothek ansehen…" existiert nicht mehr (Task 29
+  entfernt); Escape-Kette Bibliothek → Settings per DOM simuliert
+  (erst Bibliothek, dann Settings).
+- Drop `.json`: gültiges Archiv → Merge; Müll-JSON → Fehler-Panel,
+  IDB-Zustand unverändert.
 
 **2026-11-29, User-Request (Symbol-Korpora / WL-SIRW)** — WINDOW-
 Toleranz + Korpus-Abdeckung:
@@ -1622,7 +1862,47 @@ Toleranz + Korpus-Abdeckung:
   sichtbar) mit minimalem instanzierenden `.asc`; Screenshot(s) in
   `web/screenshots/`, s. „Evidence (GUI-Abnahme)".
 
+**Ab Task 28 (Dialog-Header: Drag + ✕, `schematic-viewer.spec.ts`):**
+- Alle 4 Dialoge (Settings, Bibliothek, Info, Wizard) haben eine
+  `.dialog-header` (Titel + `.dialog-close-x` mit
+  `aria-label="Schließen"`); der Footer-„Schließen"-Button bleibt
+  vorhanden.
+- ✕ schließt jedes Fenster (gleicher Pfad wie Footer-Button);
+  Wizard-✕ → Wizard hidden, **Splash bleibt offen** (Task-26-
+  Semantik).
+- Drag: `pointerdown` (Button 0) auf der `.dialog-header` +
+  `pointermove` auf Window → `transform: translate3d(…)` auf der
+  Karte (Versatz = Pointer-Delta); Clamp an den Overlay-Grenzen
+  (`max(0, (overlay − card) / 2)` pro Achse); `pointerup` beendet
+  (Offset bleibt); zweiter Drag setzt vom aktuellen Offset fort.
+- `pointerdown` auf dem ✕-Button bzw. nicht-primärer Button (1)
+  starten **keinen** Drag.
+- `pointercancel` beendet den Drag (`.is-dragging` entfernt,
+  Transform bleibt stabil).
+- Offset-Reset beim Schließen (alle Pfade): Reopen → kein Transform
+  (zentriert).
+- Splash: **keine** `.dialog-header`, **kein** `.dialog-close-x`
+  (fix zentriert).
+
+**Ab Task 29 (Settings „Bibliothek"-Sektion aufgeräumt,
+`schematic-viewer.spec.ts`):**
+- `.settings-actions` enthält **exakt** „Datei importieren…",
+  „Verzeichnis…" (Shim → `canPickDirectory`), „Export…" (in dieser
+  Reihenfolge); „Bibliothek entfernen" in `.settings-actions-remove`
+  (abgesetzt); „Bibliothek ansehen…", „Zip…", „Archiv importieren…"
+  nicht im Schattenbaum.
+- „Datei importieren…": klickt `input[data-import-file-input]`
+  (`accept=".zip,.json"`; Settings bleibt offen); Routing per
+  Dateiendung — `.zip` (synthetisches Zip) → `importFromZip` (Settings
+  schließt, Status/IDB wie Zip-Import), `.json` → `importFromArchive`
+  (Merge, `archiveSuccess`-Zeile), fremde Endung (`.txt`) → ignoriert
+  (kein Import, kein Fehler, Settings bleibt offen).
+
 ### Changelog
+- 2026-11-30 - Task 30 (Hintergrund-Grid deckt die gesamte Canvas-Fläche, User-Request 2026-11-30: „bei Hochkant-Bildschirmen wird das Grid nur 4:3 gerendert"): Root Cause — `applyGridRect()` übergab das `viewBox`-Attribut an `gridRect(vb, t, k)`, das es als sichtbare Region behandelte; das SVG rendert aber mit `preserveAspectRatio="xMidYMid meet"`, und weicht das Element-Seitenverhältnis ab, zeigt das Element in der längeren Dimension mehr (Letterbox) — das Grid-Rechteck war dadurch immer exakt viewBox-Seitenverhältnis + je 25 % Rand (auf Hochkant-Displays eine mittige 4:3-Band, oben/unten nackter Canvas-Hintergrund). Fix: neue pure Funktion `visibleViewBox(vb, ew, eh)` in `viewport.ts` — sichtbare viewBox-Region aus Element-Client-Größe (Skala `s = min(ew/vw, eh/vh)`, sichtbare Ausdehnung `ew/s` bzw. `eh/s`, zentriert; Fallback = `vb` unverändert bei nicht-finiten/≤ 0 Größen, z. B. jsdom ohne Layout); `applyGridRect()` liest `svgEl.getBoundingClientRect()` und übergibt `visibleViewBox(…)` an die unveränderte `gridRect` — das Grid deckt damit die gesamte sichtbare Canvas-Fläche (inkl. Letterbox) plus je 25 % Rand in jedem Seitenverhältnis. Neuer `window`-`resize`-Listener (`onWindowResize` → `applyGridRect()`, in `componentDidLoad` an-, in `componentWillUnmount` abgehängt) — Grid-Bounds bei Fenster-Resize/Rotation neu gesetzt (kein Re-Render nötig). Web only, keine Rust-Änderungen; `render.ts` unverändert (pure), Grid bleibt Komponente-Theme-Wert (kein RenderConfig-Wert), kein `any`, keine neuen Dependencies. Tests: `viewport.spec.ts` — `visibleViewBox`-Block (gleiches Seitenverhältnis → unverändert; Hochkant 100×90 über vb 100×60 → `{0, −15, 100, 90}`; Quer 150×60 → `{−25, 0, 150, 60}`; 0×0/NaN → Fallback, kein NaN); `schematic-viewer.spec.ts` — „Ab Task 30"-Block (gestubbeltes `getBoundingClientRect()`: Hochkant 300×500, vb 100×100, k=1, t=0 → Grid-Höhe ≈ 250, y ≈ −75 statt 150/−25; jsdom-0×0 → 150×150 Fallback; `window`-resize nach Stub-Wechsel 500×300 → Breite ≈ 250, Höhe ≈ 150). GUI-Evidenz: `task30-01-grid-portrait.png` (Hochkant 750×1000, `resistor-bridge.asc`; Grid-Rect-BBox ⊇ Canvas-Element-BBox, programmatisch verifiziert; s. „Evidence (GUI-Abnahme)").
+- 2026-11-30 - Task 29 (Settings „Bibliothek"-Sektion aufgeräumt, User-Request 2026-11-30): Settings-Aktionen sind **ausschließlich** „Datei importieren…", „Verzeichnis…" (nur `canPickDirectory`) und „Export…" (Umbenennung von „Bibliothek exportieren…", Handler/Disabled-Logik unverändert) — ein neues verstecktes `<input>` mit `accept=".zip,.json"` (`data-import-file-input`) ersetzt die separaten `.zip`-/`.json`-Inputs; `onImportFileChange` routet per Dateiendung: `.zip` → `importFromZip`, `.json` → `importFromArchive` (Merge, `archiveSuccess`-Zeile), andere Endungen → ignoriert (kein Import, kein Fehler). „Bibliothek entfernen" steht abgesetzt in eigener Row `.settings-actions-remove` (Flex-Row, `margin-top`/`padding-top` 12 px, `border-top: 1px solid #332E27`; Button-Selektor `.settings-actions button, .settings-actions-remove button`). Entfernt: „Zip…" (`zipInputEl`/`onZipChange`/`openZipPicker`), „Archiv importieren…" (`archiveInputEl`/`onArchiveChange`/`openArchivePicker`), „Bibliothek ansehen…" (`onSettingsOpenLibrary`) — Bibliotheks-Fenster bleibt über File → „Bibliothek…" erreichbar; Escape-Ketten-Code unverändert, Zustand „Bibliothek + Settings offen" per UI nicht mehr erreichbar. Wizard-Zip-Input und DropZone-Pfade unverändert. Web only, keine Rust-Änderungen; `render.ts` unverändert (pure), kein `any`, keine neuen Dependencies. Tests: `schematic-viewer.spec.ts` — Strukturtest (exakt 3 Buttons, Remove-Row, „Bibliothek ansehen…" abwesend), „Datei importieren…" klickt `input[data-import-file-input]`, neue Routing-Tests (`.zip` → Zip-Import inkl. Settings-Close/Status/IDB; `.txt` → ignoriert, Settings bleibt offen), „Export…"-Label; „Bibliothek ansehen…"-Test entfernt, Escape-Ketten-Test simuliert den Zustand per DOM. GUI-Evidenz: `task29-01-settings.png` (s. „Evidence (GUI-Abnahme)").
+- 2026-11-30 - Task 28 (Draggable Dialog-Fenster + ✕, User-Request 2026-11-30): Alle Dialog-Fenster **außer Splash** (Settings, Bibliothek, Info, Wizard) bekommen eine gemeinsame Header-Row `.dialog-header` (Titel + ✕-Button `.dialog-close-x`, `aria-label="Schließen"`, oben rechts — schließt über denselben Pfad wie der Footer-„Schließen"-Button, der bleibt) und Drag über den Header: `pointerdown` (primärer Button, nicht auf ✕) → window-level `pointermove`/`pointerup`/`pointercancel` (kein `setPointerCapture`, jsdom-testbar) → `transform: translate3d(x, y, 0)` auf der Karte; Offset je Karte imperativ (`Map<Element, {x, y}>`, kein `@State`), an das Overlay geklemmt (`max(0, (overlay.clientWidth − card.clientWidth) / 2`, analog Höhe); während des Drags `.is-dragging` (Cursor `grabbing`, ✕ `pointer-events:none`); ein zweiter Drag setzt vom aktuellen Offset fort. Offset-Reset an **allen** Close-Pfaden (Footer-Button, ✕, Escape, Wizard „Fertig"/„Später") → nächste Öffnung zentriert. Splash bleibt fix zentriert (keine `.dialog-header`, kein ✕, kein Drag); Escape-Kette und Backdrop-Verhalten unverändert. CSS: `.dialog-header` (Flex-Row, `cursor:grab`, `touch-action:none`, 8 px Abstand — Titel-Margins neutralisiert), `.library-window .dialog-header { grid-column: 1 / -1 }` (Grid-Fenster). Web only, keine Rust-Änderungen; `render.ts` unverändert (pure), kein `any`, keine neuen Dependencies. Tests: `schematic-viewer.spec.ts` Task-28-Block (Header/✕ in allen 4 Dialogen, ✕ schließt jedes Fenster — Wizard-✕ lässt Splash offen —, Drag-Transform, Overlay-Clamp, ✕/Button-1 starten keinen Drag, `pointercancel` beendet, Offset-Fortsetzung, Reset beim Schließen, Splash ohne Header/✕). GUI-Evidenz: `task28-01-settings-dragged.png`, `task28-02-wizard-dragged.png`, `task28-03-library-dragged.png` (s. „Evidence (GUI-Abnahme)").
+- 2026-11-29 - Task 27 (Bibliotheks-Browser + Merge-Import + Bibliotheks-Export, User-Request 2026-11-29): (1) **Merge-Semantik** (ersetzt „kompletter Ersatz" von Task 15): alle Bibliotheks-Importe (Verzeichnis, Zip, Archiv) **upserten nach Name** — gleiche Namen werden als Ganzes überschrieben (`symbol`/`raw`/`source`/`importedAt`), alle übrigen bleiben erhalten; `idb.ts` erhält `mergeLibrary()` (Upsert, kein `clear()`, eine `readwrite`-Transaction über beide Stores); `meta` = Statistik des letzten Import-Laufs; `<n> Symbole` in Statusleiste/Settings/Wizard = **Bibliotheks-Größe** (Union der gespeicherten Symbole — bei frischem Import in die leere Bibliothek = `meta.parsed`); „Bibliothek entfernen" bleibt einziger Full-Reset; Einzel-`.asy`-Session-Ersatz unverändert. Wortlaut: Wizard Schritt 1 + Settings „ergänzt die Bibliothek; Symbole mit gleichem Namen werden überschrieben". (2) **Bibliotheks-Fenster** (`[data-library]`/`.library-overlay`): Titel + Statuszeile, Suchfeld (case-insensitive Teilzeichenkette, live), Liste (`data-name`/`data-source`/`data-imported`, sortiert aufsteigend, „keine Symbole"-Platzhalter), Vorschau des ausgewählten Symbols (neue pure `renderSymbolPreview()` in `render.ts`: Geometrie wie Symbol-Rendering, **ohne Rotierung**, viewBox = BBox ±10 px / 100×100); öffnen per File → „Bibliothek…" und Settings-Button „Bibliothek ansehen…" (über geöffnetem Settings, `z-index` über `z-30`); Schließen per Escape + „Schließen", Backdrop schließt nicht. (3) **JSON-Bibliotheks-Archiv** (neues Format, Round-trip): `archive.ts` (pure) `libraryToArchive(symbols, exportedAt)` / `archiveToSymbols(json)` — Vertrag `{format:"webspice-library", version:1, exportedAt, symbols:[{name,raw,symbol,source,importedAt}]}`; ungültige Einträge übersprungen + gezählt, falsches `format`/`version` oder 0 gültige Einträge → abfängbarer `Error`. Settings: „Bibliothek exportieren…" (Blob + `a[download]`, `webspice-bibliothek-v1.json`, disabled bei leerer Bibliothek) + „Archiv importieren…" (verstecktes `.json`-`<input>` → Merge); DropZone: neuer `.json`-Zweig (Merge, nur die erste Datei). (4) **Tests**: `symbol-library.spec.ts` Volle-Ersatz → Merge-Erwartungen; neue `archive.spec.ts` (Round-trip, `skipped`-Einträge, Format/Version-Fehler, leeres `symbols`); `render.spec.ts` Vorschau-Tests; `schematic-viewer.spec.ts` Task-27-Block (Menü-Eintrag, Zeilen/Sortierung/Suche/Vorschau/leer, Export disabled/enabled, Archiv-Import-Merge, Drop `.json`, „Bibliothek ansehen…" über offenem Settings, Escape-Kette). (5) **GUI-Evidenz**: `task27-01…04` in „Evidence (GUI-Abnahme)". Doku: „Struktur", „Verhalten", „Start-Erfahrung" (Wizard-Wortlaut), „Nutzer-Symbolbibliothek (Web)" (Merge, Quelle 4, „Export (JSON-Bibliotheks-Archiv)"), „Grenzen", „Required test cases" — synchron.
 - 2026-11-29 - User-Request (Symbol-Korpora / WL-SIRW): (1) **WINDOW-Toleranz**: `parse_asy_bytes` akzeptiert 4-feldrige `WINDOW`-Zeilen (ohne Size-Feld, einziges Vorkommnis im Korpus: `sym/…/WL-SIRW.asy`, Zeile 19); fehlendes Feld = LTspice-Textgröße → **Default `visible: 2`** (Korpus-Konvention 2; KiCad "Font Size Mapping": `.asy`-Größe 0 gilt als 2; Renderer ignoriert das Feld). `MissingField` bleibt bei 3 Feldern, `UnexpectedToken` bei 6+. Damit parse das gesamte `sym/`-Korpus (4806 `.asy`) fehlerfrei; zuvor war die Datei ein harter Parse-Fehler und im Web-Import `skipped`. (2) **Neue Doku-Abschnitte**: „Symbol-Korpora" (beide Korpora, Never-Bundle-Policy, Rendering-Scope fest auf Slots 0/3/39, Slot-Tabelle 4806/9509) + Zeiger in „Build / Run", „Nutzer-Symbolbibliothek (Web)", „Grenzen", „Out-of-Scope". (3) Falsche „Gruppendifferenzierer"-Aussage im Auflösung-&-Rendering-Abschnitt ersetzt (Fenster-Feld = LTspice-Textgröße; `Invisible` = einziger Sicht-Schalter). (4) **Tests**: `.asy`-Unit-Tests (4-feldrig → `visible: 2`; 3-feldrig → `MissingField`; 6+ → `UnexpectedToken`; vorheriger „4-feldrig → Err"-Test umgedreht), neuer Korpus-Integrationstest `tests/corpus_asy.rs` (4806 Dateien, 9509 Fenster, Slot-Verteilung; skip-safe), `render.spec.ts`-Synthetik: Metadaten-`SYMATTR`s + Fenster-Slots 0/3/38/39/40/123 → nur 0/3/39 als Text, keine Metadaten-Strings. (5) **UTF-16-Unterstützung**: Dekodier-Pfad in `lib.rs` erkennt zusätzlich zu UTF-8/cp1252 nun UTF-16LE/BE — BOM (`FF FE`/`FE FF`) direkt, BOM-frei per NUL-Signatur (≥ 75 % der Paare in der ersten Probe); Grund: `sym/` enthält 99 BOM-freie UTF-16LE-Dateien (z. B. `ADC/AD4130-8.asy`), die zuvor mit `MissingVersion` scheiterten und im Web-Import `skipped` waren; damit parse der gesamte Korpus (4806). (6) **GUI-Evidenz**: nach `npm run build-wasm` Einzel-`.asy`-Upload `sym/ADC/AD4695.asy` (Value+SpiceLine sichtbar; SpiceLine2/Description nicht) + `WL-SIRW.asy` (InstName `D`, SpiceModel nicht); Screenshot `web/screenshots/sym-corpora-ad4695-wlsirw.png`. Doku: „API" (Encodings), „Parsing", „Auflösung & Rendering", „Überblick", „Out-of-Scope", **neue** „Symbol-Korpora", „Required test cases", „Evidence (GUI-Abnahme)" — synchron.
 - 2026-11-29 - User-Request (Menü-Text / No-File / Wizard-Optik / flache Buttons): (1) **Menü-Panel-Einträge**: `.menu-item`-Text jetzt **rein weiß** (`#FFFFFF`) — zuvor UA-Buttonfarbe `black` auf dunklem Panel. (2) **No-File-Wasserzeichen** „keine Datei geladen": deutlich **größer** (≈64 px statt 14 px) und **sehr viel matter** (`opacity: 0.1`, `#ECE5DA`). (3) **Wizard-Karte**: Format **3:2** (aspect-ratio; Breite `min(480px,100%)`, `min-height:320px`), Flex-Spalte — Footer am Kartenboden (`margin-top:auto`). (4) **Wizard-„Später"** (Schritt 1 **und** 3): kein Button mehr, **leiser Link** wie im Splash (`.wizard-skip`: unterstrichen, `#A29888`, keine Fläche); Schritt-3-„Später" verliert `data-wizard-cta` (bleibt bei laufendem Import klickbar, ist dort aber ohnehin hidden). (5) **Wizard-„Zurück"** (Schritt 2/3): bekommt `wizard-quiet` (dunkle Fläche `#1E1B17` + Rand; zuvor UA-Button-Weißfläche); Wizard-Footer sind **linksgruppiert** (`justify-content:flex-start`), Buttons direkt beieinander. (6) **Flache Buttons**: Splash-/Wizard-/Settings-/Info-Buttons bekommen 1 px „normal"-Rand (statt UA-outset) + `border-radius: 6px` — die Link-Regel hebt `.splash-skip`/`.wizard-skip` wieder auf. Doku: „Menüleiste (Task 22)", „Start-Erlebnis (Task 25)" (Wizard-Footer + No-File), „Evidence (GUI-Abnahme)" (neues Screenshot `wizard-flat-ui.png`) — synchron.
 - 2026-11-29 - User-Request: Plan-Grid folgt dem Plan (User-Request: Grid

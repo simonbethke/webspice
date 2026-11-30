@@ -22,14 +22,30 @@
  *   Schematic geladen; Picker-Abort (Schritt 2) ohne Fehler; kein
  *   Auto-Reopen nach „Bibliothek entfernen" (Setup-Button wird wieder
  *   sichtbar); „Schematic öffnen" klickt das versteckte `.asc`-Input;
- * - Menüleiste + Settings (Task 22): Titel-Klick toggelt das Menü,
+ * - Menüleiste + Settings (Task 22, Task 29): Titel-Klick toggelt
+ *   das Menü,
  *   Klick außerhalb (.canvas) und Escape schließen; „Open…"/
  *   „Open Symbol…“ klicken das versteckte `.asc`/`.asy`-Input;
  *   „Settings…“ öffnet das Settings-Fenster (Status inkl. Importdatum
  *   bzw. `keine Symbol-Bibliothek`), Escape/„Schließen“ schließen —
- *   Backdrop-Klick nicht; „Verzeichnis…“/„Zip…“/„Bibliothek entfernen“
- *   fahren die bestehenden Import-/Cache-Pfade; Help → „Info“ öffnet/
- *   schließt das Info-Fenster.
+ *   Backdrop-Klick nicht; „Datei importieren…“ (`.zip`/`.json`,
+ *   Routing per Dateiendung)/„Verzeichnis…“/„Bibliothek entfernen“
+ *   (abgesetzte Row) fahren die bestehenden Import-/Cache-Pfade;
+ *   Help → „Info“ öffnet/schließt das Info-Fenster.
+  * - Dialog-Header (Task 28): alle 4 Dialoge (Settings, Bibliothek,
+  *   Info, Wizard) haben eine `.dialog-header` (Titel + ✕
+  *   `aria-label="Schließen"`); ✕ **und** Footer-„Schließen“ schließen
+  *   (Wizard-✕ lässt das Splash offen); Drag über den Header (Button 0,
+  *   nicht auf ✕) verschiebt die Karte per `translate3d` (clamp an die
+  *   Overlay-Grenzen, zweiter Drag setzt fort), `pointercancel` beendet,
+  *   Offset-Reset beim Schließen (Reopen → zentriert); Splash ohne
+  *   Header/✕ (fix zentriert).
+  * - Plan-Grid (Task 30): das Grid-`<rect>` deckt die gesamte
+  *   sichtbare Canvas-Fläche — gestubbeltes `getBoundingClientRect()`:
+  *   Hochkant-Element (300×500, vb 100×100, k=1, t=0) → h ≈ 250,
+  *   y ≈ −75 (Letterbox, statt 150/−25); jsdom-0×0 → Fallback
+  *   150×150 (altes Verhalten); `window`-resize nach Größen-Stub-
+  *   Wechsel (500×300) → w ≈ 250, h ≈ 150.
  *
  * Die Komponente rendert kein Schematic im Test (keine `.asc`), daher
  * ist `viewportEl` `null` und `applyTransform()` eine No-Op — die Tests
@@ -43,7 +59,7 @@ import { AsySymbol } from '../../../types/ast';
 import {
   LibraryMeta,
   StoredSymbol,
-  importLibrary,
+  mergeLibrary,
   loadLibrary,
 } from '../../../symbol-library/idb';
 import * as wasmApi from '../../../wasm';
@@ -63,6 +79,12 @@ interface Viewer {
   onPointerUp: (ev: PointerEvent) => void;
   onPointerCancel: (ev: PointerEvent) => void;
   zoomAt: (c: { x: number; y: number }, factor: number) => void;
+  /** Task 30: Plan-Grid (private Fields/Methoden, hier getippt). */
+  svgEl: SVGSVGElement | null;
+  gridRectEl: SVGRectElement | null;
+  installPlanGrid: () => void;
+  applyGridRect: () => void;
+  onWindowResize: () => void;
 }
 
 /** `rootInstance` auf den Viewer-Zustand tippen (kein `any`). */
@@ -907,12 +929,15 @@ function buttonByLabel(p: SpecPage, label: string): HTMLButtonElement {
 }
 
 /**
- * Verstecktes Zip-File-Input der **Settings** (erster `.zip`-Input im
- * DOM; der Setup-Wizard hat seinen eigenen mit `data-wizard-zip` →
+ * Verstecktes Datei-Import-Input der **Settings** (Task 29,
+ * `input[data-import-file-input]`, `accept=".zip,.json"`; der
+ * Setup-Wizard hat seinen eigenen mit `data-wizard-zip` →
  * `wizardZipInputOf`).
  */
-function zipInputOf(p: SpecPage): HTMLInputElement {
-  return shadowOf(p).querySelector<HTMLInputElement>('input[type="file"][accept=".zip"]')!;
+function importFileInputOf(p: SpecPage): HTMLInputElement {
+  const el = shadowOf(p).querySelector<HTMLInputElement>('input[data-import-file-input]');
+  if (el === null) throw new Error('Datei-Import-Input (`input[data-import-file-input]`) nicht gefunden');
+  return el;
 }
 
 /** Ref `ascInputEl` des Viewers (Wire-Check: „Schematic öffnen" → Input). */
@@ -1056,7 +1081,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     // im leeren-Bibliotheks-Zustand).
     expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
     expect(buttonByLabel(p, 'Bibliothek entfernen')).toBeInstanceOf(HTMLButtonElement);
-    expect(buttonByLabel(p, 'Zip…')).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonByLabel(p, 'Datei importieren…')).toBeInstanceOf(HTMLButtonElement);
     // Skip ist session-only: kein IDB-Zustand (noch `meta === null`).
     const load = await loadLibrary();
     expect(load.meta).toBeNull();
@@ -1328,7 +1353,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
 
   it('vorbestückte Bibliotheks-DB (`meta` + Symbole) → Splash **sichtbar** (neuer Trigger, Task 25); ' +
      'Wizard unsichtbar, „Bibliothek einrichten" unsichtbar (Test (f))', async () => {
-    await importLibrary(
+    await mergeLibrary(
       [ storedEntry('diode', 'korpus', 1), storedEntry('cap', 'korpus', 1) ],
       metaFor('korpus', 1, 2, 2),
     );
@@ -1399,7 +1424,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
   it('kein Auto-Reopen: „Später" + „Bibliothek entfernen" (Settings) → IDB leer, Splash bleibt hidden; ' +
      'Setup-Button wieder sichtbar; Wasserzeichen bleibt an (Test (i))', async () => {
     // Vorbestückte Bibliothek → Splash sichtbar beim Start, Wizard abwesend, Setup verborgen.
-    await importLibrary(
+    await mergeLibrary(
       [storedEntry('diode', 'korpus', 1)],
       metaFor('korpus', 1, 1, 1),
     );
@@ -1770,7 +1795,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     const labels = Array.from(filePanel.querySelectorAll('button.menu-item')).map(
       (b) => b.textContent?.trim()
     );
-    expect(labels).toEqual(['Open…', 'Open Symbol…', 'Settings…']);
+    expect(labels).toEqual(['Open…', 'Open Symbol…', 'Bibliothek…', 'Settings…']);
     expect(filePanel.querySelector('.menu-separator')).not.toBeNull();
     expect(menuPanelOf(p, 'edit').hidden).toBe(true);
     expect(menuPanelOf(p, 'view').hidden).toBe(true);
@@ -1899,10 +1924,30 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(menuPanelOf(p, 'file').hidden).toBe(true);
     // Leere Bibliothek: fester Status-Text (kein Datum).
     expect(settingsStatusOf(p).textContent).toBe('keine Symbol-Bibliothek');
-    // Alle drei Aktionen vorhanden (Shim installiert → auch „Verzeichnis…").
-    expect(buttonIn(settingsOf(p), 'Verzeichnis…')).toBeInstanceOf(HTMLButtonElement);
-    expect(buttonIn(settingsOf(p), 'Zip…')).toBeInstanceOf(HTMLButtonElement);
-    expect(buttonIn(settingsOf(p), 'Bibliothek entfernen')).toBeInstanceOf(HTMLButtonElement);
+    // Task 29: exakt die drei Aktionen in dieser Reihenfolge
+    // (Shim installiert → auch „Verzeichnis…").
+    const actionBtns = Array.from(
+      settingsOf(p).querySelectorAll<HTMLButtonElement>('.settings-actions button'),
+    );
+    expect(actionBtns.map((b) => b.textContent?.trim())).toEqual([
+      'Datei importieren…',
+      'Verzeichnis…',
+      'Export…',
+    ]);
+    // „Bibliothek entfernen" steht abgesetzt in eigener Row.
+    const removeRow = settingsOf(p).querySelector<HTMLElement>('.settings-actions-remove');
+    if (removeRow === null) throw new Error('`.settings-actions-remove` nicht gefunden');
+    const removeBtns = Array.from(removeRow.querySelectorAll<HTMLButtonElement>('button'));
+    expect(removeBtns.map((b) => b.textContent?.trim())).toEqual(['Bibliothek entfernen']);
+    // „Bibliothek ansehen…", „Zip…", „Archiv importieren…",
+    // „Bibliothek exportieren…" existieren nicht mehr (Task 29).
+    const labels = Array.from(
+      settingsOf(p).querySelectorAll<HTMLButtonElement>('button'),
+    ).map((b) => b.textContent?.trim());
+    expect(labels).not.toContain('Bibliothek ansehen…');
+    expect(labels).not.toContain('Zip…');
+    expect(labels).not.toContain('Archiv importieren…');
+    expect(labels).not.toContain('Bibliothek exportieren…');
   });
 
   it('Escape schließt das Settings-Fenster (vor Info und Menü); Menü bleibt offen', async () => {
@@ -1998,7 +2043,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(load.symbols.map((s) => s.name)).toEqual(['diode']);
   });
 
-  it('„Zip…“ klickt das versteckte `.zip`-Input (Settings bleibt offen)', async () => {
+  it('„Datei importieren…“ klickt das versteckte Datei-Import-Input (Settings bleibt offen)', async () => {
     const p = await page();
     await flush();
     menuTitleOf(p, 'file').click();
@@ -2006,18 +2051,71 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
     await flush();
     expect(settingsOf(p).hidden).toBe(false);
-    const spy = jest.spyOn(zipInputOf(p), 'click').mockImplementation((): void => {});
+    const input = importFileInputOf(p);
+    expect(input.getAttribute('accept')).toBe('.zip,.json');
+    const spy = jest.spyOn(input, 'click').mockImplementation((): void => {});
     spies.push(spy);
-    buttonIn(settingsOf(p), 'Zip…').click();
+    buttonIn(settingsOf(p), 'Datei importieren…').click();
     await flush();
     expect(spy).toHaveBeenCalledTimes(1);
     // Settings bleibt offen (Nutzer wählt Datei; Overlay bleibt).
     expect(settingsOf(p).hidden).toBe(false);
   });
 
+  it('„Datei importieren…“ mit `.zip` → Zip-Import (Settings schließt; Status `Bibliothek: mylib.zip · 1 Symbole`; IDB besetzt)', async () => {
+    const zipBytes = buildZip([{ name: 'diode.asy', data: ASCII('DIODE'), method: 0 }]);
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(false);
+    const input = importFileInputOf(p);
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [fileLike('mylib.zip', zipBytes)],
+    });
+    input.dispatchEvent(new Event('change'));
+    await flush();
+    // Erfolg: Settings schließt (nicht-Wizard-Import-Pfad).
+    expect(settingsOf(p).hidden).toBe(true);
+    expect(statusOf(p).textContent).toBe('Bibliothek: mylib.zip · 1 Symbole');
+    // IDB besetzt wie beim Zip-Import.
+    const load = await loadLibrary();
+    expect(load.symbols.map((s) => s.name)).toEqual(['diode']);
+    expect(load.meta).toEqual(
+      expect.objectContaining({ source: 'mylib.zip', total: 1, parsed: 1, skipped: 0 }),
+    );
+  });
+
+  it('„Datei importieren…“ mit fremder Endung (`.txt`) → ignoriert (kein Import, kein Fehler; Settings bleibt offen)', async () => {
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(false);
+    const input = importFileInputOf(p);
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [fileLike('lese-mich.txt', 'kein Symbol')],
+    });
+    input.dispatchEvent(new Event('change'));
+    await flush();
+    // Kein Import, kein Fehler: Settings bleibt offen, Status unverändert.
+    expect(settingsOf(p).hidden).toBe(false);
+    expect(errorPanelOf(p).hidden).toBe(true);
+    expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
+    const load = await loadLibrary();
+    expect(load.meta).toBeNull();
+    expect(load.symbols).toEqual([]);
+  });
+
   it('„Bibliothek entfernen“ leert die IDB; Settings-Status `keine Symbol-Bibliothek`; Haupt-Status `Bibliothek entfernt`', async () => {
     // Vorbestückte Bibliothek.
-    await importLibrary(
+    await mergeLibrary(
       [storedEntry('diode', 'korpus', 1)],
       metaFor('korpus', 1, 1, 1),
     );
@@ -2086,5 +2184,910 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     pressEscape();
     await flush();
     expect(infoOf(p).hidden).toBe(true);
+  });
+});
+
+/* ==================================================================== *
+ * Task 27: Bibliotheks-Browser + Merge-Import + Bibliotheks-Export
+ * (docs „Bibliotheks-Fenster (Task 27, `.library-overlay` /
+ * `[data-library]`)" + „Export (JSON-Bibliotheks-Archiv, Task 27)")
+ * ==================================================================== *
+ *
+ * Eigenständiger Block: dieselbe Fake-IDB-/Picker-Shim-Infrastruktur
+ * wie die Task-25-/Task-22-Blöcke (je ein `beforeAll`/`afterAll`, weil
+ * die vorherigen Blöcke ihre Shim-Zustände in `afterAll` wieder
+ * aufheben). jsdom hat kein `URL.createObjectURL`/`revokeObjectURL`
+ * → für den ganzen Block installiert (die übrigen Blöcke nutzen es
+ * nicht).
+ */
+
+/** Bibliotheks-Fenster-Overlay (Task 27, `[data-library]`). */
+function libWindowOf(p: SpecPage): HTMLElement {
+  const el = shadowOf(p).querySelector<HTMLElement>('[data-library]');
+  if (el === null) throw new Error('Bibliotheks-Fenster (`[data-library]`) nicht gefunden');
+  return el;
+}
+
+/** Bibliotheks-Fenster-Karte (`.library-window`; nicht `.library`). */
+function libCardOf(p: SpecPage): HTMLElement {
+  const el = libWindowOf(p).querySelector<HTMLElement>('.library-window');
+  if (el === null) throw new Error('`.library-window` nicht gefunden');
+  return el;
+}
+
+/** Statuszeile des Bibliotheks-Fensters (Task 27, `[data-library-status]`). */
+function libStatusOf(p: SpecPage): HTMLElement {
+  const el = shadowOf(p).querySelector<HTMLElement>('[data-library-status]');
+  if (el === null) throw new Error('Bibliotheks-Statuszeile nicht gefunden');
+  return el;
+}
+
+/** Suchfeld des Bibliotheks-Fensters (Task 27, `[data-library-search]`). */
+function libSearchOf(p: SpecPage): HTMLInputElement {
+  const el = shadowOf(p).querySelector<HTMLInputElement>('input[data-library-search]');
+  if (el === null) throw new Error('Suchfeld (`[data-library-search]`) nicht gefunden');
+  return el;
+}
+
+/** Symbol-Liste des Bibliotheks-Fensters (Task 27, `[data-library-list]`). */
+function libListOf(p: SpecPage): HTMLElement {
+  const el = shadowOf(p).querySelector<HTMLElement>('[data-library-list]');
+  if (el === null) throw new Error('Symbol-Liste (`[data-library-list]`) nicht gefunden');
+  return el;
+}
+
+/** Vorschau-SVG des Bibliotheks-Fensters (Task 27, `[data-library-preview]`). */
+function libPreviewOf(p: SpecPage): SVGSVGElement {
+  const el = shadowOf(p).querySelector<SVGSVGElement>('svg[data-library-preview]');
+  if (el === null) throw new Error('Vorschau-SVG (`[data-library-preview]`) nicht gefunden');
+  return el;
+}
+
+/** „Export…" (Task 27, Task 29 umbenannt, `[data-library-export]`, Settings). */
+function libExportBtnOf(p: SpecPage): HTMLButtonElement {
+  const el = shadowOf(p).querySelector<HTMLButtonElement>('[data-library-export]');
+  if (el === null) throw new Error('Export-Button (`[data-library-export]`) nicht gefunden');
+  return el;
+}
+
+/** `loadFile` des Viewers (privat; simuliert den `.json`-Drop). */
+function loadFileOf(p: SpecPage): (file: File) => Promise<void> {
+  const inst = p.rootInstance as unknown as { loadFile: (file: File) => Promise<void> };
+  return (file: File) => inst.loadFile(file);
+}
+
+/** Symbol mit einer Geometrie: Rectangle (0,0)–(20,10) → BBox 20×10. */
+function geometrySymbol(): AsySymbol {
+  return {
+    version: '4',
+    symbolType: 'CELL',
+    properties: {},
+    windows: [],
+    graphics: [{ Rectangle: { style: 'Normal', x1: 0, y1: 0, x2: 20, y2: 10 } }],
+    texts: [],
+    pins: [],
+  };
+}
+
+/** Bibliotheks-Eintrag mit beliebigem `symbol` (Fenster-Vorbestückung). */
+function entryWith(
+  name: string,
+  source: string,
+  importedAt: number,
+  symbol: AsySymbol = minimalSymbol(),
+): StoredSymbol {
+  return { name, raw: `// ${name}.asy (Raw)`, symbol, source, importedAt };
+}
+
+/** Gültiges Archiv-JSON mit genau einem Eintrag (Task 27, Format v1). */
+function archiveJson(name: string, source: string, symbol: AsySymbol = minimalSymbol()): string {
+  return JSON.stringify({
+    format: 'webspice-library',
+    version: 1,
+    exportedAt: 1700000000000,
+    symbols: [
+      { name, raw: `// ${name}.asy (Raw)`, symbol, source, importedAt: 1700000000000 },
+    ],
+  });
+}
+
+describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibliotheks-Export', () => {
+  const win = window as Window & {
+    showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
+  };
+  const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
+  const winProto = Object.getPrototypeOf(win) as object as Record<string, unknown>;
+  const prevProtoPick = winProto.showDirectoryPicker;
+  const spies: Array<jest.SpyInstance> = [];
+  /** Vom `URL.createObjectURL`-Stub erfasster Export-Blob. */
+  let lastBlob: Blob | null = null;
+  /** `URL.revokeObjectURL`-Aufrufe des Stubs. */
+  let revokedUrls: string[] = [];
+
+  beforeAll((): void => {
+    (globalThis as unknown as { indexedDB: unknown }).indexedDB = idbFactory;
+    Object.defineProperty(winProto, 'showDirectoryPicker', {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value: (): Promise<FileSystemDirectoryHandle> => {
+        if (currentPicker === null) {
+          return Promise.reject(new DOMException('Picker wurde abgebrochen', 'AbortError'));
+        }
+        return Promise.resolve(currentPicker as unknown as FileSystemDirectoryHandle);
+      },
+    });
+    // jsdom hat keine `URL.createObjectURL`/`revokeObjectURL` (Export-Test).
+    URL.createObjectURL = ((blob: Blob): string => {
+      lastBlob = blob;
+      return 'blob:mock';
+    }) as unknown as typeof URL.createObjectURL;
+    URL.revokeObjectURL = ((url: string): void => {
+      revokedUrls.push(url);
+    }) as unknown as typeof URL.revokeObjectURL;
+  });
+
+  afterAll((): void => {
+    (globalThis as unknown as { indexedDB?: unknown }).indexedDB = prevIndexedDB;
+    if (prevProtoPick === undefined) {
+      delete winProto.showDirectoryPicker;
+    } else {
+      winProto.showDirectoryPicker = prevProtoPick;
+    }
+    delete (URL as unknown as { createObjectURL?: unknown }).createObjectURL;
+    delete (URL as unknown as { revokeObjectURL?: unknown }).revokeObjectURL;
+  });
+
+  beforeEach((): void => {
+    idbFactory.reset();
+    currentPicker = null;
+    lastBlob = null;
+    revokedUrls = [];
+  });
+
+  afterEach((): void => {
+    for (const spy of spies) spy.mockRestore();
+    spies.length = 0;
+  });
+
+  it('File-Menü „Bibliothek…" öffnet das Fenster (A11y-Muster, Titel, Status, Platzhalter, „Schließen")', async () => {
+    const p = await page();
+    await flush();
+    expect(libWindowOf(p).hidden).toBe(true);
+    menuTitleOf(p, 'file').click();
+    await flush();
+    expect(menuPanelOf(p, 'file').hidden).toBe(false);
+    buttonIn(menuPanelOf(p, 'file'), 'Bibliothek…').click();
+    await flush();
+    // Menü schließt, Fenster öffnet.
+    expect(menuPanelOf(p, 'file').hidden).toBe(true);
+    expect(libWindowOf(p).hidden).toBe(false);
+    // A11y-Muster wie Settings (docs „Bibliotheks-Fenster (Task 27)").
+    expect(libCardOf(p).getAttribute('role')).toBe('dialog');
+    expect(libCardOf(p).getAttribute('aria-modal')).toBe('true');
+    expect(libCardOf(p).getAttribute('aria-labelledby')).toBe('library-title');
+    expect(libCardOf(p).querySelector('.library-title')?.textContent?.trim()).toBe('Bibliothek');
+    // Leere Bibliothek: Statuszeile + Platzhalter-Zeile; Vorschau leer (100×100).
+    expect(libStatusOf(p).textContent).toBe('keine Symbol-Bibliothek');
+    expect(libListOf(p).querySelector('li.library-row-empty')?.textContent).toBe('keine Symbole');
+    expect(libPreviewOf(p).getAttribute('viewBox')).toBe('0 0 100 100');
+    // „Schließen" schließt das Fenster.
+    buttonIn(libWindowOf(p), 'Schließen').click();
+    await flush();
+    expect(libWindowOf(p).hidden).toBe(true);
+  });
+
+  it('leere Bibliothek → Platzhalter-Zeile „keine Symbole" (ohne `data-library-row`)', async () => {
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Bibliothek…').click();
+    await flush();
+    const list = libListOf(p);
+    expect(list.querySelectorAll('li[data-library-row]')).toHaveLength(0);
+    const empty = list.querySelector('li.library-row-empty');
+    expect(empty !== null).toBe(true);
+    expect(empty?.textContent).toBe('keine Symbole');
+    expect(empty?.hasAttribute('data-library-row')).toBe(false);
+  });
+
+  it('Zeilen: `data-name`/`data-source`/`data-imported`, sortiert aufsteigend, Anzahl; Datum de-DE', async () => {
+    await mergeLibrary(
+      [
+        entryWith('zener', 'korpus', 100),
+        entryWith('diode', 'mylib.zip', 200),
+        entryWith('cap', 'korpus', 300),
+      ],
+      metaFor('korpus', 300, 3, 3),
+    );
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Bibliothek…').click();
+    await flush();
+    // Statuszeile = Statusleisten-Wortlaut (Bibliotheks-Größe).
+    expect(libStatusOf(p).textContent).toBe('Bibliothek: korpus · 3 Symbole');
+    const rows = Array.from(libListOf(p).querySelectorAll<HTMLElement>('li[data-library-row]'));
+    expect(rows).toHaveLength(3);
+    // Sortiert nach Name aufsteigend (Zugriff via `data-*`).
+    expect(rows.map((r) => r.getAttribute('data-name'))).toEqual(['cap', 'diode', 'zener']);
+    expect(rows.map((r) => r.getAttribute('data-source'))).toEqual(['korpus', 'mylib.zip', 'korpus']);
+    expect(rows.map((r) => r.getAttribute('data-imported'))).toEqual(['300', '200', '100']);
+    // Zeileninhalt: Name, Source-Label, de-DE-Datum.
+    const diodeRow = rows.find((r) => r.getAttribute('data-name') === 'diode');
+    expect(diodeRow !== undefined).toBe(true);
+    expect(diodeRow?.querySelector('.library-row-name')?.textContent).toBe('diode');
+    expect(diodeRow?.querySelector('.library-row-source')?.textContent).toBe('mylib.zip');
+    expect(diodeRow?.querySelector('.library-row-date')?.textContent).toBe(
+      new Date(200).toLocaleDateString('de-DE')
+    );
+  });
+
+  it('Suchfeld filtert live (case-insensitive Teilzeichenkette); Trefferlos → „keine Symbole"', async () => {
+    await mergeLibrary(
+      [
+        entryWith('diode', 'korpus', 100),
+        entryWith('resistor', 'korpus', 200),
+        entryWith('capacitor', 'korpus', 300),
+      ],
+      metaFor('korpus', 300, 3, 3),
+    );
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Bibliothek…').click();
+    await flush();
+    const search = libSearchOf(p);
+    // „RES" (Großbuchstaben) trifft „resistor" (case-insensitive).
+    search.value = 'RES';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+    let rows = Array.from(libListOf(p).querySelectorAll<HTMLElement>('li[data-library-row]'));
+    expect(rows.map((r) => r.getAttribute('data-name'))).toEqual(['resistor']);
+    // Leeren → alle Zeilen zurück.
+    search.value = '';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+    rows = Array.from(libListOf(p).querySelectorAll<HTMLElement>('li[data-library-row]'));
+    expect(rows).toHaveLength(3);
+    // Kein Treffer → Platzhalter-Zeile.
+    search.value = 'kein-passendes-symbol';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+    expect(libListOf(p).querySelector('li[data-library-row]')).toBeNull();
+    expect(libListOf(p).querySelector('li.library-row-empty')?.textContent).toBe('keine Symbole');
+  });
+
+  it('Zeilen-Klick → Vorschau (`renderSymbolPreview`: Geometrie ohne Rotierung, viewBox = BBox ± 10 px)', async () => {
+    await mergeLibrary(
+      [
+        entryWith('diode', 'korpus', 100),
+        entryWith('resistor', 'korpus', 200, geometrySymbol()),
+      ],
+      metaFor('korpus', 200, 2, 2),
+    );
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Bibliothek…').click();
+    await flush();
+    const rows = Array.from(libListOf(p).querySelectorAll<HTMLElement>('li[data-library-row]'));
+    const resistorRow = rows.find((r) => r.getAttribute('data-name') === 'resistor');
+    expect(resistorRow !== undefined).toBe(true);
+    resistorRow?.click();
+    await flush();
+    const svg = libPreviewOf(p);
+    // viewBox = BBox 0..20 × 0..10 ± 10 px (docs „Required test cases").
+    expect(svg.getAttribute('viewBox')).toBe('-10 -10 40 30');
+    const viewport = svg.querySelector('g.viewport');
+    expect(viewport !== null).toBe(true);
+    // Rectangle → `<rect>` ohne Rotations-Transform.
+    const rect = viewport?.querySelector('rect');
+    expect(rect !== null).toBe(true);
+    expect(rect?.getAttribute('transform')).toBeNull();
+    expect(rect?.getAttribute('x')).toBe('0');
+    expect(rect?.getAttribute('y')).toBe('0');
+    expect(rect?.getAttribute('width')).toBe('20');
+    expect(rect?.getAttribute('height')).toBe('10');
+    // Ausgewählte Zeile ist hervorgehoben (Liste wird beim Klick neu
+    // gerendert → Zeilen-Referenzen neu abfragen).
+    const liveResistorRow = Array.from(
+      libListOf(p).querySelectorAll<HTMLElement>('li[data-library-row]')
+    ).find((r) => r.getAttribute('data-name') === 'resistor');
+    expect(liveResistorRow?.classList.contains('is-selected')).toBe(true);
+    // Umschalten auf „diode" (keine Geometrie) → 100×100, ohne Geometrie.
+    Array.from(libListOf(p).querySelectorAll<HTMLElement>('li[data-library-row]'))
+      .find((r) => r.getAttribute('data-name') === 'diode')
+      ?.click();
+    await flush();
+    expect(svg.getAttribute('viewBox')).toBe('0 0 100 100');
+    expect(svg.querySelector('rect')).toBeNull();
+    expect(
+      Array.from(libListOf(p).querySelectorAll<HTMLElement>('li[data-library-row]'))
+        .find((r) => r.getAttribute('data-name') === 'diode')
+        ?.classList.contains('is-selected')
+    ).toBe(true);
+  });
+
+  it('„Export…“: disabled bei leerer Bibliothek; mit Symbolen JSON-Download `webspice-bibliothek-v1.json`', async () => {
+    // Leere Bibliothek → Button disabled.
+    let p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(false);
+    expect(libExportBtnOf(p).disabled).toBe(true);
+    buttonIn(settingsOf(p), 'Schließen').click();
+    await flush();
+
+    // Vorbestückung → Button enabled; Export-Download.
+    await mergeLibrary(
+      [entryWith('diode', 'korpus', 100), entryWith('res', 'mylib.zip', 200)],
+      metaFor('mylib.zip', 200, 2, 2),
+    );
+    p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    await flush();
+    const btn = libExportBtnOf(p);
+    expect(btn.disabled).toBe(false);
+    // Anchor-Klick mocken (jsdom: Navigation nicht implementiert) + erfassen.
+    let clickedAnchor: HTMLAnchorElement | null = null;
+    const clickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement): void {
+        clickedAnchor = this;
+      });
+    spies.push(clickSpy);
+    btn.click();
+    await flush();
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(clickedAnchor).not.toBeNull();
+    expect(clickedAnchor?.download).toBe('webspice-bibliothek-v1.json');
+    expect(clickedAnchor?.href).toBe('blob:mock');
+    expect(revokedUrls).toEqual(['blob:mock']);
+    // Statuszeile: `Bibliothek exportiert (2 Symbole)`.
+    expect(statusOf(p).textContent).toBe('Bibliothek exportiert (2 Symbole)');
+    // Archiv-Vertrag: format/version + beide Einträge (alle Felder).
+    expect(lastBlob).not.toBeNull();
+    const parsed = JSON.parse(await lastBlob?.text() ?? '') as {
+      format: string;
+      version: number;
+      symbols: Array<{ name: string; source: string; raw: string; importedAt: number }>;
+    };
+    expect(parsed.format).toBe('webspice-library');
+    expect(parsed.version).toBe(1);
+    expect(parsed.symbols.map((s) => s.name).sort()).toEqual(['diode', 'res']);
+    expect(parsed.symbols.every((s) => typeof s.raw === 'string' && s.raw.length > 0)).toBe(true);
+    expect(parsed.symbols.find((s) => s.name === 'res')?.source).toBe('mylib.zip');
+  });
+
+  it('„Datei importieren…“ mit `.json` → Merge (Status = Union; Liste enthält beide Quellen; `meta` = letzter Lauf)', async () => {
+    await mergeLibrary(
+      [entryWith('diode', 'korpus', 100)],
+      metaFor('korpus', 100, 1, 1),
+    );
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(false);
+    // Merge-Hinweis steht in der Settings-Sektion (Task 27).
+    expect(settingsOf(p).querySelector('.settings-note')?.textContent).toContain(
+      'ergänzt die Bibliothek'
+    );
+    // Verstecktes Datei-Import-Input (`.json`) mit dem Archiv befüllen.
+    const input = importFileInputOf(p);
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [fileLike('archiv.json', archiveJson('transistor', 'mylib.zip', geometrySymbol()))],
+    });
+    input.dispatchEvent(new Event('change'));
+    await flush();
+    // Erfolg: `Erfolgreich: N Symbole aus <Dateiname>` + neue Größe (Union = 2).
+    expect(statusOf(p).textContent).toBe(
+      'Erfolgreich: 1 Symbole aus archiv.json · Bibliothek: archiv.json · 2 Symbole'
+    );
+    expect(errorPanelOf(p).hidden).toBe(true);
+    // Settings schließt sich (nicht-Wizard-Import-Pfad).
+    expect(settingsOf(p).hidden).toBe(true);
+    // IDB: beide Quellen; Einträge behalten ihre pro-Symbol-Labels.
+    const load = await loadLibrary();
+    expect(load.symbols.map((s) => s.name).sort()).toEqual(['diode', 'transistor']);
+    expect(load.symbols.find((s) => s.name === 'transistor')?.source).toBe('mylib.zip');
+    expect(load.symbols.find((s) => s.name === 'diode')?.source).toBe('korpus');
+    expect(load.meta).toEqual(
+      expect.objectContaining({ source: 'archiv.json', total: 1, parsed: 1, skipped: 0 })
+    );
+    // Bibliotheks-Fenster: Liste enthält Einträge beider Quellen.
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Bibliothek…').click();
+    await flush();
+    const rows = Array.from(libListOf(p).querySelectorAll<HTMLElement>('li[data-library-row]'));
+    expect(rows.map((r) => r.getAttribute('data-name'))).toEqual(['diode', 'transistor']);
+    expect(rows.map((r) => r.getAttribute('data-source'))).toEqual(['korpus', 'mylib.zip']);
+  });
+
+  it('ungültiges Archiv (falsches `format`) → Fehler-Panel; IDB-Zustand unverändert', async () => {
+    await mergeLibrary(
+      [entryWith('diode', 'korpus', 100)],
+      metaFor('korpus', 100, 1, 1),
+    );
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    await flush();
+    const input = importFileInputOf(p);
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [
+        fileLike(
+          'archiv.json',
+          JSON.stringify({ format: 'falsches-format', version: 1, symbols: [] }),
+        ),
+      ],
+    });
+    input.dispatchEvent(new Event('change'));
+    await flush();
+    expect(errorPanelOf(p).hidden).toBe(false);
+    expect(errorPanelOf(p).textContent).toContain('Bibliotheks-Archiv');
+    // IDB-Zustand unverändert (Merge war ein Single-Write; Fehler vor dem Commit).
+    const load = await loadLibrary();
+    expect(load.symbols.map((s) => s.name)).toEqual(['diode']);
+    expect(load.meta).toEqual(expect.objectContaining({ source: 'korpus', parsed: 1 }));
+  });
+
+  it('Escape-Kette: erst Bibliothek, dann Settings (schließlich beide geschlossen; Zustand per DOM simuliert)', async () => {
+    const p = await page();
+    await flush();
+    // Task 29: „Bibliothek ansehen…" ist entfernt (UI-Pfad weg) — der
+    // Zustand „Bibliothek + Settings offen" wird per DOM simuliert:
+    // Settings öffnen, dann das Bibliotheks-Fenster imperativ zeigen
+    // (wie es der alte Settings-Button tat).
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(false);
+    libWindowOf(p).hidden = false;
+    await flush();
+    expect(libWindowOf(p).hidden).toBe(false);
+    expect(settingsOf(p).hidden).toBe(false);
+    pressEscape();
+    await flush();
+    // Zuerst die Bibliothek; Settings bleibt noch offen.
+    expect(libWindowOf(p).hidden).toBe(true);
+    expect(settingsOf(p).hidden).toBe(false);
+    pressEscape();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(true);
+  });
+
+  it('Drop `.json`: gültiges Archiv → Merge; Müll-JSON → Fehler-Panel, IDB-Zustand unverändert', async () => {
+    await mergeLibrary(
+      [entryWith('diode', 'korpus', 100)],
+      metaFor('korpus', 100, 1, 1),
+    );
+    const p = await page();
+    await flush();
+    // Gültiges Archiv → Merge (gleicher Erfolgs-Wortlaut wie der Settings-Pfad).
+    await loadFileOf(p)(fileLike('drop.json', archiveJson('transistor', 'mylib.zip')));
+    await flush();
+    expect(errorPanelOf(p).hidden).toBe(true);
+    expect(statusOf(p).textContent).toBe(
+      'Erfolgreich: 1 Symbole aus drop.json · Bibliothek: drop.json · 2 Symbole'
+    );
+    // Müll-JSON → Fehler-Panel; IDB-Zustand unverändert.
+    const before = await loadLibrary();
+    await loadFileOf(p)(fileLike('muell.json', '{ kein gültiges JSON'));
+    await flush();
+    expect(errorPanelOf(p).hidden).toBe(false);
+    const after = await loadLibrary();
+    expect(after.symbols.map((s) => s.name)).toEqual(before.symbols.map((s) => s.name));
+    expect(after.meta).toEqual(before.meta);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * Task 28: Dialog-Header (Drag + ✕)
+ * ------------------------------------------------------------------ */
+
+/** Dialog-Header-Row (Task 28) innerhalb eines Overlays. */
+function dialogHeaderOf(overlay: HTMLElement): HTMLElement {
+  const header = overlay.querySelector<HTMLElement>('.dialog-header');
+  if (header === null) throw new Error('Dialog-Header (`.dialog-header`) nicht gefunden');
+  return header;
+}
+
+/** ✕-Button (Task 28) innerhalb eines Overlays. */
+function closeXOf(overlay: HTMLElement): HTMLButtonElement {
+  const btn = overlay.querySelector<HTMLButtonElement>('.dialog-close-x');
+  if (btn === null) throw new Error('✕-Button (`.dialog-close-x`) nicht gefunden');
+  return btn;
+}
+
+/** Dialog-Karte (Task 28) = Parent der Header-Row. */
+function dialogCardOf(overlay: HTMLElement): HTMLElement {
+  const card = dialogHeaderOf(overlay).parentElement;
+  if (card === null) throw new Error('Dialog-Karte (Parent der Header-Row) nicht gefunden');
+  return card;
+}
+
+/** `clientWidth`/`clientHeight` fixieren (jsdom liefert 0). */
+function fixSize(el: Element, width: number, height: number): void {
+  Object.defineProperty(el, 'clientWidth', { configurable: true, value: width });
+  Object.defineProperty(el, 'clientHeight', { configurable: true, value: height });
+}
+
+/** Pointer-Ereignis für `dispatchEvent` (jsdom: `Event` + eigene Properties). */
+function pointerEvent(type: string, opts: { clientX?: number; clientY?: number; button?: number } = {}): Event {
+  return Object.assign(new Event(type, { bubbles: true }), {
+    clientX: opts.clientX ?? 0,
+    clientY: opts.clientY ?? 0,
+    button: opts.button ?? 0,
+  });
+}
+
+/** Settings-Fenster über das File-Menü öffnen. */
+async function openSettingsViaMenu(p: SpecPage): Promise<void> {
+  menuTitleOf(p, 'file').click();
+  await flush();
+  buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+  await flush();
+}
+
+/** Bibliotheks-Fenster über das File-Menü öffnen. */
+async function openLibraryViaMenu(p: SpecPage): Promise<void> {
+  menuTitleOf(p, 'file').click();
+  await flush();
+  buttonIn(menuPanelOf(p, 'file'), 'Bibliothek…').click();
+  await flush();
+}
+
+/** Info-Fenster über das Help-Menü öffnen. */
+async function openInfoViaMenu(p: SpecPage): Promise<void> {
+  menuTitleOf(p, 'help').click();
+  await flush();
+  buttonIn(menuPanelOf(p, 'help'), 'Info').click();
+  await flush();
+}
+
+describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
+  const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
+
+  beforeAll((): void => {
+    (globalThis as unknown as { indexedDB: unknown }).indexedDB = idbFactory;
+  });
+
+  afterAll((): void => {
+    (globalThis as unknown as { indexedDB?: unknown }).indexedDB = prevIndexedDB;
+  });
+
+  beforeEach((): void => {
+    idbFactory.reset();
+  });
+
+  it('alle 4 Dialoge: Header-Row mit Titel + ✕ (`aria-label="Schließen"`); Footer-„Schließen“ bleibt', async () => {
+    // Settings
+    let p = await page();
+    await flush();
+    await openSettingsViaMenu(p);
+    let overlay = settingsOf(p);
+    let header = dialogHeaderOf(overlay);
+    expect(header.querySelector('h2')?.textContent?.trim()).toBe('Settings');
+    let x = closeXOf(overlay);
+    expect(x.getAttribute('aria-label')).toBe('Schließen');
+    expect(x.textContent?.trim()).toBe('✕');
+    expect(buttonIn(overlay, 'Schließen') !== x).toBe(true);
+    x.click();
+    await flush();
+    expect(overlay.hidden).toBe(true);
+    // Bibliothek
+    p = await page();
+    await flush();
+    await openLibraryViaMenu(p);
+    overlay = libWindowOf(p);
+    header = dialogHeaderOf(overlay);
+    expect(header.querySelector('h2')?.textContent?.trim()).toBe('Bibliothek');
+    x = closeXOf(overlay);
+    expect(x.getAttribute('aria-label')).toBe('Schließen');
+    expect(buttonIn(overlay, 'Schließen') !== x).toBe(true);
+    x.click();
+    await flush();
+    expect(overlay.hidden).toBe(true);
+    // Info
+    p = await page();
+    await flush();
+    await openInfoViaMenu(p);
+    overlay = infoOf(p);
+    header = dialogHeaderOf(overlay);
+    expect(header.querySelector('h2')?.textContent?.trim()).toBe('Info');
+    x = closeXOf(overlay);
+    expect(x.getAttribute('aria-label')).toBe('Schließen');
+    expect(buttonIn(overlay, 'Schließen') !== x).toBe(true);
+    x.click();
+    await flush();
+    expect(overlay.hidden).toBe(true);
+    // Wizard (kein Footer-„Schließen" — dort „Später"/„Weiter" & Co.)
+    p = await page();
+    await flush();
+    setupBtnOf(p).click();
+    await flush();
+    overlay = wizardOf(p);
+    header = dialogHeaderOf(overlay);
+    expect(header.querySelector('h2')?.textContent?.trim()).toBe('Bibliothek einrichten');
+    x = closeXOf(overlay);
+    expect(x.getAttribute('aria-label')).toBe('Schließen');
+    x.click();
+    await flush();
+    expect(overlay.hidden).toBe(true);
+  });
+
+  it('Footer-„Schließen" schließt weiterhin; Wizard-✕ schließt den Wizard, Splash bleibt offen', async () => {
+    // Settings: Footer-Button.
+    let p = await page();
+    await flush();
+    await openSettingsViaMenu(p);
+    buttonIn(settingsOf(p), 'Schließen').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(true);
+    // Bibliothek: Footer-Button.
+    p = await page();
+    await flush();
+    await openLibraryViaMenu(p);
+    buttonIn(libWindowOf(p), 'Schließen').click();
+    await flush();
+    expect(libWindowOf(p).hidden).toBe(true);
+    // Info: Footer-Button.
+    p = await page();
+    await flush();
+    await openInfoViaMenu(p);
+    buttonIn(infoOf(p), 'Schließen').click();
+    await flush();
+    expect(infoOf(p).hidden).toBe(true);
+    // Wizard: ✕ schließt nur den Wizard — das Splash bleibt offen (Task 26).
+    p = await page();
+    await flush();
+    expect(splashOf(p).hidden).toBe(false);
+    setupBtnOf(p).click();
+    await flush();
+    expect(wizardOf(p).hidden).toBe(false);
+    closeXOf(wizardOf(p)).click();
+    await flush();
+    expect(wizardOf(p).hidden).toBe(true);
+    expect(splashOf(p).hidden).toBe(false);
+  });
+
+  it('Drag: `pointerdown` (Button 0) auf der Header + `pointermove` → `translate3d` auf der Karte; zweiter Drag setzt fort', async () => {
+    const p = await page();
+    await flush();
+    await openSettingsViaMenu(p);
+    const overlay = settingsOf(p);
+    const card = dialogCardOf(overlay);
+    const header = dialogHeaderOf(overlay);
+    fixSize(overlay, 800, 600);
+    fixSize(card, 440, 300);
+    // Erster Drag: (400,300) → (430,280) ⇒ Offset (30, −20).
+    header.dispatchEvent(pointerEvent('pointerdown', { clientX: 400, clientY: 300, button: 0 }));
+    window.dispatchEvent(pointerEvent('pointermove', { clientX: 430, clientY: 280 }));
+    expect(card.style.transform).toBe('translate3d(30px, -20px, 0)');
+    expect(card.classList.contains('is-dragging')).toBe(true);
+    window.dispatchEvent(new Event('pointerup'));
+    expect(card.classList.contains('is-dragging')).toBe(false);
+    // Zweiter Drag setzt vom aktuellen Offset fort: (30,−20) + (10,−10).
+    header.dispatchEvent(pointerEvent('pointerdown', { clientX: 430, clientY: 280 }));
+    window.dispatchEvent(pointerEvent('pointermove', { clientX: 440, clientY: 270 }));
+    window.dispatchEvent(new Event('pointerup'));
+    expect(card.style.transform).toBe('translate3d(40px, -30px, 0)');
+  });
+
+  it('Drag wird an die Overlay-Grenzen geklemmt (max. = halbe Overlay−Karten-Differenz)', async () => {
+    const p = await page();
+    await flush();
+    await openSettingsViaMenu(p);
+    const overlay = settingsOf(p);
+    const card = dialogCardOf(overlay);
+    const header = dialogHeaderOf(overlay);
+    fixSize(overlay, 800, 600);
+    fixSize(card, 440, 300);
+    // maxX = (800−440)/2 = 180, maxY = (600−300)/2 = 150.
+    header.dispatchEvent(pointerEvent('pointerdown', { clientX: 400, clientY: 300 }));
+    window.dispatchEvent(pointerEvent('pointermove', { clientX: 1000, clientY: 1000 }));
+    expect(card.style.transform).toBe('translate3d(180px, 150px, 0)');
+    window.dispatchEvent(new Event('pointerup'));
+    // Zweiter Drag in die Gegenrichtung, über die Grenze hinaus.
+    header.dispatchEvent(pointerEvent('pointerdown', { clientX: 10, clientY: 10 }));
+    window.dispatchEvent(pointerEvent('pointermove', { clientX: -500, clientY: -500 }));
+    // Basis (180,150) + (−510,−510) = (−330,−360) → geklemmt (−180,−150).
+    window.dispatchEvent(new Event('pointerup'));
+    expect(card.style.transform).toBe('translate3d(-180px, -150px, 0)');
+  });
+
+  it('`pointerdown` auf dem ✕-Button bzw. nicht-primärer Button (1) starten keinen Drag', async () => {
+    const p = await page();
+    await flush();
+    await openSettingsViaMenu(p);
+    const overlay = settingsOf(p);
+    const card = dialogCardOf(overlay);
+    const header = dialogHeaderOf(overlay);
+    fixSize(overlay, 800, 600);
+    fixSize(card, 440, 300);
+    // ✕-Button: kein Drag-Start (auch wenn der Move danach käme).
+    closeXOf(overlay).dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100, button: 0 }));
+    window.dispatchEvent(pointerEvent('pointermove', { clientX: 160, clientY: 160 }));
+    expect(card.style.transform).toBe('');
+    expect(card.classList.contains('is-dragging')).toBe(false);
+    // Nicht-primärer Button (1): kein Drag-Start.
+    header.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100, button: 1 }));
+    window.dispatchEvent(pointerEvent('pointermove', { clientX: 300, clientY: 300 }));
+    expect(card.style.transform).toBe('');
+    expect(card.classList.contains('is-dragging')).toBe(false);
+  });
+
+  it('`pointercancel` beendet den Drag (`.is-dragging` entfernt, Transform bleibt stabil)', async () => {
+    const p = await page();
+    await flush();
+    await openSettingsViaMenu(p);
+    const overlay = settingsOf(p);
+    const card = dialogCardOf(overlay);
+    const header = dialogHeaderOf(overlay);
+    fixSize(overlay, 800, 600);
+    fixSize(card, 440, 300);
+    header.dispatchEvent(pointerEvent('pointerdown', { clientX: 400, clientY: 300 }));
+    window.dispatchEvent(pointerEvent('pointermove', { clientX: 420, clientY: 310 }));
+    const during = card.style.transform;
+    expect(during).toBe('translate3d(20px, 10px, 0)');
+    window.dispatchEvent(new Event('pointercancel'));
+    expect(card.classList.contains('is-dragging')).toBe(false);
+    // Weitere Moves werden ignoriert (Listener abgehängt).
+    window.dispatchEvent(pointerEvent('pointermove', { clientX: 600, clientY: 500 }));
+    expect(card.style.transform).toBe(during);
+  });
+
+  it('Offset-Reset beim Schließen (Footer-Button und ✕); Reopen → zentriert (kein Transform)', async () => {
+    const p = await page();
+    await flush();
+    await openSettingsViaMenu(p);
+    let overlay = settingsOf(p);
+    let card = dialogCardOf(overlay);
+    const header = dialogHeaderOf(overlay);
+    fixSize(overlay, 800, 600);
+    fixSize(card, 440, 300);
+    // Drag → Offset (30, −20), dann per Footer-Button schließen.
+    header.dispatchEvent(pointerEvent('pointerdown', { clientX: 400, clientY: 300 }));
+    window.dispatchEvent(pointerEvent('pointermove', { clientX: 430, clientY: 280 }));
+    window.dispatchEvent(new Event('pointerup'));
+    expect(card.style.transform).toBe('translate3d(30px, -20px, 0)');
+    buttonIn(overlay, 'Schließen').click();
+    await flush();
+    expect(overlay.hidden).toBe(true);
+    // Reopen → kein Transform (zentriert).
+    await openSettingsViaMenu(p);
+    overlay = settingsOf(p);
+    card = dialogCardOf(overlay);
+    expect(overlay.hidden).toBe(false);
+    expect(card.style.transform).toBe('');
+    // Zweiter Drag → Offset (10, −10), dann per ✕ schließen.
+    const header2 = dialogHeaderOf(overlay);
+    header2.dispatchEvent(pointerEvent('pointerdown', { clientX: 400, clientY: 300 }));
+    window.dispatchEvent(pointerEvent('pointermove', { clientX: 410, clientY: 290 }));
+    window.dispatchEvent(new Event('pointerup'));
+    expect(card.style.transform).toBe('translate3d(10px, -10px, 0)');
+    closeXOf(overlay).click();
+    await flush();
+    expect(overlay.hidden).toBe(true);
+    // Reopen → wieder zentriert.
+    await openSettingsViaMenu(p);
+    expect(dialogCardOf(settingsOf(p)).style.transform).toBe('');
+  });
+
+  it('Splash: keine Header-Row, kein ✕ (bleibt fix zentriert)', async () => {
+    const p = await page();
+    await flush();
+    const splash = splashOf(p);
+    expect(splash.hidden).toBe(false);
+    expect(splash.querySelector('.dialog-header')).toBeNull();
+    expect(splash.querySelector('.dialog-close-x')).toBeNull();
+  });
+});
+
+describe('<schematic-viewer> Ab Task 30: Plan-Grid deckt die gesamte Canvas-Fläche (Letterbox)', () => {
+  /**
+   * Frisches Viewport-`<g>` + Plan-Grid anlegen (die Komponente
+   * rendert kein `.asc` im Test; `viewportEl`/`gridRectEl` werden
+   * wie bei `renderSchematic()` gesetzt) — liefert das Grid-`<rect>`.
+   */
+  function installGrid(p: SpecPage): SVGRectElement {
+    const v = viewer(p);
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    v.viewportEl = g;
+    v.gridRectEl = null;
+    v.installPlanGrid();
+    if (v.gridRectEl === null) throw new Error('Plan-Grid nicht installiert');
+    return v.gridRectEl;
+  }
+
+  /** `getBoundingClientRect()` des Canvas-SVG stubben (jsdom = 0×0). */
+  function stubElSize(p: SpecPage, w: number, h: number): void {
+    (
+      svgOf(p) as unknown as {
+        getBoundingClientRect: () => { width: number; height: number };
+      }
+    ).getBoundingClientRect = () => ({ width: w, height: h });
+  }
+
+  function gridAttrs(g: SVGRectElement): { x: number; y: number; w: number; h: number } {
+    return {
+      x: Number(g.getAttribute('x')),
+      y: Number(g.getAttribute('y')),
+      w: Number(g.getAttribute('width')),
+      h: Number(g.getAttribute('height')),
+    };
+  }
+
+  it('Hochkant-Element (300×500, vb 100×100, k=1, t=0): Letterbox — h ≈ 250, y ≈ −75', async () => {
+    const p = await page();
+    const v = viewer(p);
+    v.k = 1;
+    v.tx = 0;
+    v.ty = 0;
+    stubElSize(p, 300, 500);
+    const g = installGrid(p);
+    v.applyGridRect();
+    const a = gridAttrs(g);
+    // Sichtbar: s = min(3, 5) = 3 → {0, −33.33, 100, 166.67}
+    // → Grid {−25, −75, 150, 250} (altes Verhalten: 150×150 bei −25).
+    expect(a.w).toBeCloseTo(150);
+    expect(a.h).toBeCloseTo(250);
+    expect(a.x).toBeCloseTo(-25);
+    expect(a.y).toBeCloseTo(-75);
+  });
+
+  it('jsdom-0×0 (kein Layout): Fallback → viewBox-basiert 150×150 (altes Verhalten)', async () => {
+    const p = await page();
+    const v = viewer(p);
+    v.k = 1;
+    v.tx = 0;
+    v.ty = 0;
+    const g = installGrid(p);
+    v.applyGridRect();
+    const a = gridAttrs(g);
+    expect(a.x).toBeCloseTo(-25);
+    expect(a.y).toBeCloseTo(-25);
+    expect(a.w).toBeCloseTo(150);
+    expect(a.h).toBeCloseTo(150);
+  });
+
+  it('`window`-resize nach Größen-Stub-Wechsel (500×300): Rechteck aktualisiert (w ≈ 250, h ≈ 150)', async () => {
+    const p = await page();
+    const v = viewer(p);
+    v.k = 1;
+    v.tx = 0;
+    v.ty = 0;
+    stubElSize(p, 300, 500);
+    const g = installGrid(p);
+    v.applyGridRect();
+    stubElSize(p, 500, 300);
+    window.dispatchEvent(new Event('resize'));
+    const a = gridAttrs(g);
+    // Sichtbar: s = min(5, 3) = 3 → {−33.33, 0, 166.67, 100}
+    // → Grid {−75, −25, 250, 150} (x0 = −33.33, Rand 41.67).
+    expect(a.w).toBeCloseTo(250);
+    expect(a.h).toBeCloseTo(150);
+    expect(a.x).toBeCloseTo(-75);
+    expect(a.y).toBeCloseTo(-25);
   });
 });

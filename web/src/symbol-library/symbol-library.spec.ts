@@ -22,11 +22,11 @@ import {
   LibraryMeta,
   StoredSymbol,
   clearLibrary,
-  importLibrary,
   loadLibrary,
+  mergeLibrary,
 } from './idb';
 import * as wasmApi from '../wasm';
-import { buildSymbolsMap, importFromDirectory, importFromZip } from './symbol-library';
+import { buildSymbolsMap, importFromArchive, importFromDirectory, importFromZip } from './symbol-library';
 import { readZip } from './zip';
 
 /* ------------------------------------------------------------------ *
@@ -455,21 +455,35 @@ describe('symbol-library (Task 15)', () => {
       expect(load.meta).toBeNull();
     });
 
-    it('kompletter Ersatz: B nach A → nur B-Einträge + meta B', async () => {
-      await importLibrary(
+    it('Merge (Task 27): B nach A → Union; gemeinsame Namen tragen B\'s `source`/`importedAt`/`symbol`', async () => {
+      await mergeLibrary(
         [storedEntry('diode', 'korpus-a', 1), storedEntry('res', 'korpus-a', 1)],
         metaFor('korpus-a', 1, 2, 2),
       );
-      await importLibrary([storedEntry('cap', 'korpus-b', 2)], metaFor('korpus-b', 2, 1, 1));
+      const diodeB: StoredSymbol = {
+        ...storedEntry('diode', 'korpus-b', 2),
+        symbol: { ...minimalSymbol(), symbolType: 'NODER' },
+      };
+      await mergeLibrary([diodeB, storedEntry('cap', 'korpus-b', 2)], metaFor('korpus-b', 2, 2, 2));
 
       const load = await loadLibrary();
-      expect(load.symbols.map((s) => s.name)).toEqual(['cap']);
-      expect(load.meta).toEqual(metaFor('korpus-b', 2, 1, 1));
-      expect(load.symbols[0]?.symbol).toEqual(minimalSymbol());
+      // Union aller Importe — nur-A-Einträge bleiben intakt.
+      expect(load.symbols.map((s) => s.name).sort()).toEqual(['cap', 'diode', 'res']);
+      // Gemeinsamer Name: als Ganzes überschrieben (B's Felder).
+      const diode = load.symbols.find((s) => s.name === 'diode');
+      expect(diode?.source).toBe('korpus-b');
+      expect(diode?.importedAt).toBe(2);
+      expect(diode?.symbol).toEqual({ ...minimalSymbol(), symbolType: 'NODER' });
+      // Nur-A-Eintrag unverändert.
+      const res = load.symbols.find((s) => s.name === 'res');
+      expect(res?.source).toBe('korpus-a');
+      expect(res?.importedAt).toBe(1);
+      // `meta` = Statistik des letzten Import-Laufs.
+      expect(load.meta).toEqual(metaFor('korpus-b', 2, 2, 2));
     });
 
-    it('`clearLibrary` leert Store + meta (danach: kein Import-Zustand)', async () => {
-      await importLibrary(
+    it('`clearLibrary` leert Store + meta (einziger Full-Reset, Task 27)', async () => {
+      await mergeLibrary(
         [storedEntry('diode', 'korpus-a', 1)],
         metaFor('korpus-a', 1, 1, 1),
       );
@@ -544,13 +558,90 @@ describe('symbol-library (Task 15)', () => {
     });
 
     it('defektes Zip (kein EOCD) → klarer Fehler, vorheriger Zustand bleibt erhalten', async () => {
-      await importLibrary(
+      await mergeLibrary(
         [storedEntry('diode', 'vorher', 7)],
         metaFor('vorher', 7, 1, 1),
       );
       const badZip = fileLike('defekt.zip', 'keine zip-bytes');
       await expect(importFromZip(badZip)).rejects.toThrow(/defekte Zip-Datei/);
 
+      const load = await loadLibrary();
+      expect(load.symbols.map((s) => s.name)).toEqual(['diode']);
+      expect(load.meta?.source).toBe('vorher');
+    });
+  });
+
+  describe('Archiv-Import (`importFromArchive`, Task 27)', () => {
+    it('valides Archiv → Merge (Union mit Bestand); ungültige Einträge in `skipped`', async () => {
+      await mergeLibrary(
+        [storedEntry('diode', 'bestands', 1)],
+        metaFor('bestands', 1, 1, 1),
+      );
+      const archive = JSON.stringify({
+        format: 'webspice-library',
+        version: 1,
+        exportedAt: 9,
+        symbols: [
+          {
+            name: 'diode',
+            raw: 'DIODE_B',
+            symbol: { ...minimalSymbol(), symbolType: 'NODER' },
+            source: 'archiv.json',
+            importedAt: 5,
+          },
+          {
+            name: 'cap',
+            raw: 'CAP_B',
+            symbol: minimalSymbol(),
+            source: 'archiv.json',
+            importedAt: 5,
+          },
+          { name: '', raw: 'x', symbol: {}, source: 's', importedAt: 5 },
+          { name: 'defekt', raw: 'x', symbol: 'kein-objekt', source: 's', importedAt: 5 },
+        ],
+      });
+      const meta = await importFromArchive(fileLike('archiv.json', archive));
+
+      expect(meta).toEqual(
+        expect.objectContaining({
+          source: 'archiv.json',
+          total: 4,
+          parsed: 2,
+          skipped: 2,
+          schemaVersion: 1,
+        }),
+      );
+      const load = await loadLibrary();
+      // Union: Bestands-Eintrag + 2 gültige Archiv-Einträge; `diode`
+      // trägt die Archiv-Felder (als Ganzes überschrieben).
+      expect(load.symbols.map((s) => s.name).sort()).toEqual(['cap', 'diode']);
+      const diode = load.symbols.find((s) => s.name === 'diode');
+      expect(diode?.source).toBe('archiv.json');
+      expect(diode?.symbol).toEqual({ ...minimalSymbol(), symbolType: 'NODER' });
+    });
+
+    it('ungültiges Archiv (falsches format / kein JSON / leere symbols) → Fehler, IDB unverändert', async () => {
+      await mergeLibrary(
+        [storedEntry('diode', 'vorher', 7)],
+        metaFor('vorher', 7, 1, 1),
+      );
+      const validSymbol = {
+        name: 'diode',
+        raw: 'r',
+        symbol: minimalSymbol(),
+        source: 's',
+        importedAt: 1,
+      };
+      const cases = [
+        'gar kein json',
+        JSON.stringify({ format: 'anderes-format', version: 1, exportedAt: 1, symbols: [validSymbol] }),
+        JSON.stringify({ format: 'webspice-library', version: 2, exportedAt: 1, symbols: [validSymbol] }),
+        JSON.stringify({ format: 'webspice-library', version: 1, exportedAt: 1, symbols: [] }),
+        JSON.stringify({ format: 'webspice-library', version: 1, exportedAt: 1, symbols: 'kein-array' }),
+      ];
+      for (const json of cases) {
+        await expect(importFromArchive(fileLike('archiv.json', json))).rejects.toThrow();
+      }
       const load = await loadLibrary();
       expect(load.symbols.map((s) => s.name)).toEqual(['diode']);
       expect(load.meta?.source).toBe('vorher');
@@ -577,7 +668,7 @@ describe('symbol-library (Task 15)', () => {
     });
 
     it('App-Start: Bibliothek steht vor dem ersten Render bereit (Load → Map)', async () => {
-      await importLibrary(
+      await mergeLibrary(
         [storedEntry('diode', 'korpus-start', 3), storedEntry('cap', 'korpus-start', 3)],
         metaFor('korpus-start', 3, 2, 2),
       );

@@ -151,8 +151,11 @@ export interface Rect {
  *
  * Sichtbare Weltregion aus dem Modell `screen = S·(k·x + t)`:
  * `x_welt = (x_vb − t) / k`. Das Grid-Rechteck ist diese Region
- * (`viewBox` minus `t`, geteilt durch `k`) plus je 25 % Rand an jeder
- * Seite (`GRID_MARGIN`) — das Grid reicht also in jeder Zoomstufe
+ * (die *sichtbare* viewBox-Region — bei `preserveAspectRatio`
+ * `xMidYMid meet` kann sie größer sein als das gesetzte `viewBox`,
+ * s. `visibleViewBox` — minus `t`, geteilt durch `k`) plus je 25 %
+ * Rand an jeder Seite (`GRID_MARGIN`) — das Grid reicht also in
+ * jeder Zoomstufe
  * über den sichtbaren Ausschnitt hinaus. Da der Grid-`<rect>` im
  * Viewport-`<g>` liegt (dasselbe Transform wie der Plan), wandert er
  * automatisch mit; diese Funktion liefert nur die (statischen)
@@ -177,6 +180,52 @@ export function gridRect(vb: ViewBox, t: Point, k: number): Rect {
   const mx = w * GRID_MARGIN;
   const my = h * GRID_MARGIN;
   return { x: x0 - mx, y: y0 - my, w: w + 2 * mx, h: h + 2 * my };
+}
+
+/**
+ * Sichtbare viewBox-Region unter `preserveAspectRatio="xMidYMid
+ * meet"` (Task 30: Hintergrund-Grid deckt die gesamte Canvas-Fläche):
+ * weicht das Element-Seitenverhältnis (`ew`×`eh`, Client-Pixel) vom
+ * viewBox-Seitenverhältnis ab, zeigt das Element in der längeren
+ * Dimension **mehr** als das gesetzte `viewBox` (Letterbox). Das
+ * Ergebnis ist die tatsächlich sichtbare Region — das viewBox in der
+ * lockeren Dimension vergrößert, auf beiden Achsen zentriert.
+ *
+ * Skala `s = min(ew/vw, eh/vh)`; sichtbare Ausdehnung `ew/s` (Breite)
+ * bzw. `eh/s` (Höhe), Offset je `(sichtbar − vb) / 2` pro Achse.
+ * Gleiches Seitenverhältnis → `vb` unverändert (gleiche Werte).
+ *
+ * Fallback (Element- oder viewBox-Größe nicht-finit oder ≤ 0, z. B.
+ * jsdom ohne Layout): `vb` unverändert zurückgeben (altes Verhalten,
+ * keine NaN-Propagation).
+ */
+export function visibleViewBox(vb: ViewBox, ew: number, eh: number): ViewBox {
+  const vbx = finite(vb.x);
+  const vby = finite(vb.y);
+  const vw = finite(vb.w);
+  const vh = finite(vb.h);
+  if (
+    !Number.isFinite(ew) ||
+    !Number.isFinite(eh) ||
+    ew <= 0 ||
+    eh <= 0 ||
+    vw <= 0 ||
+    vh <= 0
+  ) {
+    return { x: vbx, y: vby, w: vw, h: vh };
+  }
+  const s = Math.min(ew / vw, eh / vh);
+  if (!Number.isFinite(s) || s <= 0) {
+    return { x: vbx, y: vby, w: vw, h: vh };
+  }
+  const visW = ew / s;
+  const visH = eh / s;
+  return {
+    x: vbx - (visW - vw) / 2,
+    y: vby - (visH - vh) / 2,
+    w: visW,
+    h: visH,
+  };
 }
 
 /** Nicht-finite Zahlen auf `0` normalisieren (keine NaN-Propagation). */

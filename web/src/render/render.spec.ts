@@ -2,6 +2,8 @@
   contentBox,
   defaultConfig,
   renderSchematic,
+  renderSymbolPreview,
+  RenderConfig,
   viewBoxFor,
 } from './render';
 import {
@@ -1663,5 +1665,120 @@ describe('Task 18 (Redo): .asy-Arc-Treue (LED/Spule, BBox-Ellipsen-Modell)', () 
     // (Mittelpunkt (65.5,24), r = √106.25) und die Punkt-1-BBox wären falsch.
     const ast = schematic({ graphics: [arcPrim(56, 20, 72, 36, 56, 28, 72, 32)] });
     expect(contentBox(ast)).toStrictEqual({ minX: 56, minY: 20, maxX: 72, maxY: 36 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// renderSymbolPreview (Task 27, Bibliotheks-Fenster)
+// ---------------------------------------------------------------------------
+
+/** Synthetisches .asy: Linie + Rechteck + Ellipse + Arc + 2 TEXTe. */
+function previewAsy(): AsySymbol {
+  return {
+    version: '4',
+    symbolType: 'CELL',
+    properties: {},
+    windows: [],
+    graphics: [
+      { Line: { x1: 0, y1: 0, x2: 100, y2: 0, style: 'Normal' } },
+      { Rectangle: { x1: 10, y1: 10, x2: 60, y2: 40, style: 'Normal' } },
+      { Circle: { x1: 70, y1: 20, x2: 90, y2: 40, style: 'Normal' } },
+      { Arc: { x1: 0, y1: 50, x2: 40, y2: 90, x3: 20, y3: 60, x4: 40, y4: 55, style: 'Normal' } },
+    ],
+    texts: [
+      { x: 0, y: -5, justification: 'Left', text: 'lt' },
+      { x: 50, y: 25, justification: 'Center', text: 'ct' },
+    ],
+    pins: [{ x: 50, y: 0, justification: 'NONE', offset: 0, properties: {} }],
+  };
+}
+
+describe('renderSymbolPreview (Task 27)', () => {
+  it('rendert Geometrie-Primitive (line/rect/ellipse/path) + TEXTe', () => {
+    const svg = svgHost();
+    renderSymbolPreview(previewAsy(), svg);
+
+    const vp = viewport(svg);
+    expect(vp.querySelectorAll('line')).toHaveLength(1);
+    expect(vp.querySelectorAll('rect')).toHaveLength(1);
+    expect(vp.querySelectorAll('ellipse')).toHaveLength(1);
+    expect(vp.querySelectorAll('path')).toHaveLength(1);
+    const texts = Array.from(vp.querySelectorAll('text'));
+    expect(texts).toHaveLength(2);
+    expect(texts.map((t) => t.textContent)).toEqual(['lt', 'ct']);
+  });
+
+  it('TEXTe: kein Rotation-Transform (kein `<g transform>`-Wrapper), non-bold, textColor', () => {
+    const svg = svgHost();
+    renderSymbolPreview(previewAsy(), svg, { ...noToggles, fontBold: true });
+
+    for (const t of Array.from(svg.querySelectorAll('text'))) {
+      // Standalone `<text>` direkt im Viewport — kein Upright-`<g>`-Wrapper.
+      expect(t.parentElement).toBe(viewport(svg));
+      expect(t.getAttribute('transform') ?? '').not.toContain('rotate');
+      // Non-bold wie im Schematic (Task 11), auch wenn Config `fontBold` ist.
+      expect(t).toEqualAttribute('font-weight', 'normal');
+      expect(t).toEqualAttribute('fill', defaultConfig.textColor);
+      expect(t).toEqualAttribute('dominant-baseline', 'central');
+    }
+    // Anchor-Mapping wie im Schematic.
+    expect(Array.from(svg.querySelectorAll('text')).map((t) => t.getAttribute('text-anchor')))
+      .toEqual(['start', 'middle']);
+    // Pins werden in der Vorschau nicht gerendert.
+    expect(svg.querySelectorAll('circle')).toHaveLength(0);
+  });
+
+  it('viewBox = Geometrie-BBox ± 10 px', () => {
+    const svg = svgHost();
+    renderSymbolPreview(previewAsy(), svg);
+    // BBox: x 0..100, y 0..90 → ±10 → "-10 -10 120 110".
+    expect(svg.getAttribute('viewBox')).toBe('-10 -10 120 110');
+  });
+
+  it('ohne Geometrie → viewBox 100×100 (0 0 100 100)', () => {
+    const empty: AsySymbol = {
+      version: '4',
+      symbolType: 'CELL',
+      properties: {},
+      windows: [],
+      graphics: [],
+      texts: [{ x: 0, y: 0, justification: 'Left', text: 'nur-text' }],
+      pins: [],
+    };
+    const svg = svgHost();
+    renderSymbolPreview(empty, svg);
+    expect(svg.getAttribute('viewBox')).toBe('0 0 100 100');
+    expect(svg.querySelectorAll('text')).toHaveLength(1);
+  });
+
+  it('Farben/Strichstärke aus der übergebenen Config (nicht hartkodiert)', () => {
+    const cfg: RenderConfig = {
+      ...noToggles,
+      symbolColor: '#123456',
+      penThickness: 2.5,
+      textColor: '#654321',
+      fontFamily: 'Verdana',
+      fontSize: 14,
+    };
+    const svg = svgHost();
+    renderSymbolPreview(previewAsy(), svg, cfg);
+
+    for (const p of Array.from(svg.querySelectorAll('line, rect, ellipse, path'))) {
+      expect(p).toEqualAttribute('stroke', cfg.symbolColor);
+      expect(p).toEqualAttribute('stroke-width', '2.5');
+    }
+    for (const t of Array.from(svg.querySelectorAll('text'))) {
+      expect(t).toEqualAttribute('fill', cfg.textColor);
+      expect(t).toEqualAttribute('font-family', 'Verdana');
+      expect(t).toEqualAttribute('font-size', '14');
+    }
+  });
+
+  it('zweite Aufrufe ersetzen den Host-Inhalt (kein Anhäufen)', () => {
+    const svg = svgHost();
+    renderSymbolPreview(previewAsy(), svg);
+    renderSymbolPreview(previewAsy(), svg);
+    expect(svg.children).toHaveLength(1); // einziges Kind: Viewport-`<g>`
+    expect(viewport(svg).querySelectorAll('rect')).toHaveLength(1);
   });
 });

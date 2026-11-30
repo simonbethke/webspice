@@ -21,6 +21,7 @@ import {
   gridRect,
   panDelta,
   pinchStep,
+  visibleViewBox,
   zoomTarget,
 } from './viewport';
 
@@ -233,5 +234,78 @@ describe('gridRect (2026-11-29, User-Request: Grid wandert mit dem Plan)', () =>
     expect(r0.w).toBe(150);
     expect(r0.y).toBe(-17.5);
     expect(r0.h).toBe(75);
+  });
+});
+
+describe('visibleViewBox (Task 30, Letterbox-Fix: Grid deckt die ganze Fläche)', () => {
+  it('gleiches Element-/viewBox-Seitenverhältnis → vb unverändert', () => {
+    const vb = { x: 10, y: 20, w: 100, h: 60 };
+    const r = visibleViewBox(vb, 200, 120); // 2× so groß, 5:3 wie vb
+    expect(r.x).toBe(vb.x);
+    expect(r.y).toBe(vb.y);
+    expect(r.w).toBe(vb.w);
+    expect(r.h).toBe(vb.h);
+  });
+
+  it('Hochkant-Element (100×90 über vb 100×60) → Höhe wächst, Breite gleich, zentriert', () => {
+    const vb = { x: 0, y: 0, w: 100, h: 60 };
+    const r = visibleViewBox(vb, 100, 90);
+    /** s = min(100/100, 90/60) = 1 → sichtbar 100×90, y-Offset −15. */
+    expect(r.x).toBe(0);
+    expect(r.y).toBeCloseTo(-15);
+    expect(r.w).toBeCloseTo(100);
+    expect(r.h).toBeCloseTo(90);
+  });
+
+  it('Quer-Element (150×60 über vb 100×60) → Breite wächst, Höhe gleich, zentriert', () => {
+    const vb = { x: 0, y: 0, w: 100, h: 60 };
+    const r = visibleViewBox(vb, 150, 60);
+    /** s = min(150/100, 60/60) = 1 → sichtbar 150×60, x-Offset −25. */
+    expect(r.x).toBeCloseTo(-25);
+    expect(r.y).toBe(0);
+    expect(r.w).toBeCloseTo(150);
+    expect(r.h).toBeCloseTo(60);
+  });
+
+  it('Hochkant-Element mit verschobener vb (x=−10, y=5, 80×50), Element 200×300', () => {
+    const vb = { x: -10, y: 5, w: 80, h: 50 };
+    const r = visibleViewBox(vb, 200, 300);
+    /** s = min(200/80, 300/50) = 2.5 → sichtbar 80×120, y-Offset −35. */
+    expect(r.x).toBeCloseTo(-10);
+    expect(r.y).toBeCloseTo(5 - 35);
+    expect(r.w).toBeCloseTo(80);
+    expect(r.h).toBeCloseTo(120);
+  });
+
+  it('0×0- bzw. nicht-finite Elementgröße → Fallback vb unverändert (kein NaN)', () => {
+    const vb = { x: 0, y: 0, w: 100, h: 60 };
+    for (const [ew, eh] of [
+      [0, 0],
+      [0, 100],
+      [100, 0],
+      [NaN, 100],
+      [100, NaN],
+      [-10, 100],
+    ] as const) {
+      const r = visibleViewBox(vb, ew, eh);
+      expect(Number.isFinite(r.x)).toBe(true);
+      expect(Number.isFinite(r.y)).toBe(true);
+      expect(Number.isFinite(r.w)).toBe(true);
+      expect(Number.isFinite(r.h)).toBe(true);
+      expect(r.x).toBe(vb.x);
+      expect(r.y).toBe(vb.y);
+      expect(r.w).toBe(vb.w);
+      expect(r.h).toBe(vb.h);
+    }
+  });
+
+  it('nicht-finite vb-Werte + 0×0-Element → endliche Fallback-Werte (kein NaN)', () => {
+    const vb = { x: NaN, y: 0, w: Infinity, h: 60 };
+    const r = visibleViewBox(vb, 0, 0);
+    /** finite() normalisiert: x → 0, w → 0 (≤ 0 → Fallback). */
+    expect(Number.isFinite(r.x)).toBe(true);
+    expect(Number.isFinite(r.y)).toBe(true);
+    expect(Number.isFinite(r.w)).toBe(true);
+    expect(Number.isFinite(r.h)).toBe(true);
   });
 });

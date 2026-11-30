@@ -2,19 +2,21 @@
  * Orchestrierung der Nutzer-Symbolbibliothek (Task 15, docs
  * „Nutzer-Symbolbibliothek (Web)" → „Import-Semantik (`symbol-library.ts`)").
  *
- * Import-Quellen: lokales Verzeichnis (File System Access API) oder
- * Zip-Archiv. Pro Datei mit Endung `.asy` (case-insensitive) wird bei
- * Import über die WASM-API `parseAsy()` geparst; defekte oder fremde
- * Dateien werden übersprungen und in `skipped` gezählt (kein harter
- * Fehler — reale Korpora können defekte Dateien enthalten).
+ * Import-Quellen: lokales Verzeichnis (File System Access API), Zip-Archiv
+ * oder JSON-Bibliotheks-Archiv (Task 27, `archive.ts`). Pro Datei mit
+ * Endung `.asy` (case-insensitive) wird bei Import über die WASM-API
+ * `parseAsy()` geparst; defekte oder fremde Dateien/Einträge werden
+ * übersprungen und in `skipped` gezählt (kein harter Fehler — reale
+ * Korpora können defekte Dateien enthalten).
  *
- * Das Ergebnis ist ein **kompletter Ersatz** in IndexedDB (`idb.ts`);
- * danach `navigator.storage.persist()` (best-effort, docs „Cache").
+ * Das Ergebnis ist ein **Merge (Upsert nach Name)** in IndexedDB (`idb.ts`,
+ * Task 27); danach `navigator.storage.persist()` (best-effort, docs „Cache").
  */
 
 import { AsySymbol } from '../types/ast';
 import { parseAsy } from '../wasm';
-import { LibraryMeta, StoredSymbol, importLibrary } from './idb';
+import { archiveToSymbols } from './archive';
+import { LibraryMeta, StoredSymbol, mergeLibrary } from './idb';
 import { readZip } from './zip';
 
 const TEXT_DECODER = new TextDecoder('utf-8');
@@ -25,10 +27,11 @@ const SCHEMA_VERSION = 1;
 
 /**
  * Importiert die Dateien eines lokal gepickten Verzeichnisses
- * (rekursiv, nur `.asy` wird geparst) als **kompletter Ersatz** in die
- * Bibliothek. `total` zählt alle erfassten Dateien (inkl. Fremde-Dateien).
+ * (rekursiv, nur `.asy` wird geparst) als **Merge** in die Bibliothek
+ * (Task 27; gleiche Namen überschreiben, der Rest bleibt erhalten).
+ * `total` zählt alle erfassten Dateien (inkl. Fremde-Dateien).
  *
- * @returns `meta` (für die Viewer-Statuszeile; in IDB gespeichert)
+ * @returns `meta` (Lauf-Statistik; in IDB gespeichert)
  */
 export async function importFromDirectory(dir: FileSystemDirectoryHandle): Promise<LibraryMeta> {
   const source = dir.name;
@@ -47,12 +50,13 @@ export async function importFromDirectory(dir: FileSystemDirectoryHandle): Promi
 
 /**
  * Importiert die `.asy`-Einträge eines Zip-Archivs (Methoden store/deflate,
- * verschachtelte Pfade, `zip.ts`) als **kompletter Ersatz** in die
- * Bibliothek. Nicht unterstützte Methoden (`unsupported`) und Fremde-Dateien
- * zählen nach `skipped`; fehlendes/ungültiges EOCD wirft einen klaren,
- * abfängbaren `Error` (Viewer → bestehendes Fehler-Panel).
+ * verschachtelte Pfade, `zip.ts`) als **Merge** in die Bibliothek (Task 27;
+ * gleiche Namen überschreiben, der Rest bleibt erhalten). Nicht
+ * unterstützte Methoden (`unsupported`) und Fremde-Dateien zählen nach
+ * `skipped`; fehlendes/ungültiges EOCD wirft einen klaren, abfängbaren
+ * `Error` (Viewer → bestehendes Fehler-Panel).
  *
- * @returns `meta` (für die Viewer-Statuszeile; in IDB gespeichert)
+ * @returns `meta` (Lauf-Statistik; in IDB gespeichert)
  */
 export async function importFromZip(file: File): Promise<LibraryMeta> {
   const source = file.name;
@@ -67,6 +71,27 @@ export async function importFromZip(file: File): Promise<LibraryMeta> {
   }
   const total = entries.length + unsupported;
   return commitLibrary([...byName.values()], metaFor(source, importedAt, total, byName.size));
+}
+
+/**
+ * Importiert ein JSON-Bibliotheks-Archiv (Task 27, `archive.ts`) als
+ * **Merge** in die Bibliothek (gleiche Namen überschreiben, der Rest
+ * bleibt erhalten). Ungültige Einträge zählt `archiveToSymbols()` nach
+ * `skipped`; falsches `format`/`version` oder 0 gültige Einträge werfen
+ * einen klaren, abfängbaren `Error` (Viewer → bestehendes Fehler-Panel,
+ * IDB-Zustand unverändert).
+ *
+ * @returns `meta` (Lauf-Statistik; in IDB gespeichert)
+ */
+export async function importFromArchive(file: File): Promise<LibraryMeta> {
+  const source = file.name;
+  const importedAt = Date.now();
+  // `arrayBuffer()` + TextDecoder (statt `file.text()`): läuft auch in
+  // Test-Umgebungen, in denen `File.text()` fehlt.
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const json = TEXT_DECODER.decode(bytes);
+  const { symbols, skipped } = archiveToSymbols(json);
+  return commitLibrary(symbols, metaFor(source, importedAt, symbols.length + skipped, symbols.length));
 }
 
 /**
@@ -157,12 +182,12 @@ function metaFor(
   };
 }
 
-/** Volle-Ersatz-Import (`idb.ts`) + `navigator.storage.persist()` (best-effort). */
+/** Merge-Import (`idb.ts`, Task 27) + `navigator.storage.persist()` (best-effort). */
 async function commitLibrary(
   symbols: readonly StoredSymbol[],
   meta: LibraryMeta,
 ): Promise<LibraryMeta> {
-  await importLibrary(symbols, meta);
+  await mergeLibrary(symbols, meta);
   await requestPersistence();
   return meta;
 }

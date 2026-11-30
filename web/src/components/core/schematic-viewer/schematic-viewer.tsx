@@ -1,5 +1,11 @@
 import { Component, Element, h } from '@stencil/core';
-import { Box, contentBox, renderSchematic } from '../../../render/render';
+import {
+  Box,
+  contentBox,
+  renderSchematic,
+  renderSymbolPreview,
+} from '../../../render/render';
+import { libraryToArchive } from '../../../symbol-library/archive';
 import {
   LibraryMeta,
   StoredSymbol,
@@ -8,6 +14,7 @@ import {
 } from '../../../symbol-library/idb';
 import {
   buildSymbolsMap,
+  importFromArchive,
   importFromDirectory,
   importFromZip,
 } from '../../../symbol-library/symbol-library';
@@ -22,14 +29,16 @@ import {
   gridRect,
   panDelta,
   pinchStep,
+  visibleViewBox,
   zoomTarget,
 } from './viewport';
 
 /**
  * `window.showDirectoryPicker()` (File System Access API; Chromium —
  * Secure Context). `null`, wenn nicht verfügbar (dann ist der
- * „Verzeichnis…" Button ausgeblendet; der Zip-Weg ist immer verfügbar,
- * docs „Nutzer-Symbolbibliothek (Web)" → „Quellen (Import)").
+ * „Verzeichnis…" Button ausgeblendet; die Datei-Import-Aktion ist
+ * immer verfügbar, docs „Nutzer-Symbolbibliothek (Web)" → „Quellen
+ * (Import)").
  */
 function pickDirectory(): Promise<FileSystemDirectoryHandle> | null {
   if (typeof window === 'undefined') return null;
@@ -118,8 +127,8 @@ export class SchematicViewer {
     typeof window !== 'undefined' &&
     typeof (window as Window & { showDirectoryPicker?: unknown }).showDirectoryPicker ===
       'function';
-  /** Verstecktes File-Input für den „Zip…" Button (`.zip`). */
-  private zipInputEl: HTMLInputElement | null = null;
+  /** Verstecktes Datei-Import-Input der Settings (Task 29, `.zip`/`.json`). */
+  private importFileInputEl: HTMLInputElement | null = null;
   /** Verstecktes File-Input für „Open…" im File-Menü (`.asc`, Task 22). */
   private ascInputEl: HTMLInputElement | null = null;
   /** Verstecktes File-Input für „Open Symbol…" im File-Menü (`.asy`, Task 22). */
@@ -181,6 +190,36 @@ export class SchematicViewer {
   private settingsStatusEl: HTMLElement | null = null;
   /** Info-Fenster (Task 22, Help → „Info", `data-info`), imperativ per `hidden`. */
   private infoEl: HTMLElement | null = null;
+  /** Bibliotheks-Fenster (Task 27, `data-library`), imperativ per `hidden`. */
+  private libraryEl: HTMLElement | null = null;
+  /**
+   * Task 28: Drag-Offset der Dialog-Karten (je Karte; beim Schließen
+   * zurückgesetzt — s. „Verhalten" → „Dialog-Header").
+   */
+  private dialogOffsets = new Map<Element, { x: number; y: number }>();
+  /** Task 28: laufender Header-Drag (`pointerdown` → Window-`pointerup`/Cancel). */
+  private dialogDrag: {
+    card: HTMLElement;
+    overlay: HTMLElement;
+    startX: number;
+    startY: number;
+    baseX: number;
+    baseY: number;
+  } | null = null;
+  /** Statuszeile des Bibliotheks-Fensters (Task 27, `data-library-status`). */
+  private libraryStatusEl: HTMLElement | null = null;
+  /** Suchfeld des Bibliotheks-Fensters (Task 27, `data-library-search`). */
+  private librarySearchEl: HTMLInputElement | null = null;
+  /** Symbol-Liste des Bibliotheks-Fensters (Task 27, `data-library-list`). */
+  private libraryListEl: HTMLElement | null = null;
+  /** Vorschau-SVG des Bibliotheks-Fensters (Task 27, `[data-library-preview]`). */
+  private libraryPreviewEl: SVGSVGElement | null = null;
+  /** „Export…" (Task 27, Task 29 umbenannt): `disabled` bei leerer Bibliothek. */
+  private libraryExportBtnEl: HTMLButtonElement | null = null;
+  /** Suchfilter-Text des Bibliotheks-Fensters (Task 27, live bei `input`). */
+  private libraryQuery = '';
+  /** Ausgewählter Bibliotheks-Eintrag (Task 27; Zeilen-Klick → Vorschau). */
+  private librarySelected: string | null = null;
   /** Zuletzt erfolgreich geladenes Schematic (Re-Render bei `.asy`-Austausch). */
   private ast: Schematic | null = null;
 
@@ -222,12 +261,15 @@ export class SchematicViewer {
     this.symbols = buildSymbolsMap(load.symbols, this.sessionSymbol);
     this.refreshSchematic();
     this.updateSettingsStatus();
+    this.syncLibraryExportButton();
   }
 
   /**
    * Gemeinsamer Abschluss eines Imports (docs „Bibliotheks-Aktionen"):
-   * Volle-Ersatz-Schreibvorgang → Bibliothek neu laden → Statuszeile
-   * `Bibliothek: <source> · <n> Symbole`. Fehler (defekte Datei, IDB, I/O):
+   * Merge-Schreibvorgang (Upsert, Task 27) → Bibliothek neu laden →
+   * Statuszeile `Bibliothek: <source> · <n> Symbole` (`<n>` =
+   * Bibliotheks-Größe; bei Archiv-Import stattdessen die
+   * `success`-Zeile). Fehler (defekte Datei, IDB, I/O):
    * bestehendes Fehler-Panel **immer**; der vorherige Zustand (Bibliothek,
    * letztes Rendering) bleibt sichtbar. `fromWizard` (Task 25/26): der
    * Wizard-Pfad zeigt **zuerst** Schritt 3 „Import läuft…" + Throbber
@@ -239,18 +281,27 @@ export class SchematicViewer {
    */
   private async finalizeImport(
     importRun: () => Promise<LibraryMeta>,
-    opts?: { fromWizard?: boolean },
+    opts?: { fromWizard?: boolean; success?: (meta: LibraryMeta) => string },
   ): Promise<void> {
     const fromWizard = opts !== undefined && opts.fromWizard === true;
+    const success = opts !== undefined ? opts.success : undefined;
     try {
       const meta = await importRun();
       await this.reloadLibrary();
       this.setError(null);
       this.syncSetupButton();
       this.hideNoFile();
-      this.setStatus(
-        `Bibliothek: ${meta.source} · ${meta.parsed} Symbole` + this.resolutionTail()
-      );
+      if (success !== undefined) {
+        // Pfad-eigene Erfolgs-Zeile (Task 27: Archiv-Import).
+        this.setStatus(success(meta) + this.resolutionTail());
+      } else {
+        // `<n>` = Bibliotheks-Größe (Union aller Importe, Task 27) — bei
+        // frischem Import in die leere Bibliothek identisch zu `meta.parsed`.
+        this.setStatus(
+          `Bibliothek: ${meta.source} · ${this.librarySymbols.length} Symbole` +
+            this.resolutionTail()
+        );
+      }
       if (fromWizard) {
         // Wizard (Task 26): Schritt 3 (vom Handler gesetzt) zeigt jetzt
         // die Erfolgs-Zeile + „Fertig"-Footer; **kein Auto-Close** —
@@ -304,27 +355,45 @@ export class SchematicViewer {
   /**
    * Bibliotheks-Label für die Statuszeile (docs „Verhalten" + „UI"):
    * `Bibliothek: <source> · <n> Symbole` bzw. `keine Symbol-Bibliothek`,
-   * wenn keine importiert.
+   * wenn keine importiert. `<n>` = Bibliotheks-Größe (Union aller
+   * gespeicherten Symbole, Task 27 — `meta.parsed` zählte nur den
+   * letzten Import-Lauf).
    */
   private libraryTail(): string {
     const meta = this.libraryMeta;
     if (meta === null) return 'keine Symbol-Bibliothek';
-    return `Bibliothek: ${meta.source} · ${meta.parsed} Symbole`;
+    return `Bibliothek: ${meta.source} · ${this.librarySymbols.length} Symbole`;
   }
 
-  /** „Zip…" Button: öffnet das versteckte `.zip`-File-Input. */
-  private openZipPicker(): void {
-    this.zipInputEl?.click();
+  /** „Datei importieren…" (Task 29): klickt das versteckte Datei-Import-Input. */
+  private openImportFilePicker(): void {
+    this.importFileInputEl?.click();
   }
 
-  /** „Zip…": `.zip` via verstecktem File-Input (docs „Quellen (Import)"). */
-  private onZipChange = (ev: Event): void => {
+  /**
+   * „Datei importieren…" (Task 29, Settings): ein Input für `.zip`
+   * **und** `.json` (`accept=".zip,.json"`, `data-import-file-input`),
+   * Routing per Dateiendung (docs „Quellen (Import)"): `.zip` →
+   * `importFromZip`, `.json` → `importFromArchive` (Merge,
+   * `archiveSuccess`-Zeile wie der `.json`-Drop-Pfad), andere Endungen
+   * → ignoriert (kein Import, kein Fehler).
+   */
+  private onImportFileChange = (ev: Event): void => {
     const input = ev.target as HTMLInputElement;
     const file =
       input.files !== null && input.files.length > 0 ? input.files[0] : null;
     input.value = '';
-    if (file !== null) {
+    if (file === null) return;
+    const name = file.name.toLowerCase();
+    if (name.endsWith('.zip')) {
       void this.finalizeImport(() => importFromZip(file));
+      return;
+    }
+    if (name.endsWith('.json')) {
+      void this.finalizeImport(() => importFromArchive(file), {
+        success: this.archiveSuccess,
+      });
+      return;
     }
   };
 
@@ -342,6 +411,7 @@ export class SchematicViewer {
       this.setError(null);
       this.setStatus(`Bibliothek entfernt` + this.resolutionTail());
       this.updateSettingsStatus();
+      this.syncLibraryExportButton();
       // Task 25: „Bibliothek einrichten" wieder sichtbar (kein Auto-Reopen
       // des Splash; der Button öffnet den Wizard neu ab Schritt 1).
       this.syncSetupButton();
@@ -375,16 +445,32 @@ export class SchematicViewer {
     this.settingsEl = root.querySelector('[data-settings]');
     this.settingsStatusEl = root.querySelector('[data-settings-status]');
     this.infoEl = root.querySelector('[data-info]');
+    // Task 27: Bibliotheks-Fenster (imperativ, wie Settings).
+    this.libraryEl = root.querySelector('[data-library]');
+    this.libraryStatusEl = root.querySelector('[data-library-status]');
+    this.librarySearchEl = root.querySelector('[data-library-search]') as
+      | HTMLInputElement
+      | null;
+    this.libraryListEl = root.querySelector('[data-library-list]');
+    this.libraryPreviewEl = root.querySelector('svg[data-library-preview]');
+    this.libraryExportBtnEl = root.querySelector('[data-library-export]') as
+      | HTMLButtonElement
+      | null;
     // Task 22 (docs „Menüleiste"): Klick außerhalb + Escape schließen —
     // Dokument-Listener, bei Abzug wieder entfernt.
     document.addEventListener('click', this.onDocClick);
     document.addEventListener('keydown', this.onDocKeydown);
+    // Task 30: Grid-Bounds bei Fenster-Resize/Rotation neu setzen.
+    window.addEventListener('resize', this.onWindowResize);
     void this.startLibrary();
   }
 
   componentWillUnmount(): void {
     document.removeEventListener('click', this.onDocClick);
     document.removeEventListener('keydown', this.onDocKeydown);
+    window.removeEventListener('resize', this.onWindowResize);
+    // Task 28: laufender Dialog-Drag beenden (Window-Listener abhängen).
+    if (this.dialogDrag !== null) this.onDialogDragEnd();
   }
 
   private setStatus(text: string): void {
@@ -448,7 +534,12 @@ export class SchematicViewer {
 
   /** Setup-Wizard schließen und auf Schritt 1 zurücksetzen (Frischstart). */
   private closeWizard(): void {
-    if (this.wizardEl !== null) this.wizardEl.hidden = true;
+    const overlay = this.wizardEl;
+    if (overlay !== null) {
+      overlay.hidden = true;
+      // Task 28: Drag-Offset der Karte zurücksetzen (nächste Öffnung zentriert).
+      this.resetDialogOffset(overlay.querySelector('.wizard'));
+    }
     this.wizardStep = 1;
     this.wizardSource = null;
     this.wizardSourceLabel = null;
@@ -760,9 +851,17 @@ export class SchematicViewer {
     this.closeMenus();
   };
 
-  /** Escape (Task 22): Settings-Fenster → Info-Fenster → Menü — in dieser Priorität. */
+  /**
+   * Escape (Task 22, Task 27): Bibliothek → Settings → Info → Menü — in
+   * dieser Priorität (das Bibliotheks-Fenster kann über geöffnetem
+   * Settings liegen).
+   */
   private onDocKeydown = (ev: Event): void => {
     if ((ev as Event & { key?: string }).key !== 'Escape') return;
+    if (this.libraryEl !== null && !this.libraryEl.hidden) {
+      this.closeLibrary();
+      return;
+    }
     if (this.settingsEl !== null && !this.settingsEl.hidden) {
       this.closeSettings();
       return;
@@ -772,6 +871,16 @@ export class SchematicViewer {
       return;
     }
     this.closeMenus();
+  };
+
+  /**
+   * Fenster-Resize/Rotation (Task 30): die Element-Größe (und damit
+   * das sichtbare viewBox-Maß unter `xMidYMid meet`) ändert sich —
+   * das Grid-Rechteck deckt die gesamte Canvas-Fläche ab, daher
+   * World-Bounds neu setzen (kein Re-Render nötig).
+   */
+  private onWindowResize = (): void => {
+    this.applyGridRect();
   };
 
   /** „Open…“ (File-Menü): verstecktes `.asc`-`<input>` (bestehender `onFileChange`-Pfad). */
@@ -790,6 +899,12 @@ export class SchematicViewer {
   private onFileSettings = (): void => {
     this.openSettings();
     this.closeMenus();
+  }
+
+  /** „Bibliothek…" (File-Menü, Task 27): Bibliotheks-Fenster öffnen. */
+  private onFileLibrary = (): void => {
+    this.closeMenus();
+    void this.openLibrary();
   }
 
   /** „Hinein zoomen“ (View-Menü, ersetzt den alten Zoom-Button `+`). */
@@ -830,7 +945,11 @@ export class SchematicViewer {
 
   /** Settings-Fenster schließen (Button oder Escape — Backdrop-Klick schließt nicht). */
   private closeSettings(): void {
-    if (this.settingsEl !== null) this.settingsEl.hidden = true;
+    const overlay = this.settingsEl;
+    if (overlay === null) return;
+    overlay.hidden = true;
+    // Task 28: Drag-Offset der Karte zurücksetzen (nächste Öffnung zentriert).
+    this.resetDialogOffset(overlay.querySelector('.settings'));
   }
 
   /** „Schließen“ (Settings-Fenster). */
@@ -845,13 +964,98 @@ export class SchematicViewer {
 
   /** Info-Fenster schließen. */
   private closeInfo(): void {
-    if (this.infoEl !== null) this.infoEl.hidden = true;
+    const overlay = this.infoEl;
+    if (overlay === null) return;
+    overlay.hidden = true;
+    // Task 28: Drag-Offset der Karte zurücksetzen (nächste Öffnung zentriert).
+    this.resetDialogOffset(overlay.querySelector('.info'));
   }
 
   /** „Schließen“ (Info-Fenster). */
   private onInfoClose = (): void => {
     this.closeInfo();
   }
+
+  /**
+  /* ------------------------------------------------------------------ *
+   * Task 28: Dialog-Header (Drag + ✕)
+   * ------------------------------------------------------------------ */
+
+  /**
+   * Task 28 (docs „Verhalten“ → „Dialog-Header“): `pointerdown` in der
+   * `.dialog-header` startet den Drag der Dialog-Karte — primärer Button,
+   * **nicht** auf dem ✕-Button. Window-level `pointermove`/`pointerup`/
+   * `pointercancel` führen/beenden den Drag (kein `setPointerCapture` —
+   * auch in jsdom testbar).
+   */
+  private onDialogHeaderPointerDown = (ev: Event): void => {
+    const target = ev.target as Element | null;
+    if (target === null || target.closest('button') !== null) return;
+    const header = target.closest('.dialog-header');
+    if (header === null) return;
+    const pe = ev as PointerEvent;
+    if (pe.button !== 0) return;
+    const card = header.parentElement;
+    const overlay = card !== null ? card.parentElement : null;
+    if (card === null || overlay === null) return;
+    const base = this.dialogOffsets.get(card) ?? { x: 0, y: 0 };
+    this.dialogDrag = {
+      card,
+      overlay,
+      startX: pe.clientX ?? 0,
+      startY: pe.clientY ?? 0,
+      baseX: base.x,
+      baseY: base.y,
+    };
+    card.classList.add('is-dragging');
+    window.addEventListener('pointermove', this.onDialogDragMove);
+    window.addEventListener('pointerup', this.onDialogDragEnd);
+    window.addEventListener('pointercancel', this.onDialogDragEnd);
+  };
+
+  /**
+   * Task 28: Drag-Bewegung — neuer Offset = Basis-Offset + Pointer-Delta,
+   * an die Overlay-Grenzen geklemmt (max. Versatz = halbe
+   * Overlay−Karten-Differenz je Achse); `transform: translate3d(…)`.
+   */
+  private onDialogDragMove = (ev: Event): void => {
+    const drag = this.dialogDrag;
+    if (drag === null) return;
+    const pe = ev as PointerEvent;
+    const dx = (pe.clientX ?? 0) - drag.startX;
+    const dy = (pe.clientY ?? 0) - drag.startY;
+    const maxX = Math.max(0, (drag.overlay.clientWidth - drag.card.clientWidth) / 2);
+    const maxY = Math.max(0, (drag.overlay.clientHeight - drag.card.clientHeight) / 2);
+    const x = Math.min(maxX, Math.max(-maxX, drag.baseX + dx));
+    const y = Math.min(maxY, Math.max(-maxY, drag.baseY + dy));
+    this.dialogOffsets.set(drag.card, { x, y });
+    drag.card.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  };
+
+  /** Task 28: Drag beenden (`pointerup`/`pointercancel`); Offset bleibt. */
+  private onDialogDragEnd = (): void => {
+    const drag = this.dialogDrag;
+    if (drag !== null) {
+      drag.card.classList.remove('is-dragging');
+      this.dialogDrag = null;
+    }
+    window.removeEventListener('pointermove', this.onDialogDragMove);
+    window.removeEventListener('pointerup', this.onDialogDragEnd);
+    window.removeEventListener('pointercancel', this.onDialogDragEnd);
+  };
+
+  /** Task 28: Drag-Offset einer Dialog-Karte zurücksetzen (beim Schließen). */
+  private resetDialogOffset(card: Element | null): void {
+    if (!(card instanceof HTMLElement)) return;
+    this.dialogOffsets.delete(card);
+    card.style.removeProperty('transform');
+    card.classList.remove('is-dragging');
+  }
+
+  /** Task 28: „✕“ im Wizard-Header — gleicher Close-Pfad wie „Später“/„Fertig“. */
+  private onWizardCloseX = (): void => {
+    this.closeWizard();
+  };
 
   /**
    * Statuszeile der Settings-Sektion „Bibliothek“ (Task 22, docs
@@ -867,7 +1071,183 @@ export class SchematicViewer {
       return;
     }
     const date = new Date(meta.importedAt).toLocaleDateString('de-DE');
-    el.textContent = `Bibliothek: ${meta.source} · ${meta.parsed} Symbole · importiert: ${date}`;
+    el.textContent =
+      `Bibliothek: ${meta.source} · ${this.librarySymbols.length} Symbole · ` +
+      `importiert: ${date}`;
+  }
+
+  /**
+   * Bibliotheks-Fenster öffnen (Task 27, File → „Bibliothek…" und
+   * Settings → „Bibliothek ansehen…"): zuerst den IDB-Stand neu laden;
+   * bei Lade-Fehler bleibt das Fenster **geschlossen** (Fehler-Panel).
+   * Filter und Auswahl werden zurückgesetzt.
+   */
+  private async openLibrary(): Promise<void> {
+    try {
+      await this.reloadLibrary();
+    } catch (err) {
+      this.setError(typeof err === 'string' ? err : String(err));
+      return;
+    }
+    this.libraryQuery = '';
+    this.librarySelected = null;
+    const search = this.librarySearchEl;
+    if (search !== null) search.value = '';
+    this.renderLibraryStatus();
+    this.renderLibraryList();
+    this.renderLibraryPreview();
+    if (this.libraryEl !== null) this.libraryEl.hidden = false;
+  }
+
+  /** Bibliotheks-Fenster schließen (Button oder Escape — Backdrop-Klick schließt nicht). */
+  private closeLibrary(): void {
+    const overlay = this.libraryEl;
+    if (overlay === null) return;
+    overlay.hidden = true;
+    // Task 28: Drag-Offset der Karte zurücksetzen (nächste Öffnung zentriert).
+    this.resetDialogOffset(overlay.querySelector('.library-window'));
+  }
+
+  /** „Schließen" (Bibliotheks-Fenster). */
+  private onLibraryClose = (): void => {
+    this.closeLibrary();
+  };
+
+  /** Suchfeld des Bibliotheks-Fensters: live-Filter bei `input` (Task 27). */
+  private onLibrarySearch = (ev: Event): void => {
+    const input = ev.target as HTMLInputElement;
+    this.libraryQuery = input.value.trim().toLowerCase();
+    this.renderLibraryList();
+  };
+
+  /** Zeilen-Klick: Eintrag auswählen, Liste (Hervorhebung) + Vorschau aktualisieren. */
+  private onLibraryRowClick = (name: string): void => {
+    this.librarySelected = name;
+    this.renderLibraryList();
+    this.renderLibraryPreview();
+  };
+
+  /**
+   * Statuszeile des Bibliotheks-Fensters (Task 27): Wortlaut wie die
+   * Statusleiste (`libraryTail()`); `<n>` = Bibliotheks-Größe.
+   */
+  private renderLibraryStatus(): void {
+    const el = this.libraryStatusEl;
+    if (el === null) return;
+    el.textContent = this.libraryTail();
+  }
+
+  /**
+   * Symbol-Liste (Task 27): je Eintrag eine Zeile `[data-library-row]`
+   * (Daten per `data-name`/`data-source`/`data-imported`), sortiert nach
+   * Name aufsteigend; live-Suchfilter (case-insensitive Teilzeichen-
+   * kette auf den Namen); leere Bibliothek → Platzhalter-Zeile
+   * „keine Symbole" (ohne `data-library-row`).
+   */
+  private renderLibraryList(): void {
+    const list = this.libraryListEl;
+    if (list === null) return;
+    const q = this.libraryQuery;
+    const entries = this.librarySymbols
+      .filter((s) => q === '' || s.name.toLowerCase().includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    list.innerHTML = '';
+    if (entries.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'library-row library-row-empty';
+      empty.textContent = 'keine Symbole';
+      list.appendChild(empty);
+      return;
+    }
+    for (const s of entries) {
+      const row = document.createElement('li');
+      row.className =
+        s.name === this.librarySelected
+          ? 'library-row is-selected'
+          : 'library-row';
+      row.setAttribute('data-library-row', s.name);
+      row.setAttribute('data-name', s.name);
+      row.setAttribute('data-source', s.source);
+      row.setAttribute('data-imported', String(s.importedAt));
+      row.addEventListener('click', () => {
+        this.onLibraryRowClick(s.name);
+      });
+      const name = document.createElement('span');
+      name.className = 'library-row-name';
+      name.textContent = s.name;
+      const source = document.createElement('span');
+      source.className = 'library-row-source';
+      source.textContent = s.source;
+      const date = document.createElement('span');
+      date.className = 'library-row-date';
+      date.textContent = new Date(s.importedAt).toLocaleDateString('de-DE');
+      row.append(name, source, date);
+      list.appendChild(row);
+    }
+  }
+
+  /**
+   * Vorschau (Task 27): ausgewähltes Symbol per `renderSymbolPreview()`
+   * (pure, `render.ts`); ohne Auswahl leeres SVG (viewBox `0 0 100 100`).
+   */
+  private renderLibraryPreview(): void {
+    const svg = this.libraryPreviewEl;
+    if (svg === null) return;
+    const selected = this.librarySelected;
+    if (selected === null) {
+      svg.innerHTML = '';
+      svg.setAttribute('viewBox', '0 0 100 100');
+      return;
+    }
+    const entry = this.librarySymbols.find((s) => s.name === selected);
+    if (entry === undefined) return;
+    renderSymbolPreview(entry.symbol, svg);
+  }
+
+  /**
+   * „Export…" (Task 27, Task 29 umbenannt; Settings): JSON-Archiv-
+   * Download (`webspice-bibliothek-v1.json`, s. docs „Export (JSON-
+   * Bibliotheks-Archiv)"); bei leerer Bibliothek ist der Button
+   * disabled (`syncLibraryExportButton()`).
+   */
+  private onLibraryExport = (): void => {
+    if (this.librarySymbols.length === 0) return;
+    const json = libraryToArchive(this.librarySymbols, Date.now());
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'webspice-bibliothek-v1.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    this.setStatus(
+      `Bibliothek exportiert (${this.librarySymbols.length} Symbole)` +
+        this.resolutionTail()
+    );
+  };
+
+  /**
+   * Erfolg-Zeile des Archiv-Imports (Task 27; „Datei importieren…"
+   * (`.json`) **und** `.json`-Drop, gleicher Wortlaut): `Erfolgreich: N
+   * Symbole aus <Dateiname>` (N = gültige Archiv-Einträge) + neue
+   * Bibliotheks-Größe.
+   */
+  private archiveSuccess = (meta: LibraryMeta): string => {
+    return (
+      `Erfolgreich: ${meta.parsed} Symbole aus ${meta.source} · ` +
+      `Bibliothek: ${meta.source} · ${this.librarySymbols.length} Symbole`
+    );
+  };
+
+  /**
+   * „Export…"-Button (Task 27, Task 29 umbenannt): `disabled` genau dann,
+   * wenn die Bibliothek leer ist; nach jeder Bibliotheks-Änderung
+   * aufgerufen (`reloadLibrary()`, `removeLibrary()`).
+   */
+  private syncLibraryExportButton(): void {
+    const btn = this.libraryExportBtnEl;
+    if (btn === null) return;
+    btn.disabled = this.librarySymbols.length === 0;
   }
 
   /**
@@ -931,17 +1311,36 @@ export class SchematicViewer {
   }
 
   /**
-   * Plan-Grid-Bounds anwenden (User-Request 2026-11-29): das
-   * Grid-`<rect>` deckt die sichtbare Weltregion (viewBox minus `t`,
-   * geteilt durch `k`) plus je 25 % Rand aus (`gridRect` in
-   * `viewport.ts`) — es liegt im Viewport-`<g>` und wandert dadurch
-   * automatisch mit dem Plan, hier werden nur die World-Bounds neu
-   * gesetzt. Ohne Grid (kein Schematic geladen) ist es ein No-Op.
+   * Plan-Grid-Bounds anwenden (User-Request 2026-11-29; Task 30): das
+   * Grid-`<rect>` deckt die sichtbare Weltregion (sichtbare
+   * viewBox-Region minus `t`, geteilt durch `k`) plus je 25 % Rand
+   * aus (`gridRect` in `viewport.ts`) — es liegt im Viewport-`<g>`
+   * und wandert dadurch automatisch mit dem Plan, hier werden nur
+   * die World-Bounds neu gesetzt. Ohne Grid (kein Schematic geladen)
+   * ist es ein No-Op.
+   *
+   * Task 30 (Letterbox-Fix): Das SVG rendert mit
+   * `preserveAspectRatio="xMidYMid meet"` — weicht das
+   * Element-Seitenverhältnis vom viewBox ab, zeigt das Element in
+   * der längeren Dimension mehr (Letterbox). Die sichtbare Region
+   * wird daher aus der Client-Größe des SVG-Elements berechnet
+   * (`visibleViewBox`); Fallback (Element-Größe 0×0/nicht-finit,
+   * z. B. jsdom ohne Layout) = das gesetzte `viewBox` (altes
+   * Verhalten). Das Grid deckt damit die **gesamte** sichtbare
+   * Canvas-Fläche in jedem Seitenverhältnis.
    */
   private applyGridRect(): void {
     const grid = this.gridRectEl;
     if (grid === null) return;
-    const r = gridRect(this.parseViewBox(), { x: this.tx, y: this.ty }, this.k);
+    const svg = this.svgEl;
+    let ew = 0;
+    let eh = 0;
+    if (svg !== null) {
+      const box = svg.getBoundingClientRect();
+      ew = box.width;
+      eh = box.height;
+    }
+    const r = gridRect(visibleViewBox(this.parseViewBox(), ew, eh), { x: this.tx, y: this.ty }, this.k);
     grid.setAttribute('x', String(r.x));
     grid.setAttribute('y', String(r.y));
     grid.setAttribute('width', String(r.w));
@@ -1042,6 +1441,14 @@ export class SchematicViewer {
   private async loadFile(file: File): Promise<void> {
     if (file.name.toLowerCase().endsWith('.asy')) {
       await this.loadAsyFile(file);
+      return;
+    }
+    if (file.name.toLowerCase().endsWith('.json')) {
+      // JSON-Bibliotheks-Archiv (Task 27, DropZone): Merge-Import; nur
+      // die erste gedroppte Datei ist relevant (Drop-Handler nimmt sie).
+      await this.finalizeImport(() => importFromArchive(file), {
+        success: this.archiveSuccess,
+      });
       return;
     }
     try {
@@ -1153,6 +1560,12 @@ export class SchematicViewer {
     ev.preventDefault();
   };
 
+  /**
+   * Drop auf der Canvas (Drop-Ziel; Hinweiszeile ist entfernt): nur die
+   * **erste** Datei wird übernommen. Endungs-Router in `loadFile()`:
+   * `.asc` (Schematic), `.asy` (Session-Symbol), `.json`
+   * (Bibliotheks-Archiv-Merge, Task 27).
+   */
   private onDrop = (ev: Event): void => {
     ev.preventDefault();
     const de = ev as DragEvent;
@@ -1355,6 +1768,11 @@ export class SchematicViewer {
               </li>
               <li class="menu-separator" aria-hidden="true"></li>
               <li>
+                <button type="button" class="menu-item" onClick={this.onFileLibrary}>
+                  Bibliothek…
+                </button>
+              </li>
+              <li>
                 <button type="button" class="menu-item" onClick={this.onFileSettings}>
                   Settings…
                 </button>
@@ -1428,7 +1846,8 @@ export class SchematicViewer {
         </div>
         {/* Versteckte File-Inputs (Task 22): „Open…" (`.asc`),
             „Open Symbol…“ (`.asy`) — bestehende `onFileChange`-/
-            `loadFile`-/`loadAsyFile`-Pfade; „Zip…“ (`.zip`). */}
+            `loadFile`-/`loadAsyFile`-Pfade; „Datei importieren…"
+            (`.zip`/`.json`, Task 29). */}
         <input
           type="file"
           accept=".asc"
@@ -1447,18 +1866,21 @@ export class SchematicViewer {
           }}
           onChange={this.onFileChange}
         />
+        {/* Verstecktes Datei-Import-Input der Settings (Task 29,
+            `.zip` **und** `.json`) — `data-import-file-input`. */}
         <input
           type="file"
-          accept=".zip"
+          accept=".zip,.json"
           hidden
+          data-import-file-input
           ref={(el) => {
-            this.zipInputEl = el;
+            this.importFileInputEl = el;
           }}
-          onChange={this.onZipChange}
+          onChange={this.onImportFileChange}
         />
         {/* Versteckter Zip-Input des Setup-Wizards (Task 25) — separat
-            vom Settings-Zip-Input, per `data-wizard-zip` eindeutig
-            adressierbar. */}
+            vom Settings-Datei-Import-Input, per `data-wizard-zip`
+            eindeutig adressierbar. */}
         <input
           type="file"
           accept=".zip"
@@ -1559,14 +1981,29 @@ export class SchematicViewer {
             aria-modal="true"
             aria-labelledby="wizard-title"
           >
-            <h2 class="wizard-title" id="wizard-title">
-              Bibliothek einrichten
-            </h2>
+            {/* Task 28: Header-Row = Drag-Griff + ✕ (schließt wie „Später“). */}
+            <div
+              class="dialog-header"
+              onPointerDown={this.onDialogHeaderPointerDown}
+            >
+              <h2 class="wizard-title" id="wizard-title">
+                Bibliothek einrichten
+              </h2>
+              <button
+                type="button"
+                class="dialog-close-x"
+                aria-label="Schließen"
+                onClick={this.onWizardCloseX}
+              >
+                ✕
+              </button>
+            </div>
             <div class="wizard-step" data-wizard-step="1">
               <p class="wizard-text">
                 Lege deine LTspice-Symbol-Bibliothek an: ein Verzeichnis
-                oder ein Zip-Archiv mit `.asy`-Dateien. Der Import ersetzt
-                eine bisherige Bibliothek vollständig.
+                oder ein Zip-Archiv mit `.asy`-Dateien. Der Import ergänzt
+                die Bibliothek; Symbole mit gleichem Namen werden
+                überschrieben.
               </p>
               <div class="wizard-footer">
                 <button
@@ -1676,13 +2113,40 @@ export class SchematicViewer {
             aria-modal="true"
             aria-labelledby="settings-title"
           >
-            <h2 class="settings-title" id="settings-title">
-              Settings
-            </h2>
+            {/* Task 28: Header-Row = Drag-Griff + ✕ (schließt wie Footer-Button). */}
+            <div
+              class="dialog-header"
+              onPointerDown={this.onDialogHeaderPointerDown}
+            >
+              <h2 class="settings-title" id="settings-title">
+                Settings
+              </h2>
+              <button
+                type="button"
+                class="dialog-close-x"
+                aria-label="Schließen"
+                onClick={this.onSettingsClose}
+              >
+                ✕
+              </button>
+            </div>
             <section class="settings-section">
               <h3 class="settings-section-title">Bibliothek</h3>
               <p class="settings-status" data-settings-status></p>
+              <p class="settings-note">
+                Der Import ergänzt die Bibliothek; Symbole mit gleichem
+                Namen werden überschrieben.
+              </p>
+              {/* Task 29: ausschließlich die drei Import-/Export-
+                  Aktionen; „Bibliothek entfernen" steht abgesetzt in
+                  eigener Row (`.settings-actions-remove`). */}
               <div class="settings-actions">
+                <button
+                  type="button"
+                  onClick={() => this.openImportFilePicker()}
+                >
+                  Datei importieren…
+                </button>
                 {this.canPickDirectory ? (
                   <button
                     type="button"
@@ -1693,9 +2157,18 @@ export class SchematicViewer {
                     Verzeichnis…
                   </button>
                 ) : null}
-                <button type="button" onClick={() => this.openZipPicker()}>
-                  Zip…
+                <button
+                  type="button"
+                  data-library-export
+                  ref={(el) => {
+                    this.libraryExportBtnEl = el;
+                  }}
+                  onClick={this.onLibraryExport}
+                >
+                  Export…
                 </button>
+              </div>
+              <div class="settings-actions-remove">
                 <button
                   type="button"
                   onClick={() => {
@@ -1713,13 +2186,81 @@ export class SchematicViewer {
             </div>
           </div>
         </div>
+        {/* Bibliotheks-Fenster (Task 27, File → „Bibliothek…“):
+            Titel + Statuszeile, Suchfeld, Liste
+            (Zeilen `[data-library-row]`) und Vorschau-SVG; imperativ per
+            `hidden` (kein @State). Schließen per Escape + „Schließen“;
+            Backdrop-Klick schließt nicht (Task-20-Entscheidung). */}
+        <div class="library-overlay" data-library hidden>
+          <div
+            class="library-window"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="library-title"
+          >
+            {/* Task 28: Header-Row = Drag-Griff + ✕ (schließt wie Footer-Button). */}
+            <div
+              class="dialog-header"
+              onPointerDown={this.onDialogHeaderPointerDown}
+            >
+              <h2 class="library-title" id="library-title">
+                Bibliothek
+              </h2>
+              <button
+                type="button"
+                class="dialog-close-x"
+                aria-label="Schließen"
+                onClick={this.onLibraryClose}
+              >
+                ✕
+              </button>
+            </div>
+            <p class="library-status" data-library-status></p>
+            <input
+              type="text"
+              class="library-search"
+              data-library-search
+              placeholder="Suchen…"
+              onInput={this.onLibrarySearch}
+            />
+            <ul class="library-list" data-library-list></ul>
+            <svg
+              class="library-preview"
+              data-library-preview
+              viewBox="0 0 100 100"
+            ></svg>
+            <div class="library-footer">
+              <button
+                type="button"
+                class="library-close"
+                onClick={this.onLibraryClose}
+              >
+                Schließen
+              </button>
+            </div>
+          </div>
+        </div>
         {/* Info-Fenster (Task 22, Help → „Info“): kleines Fenster mit
             Projekt-Info; „Schließen“-Button + Escape schließen. */}
         <div class="info-overlay" data-info hidden>
           <div class="info" role="dialog" aria-modal="true" aria-labelledby="info-title">
-            <h2 class="info-title" id="info-title">
-              Info
-            </h2>
+            {/* Task 28: Header-Row = Drag-Griff + ✕ (schließt wie Footer-Button). */}
+            <div
+              class="dialog-header"
+              onPointerDown={this.onDialogHeaderPointerDown}
+            >
+              <h2 class="info-title" id="info-title">
+                Info
+              </h2>
+              <button
+                type="button"
+                class="dialog-close-x"
+                aria-label="Schließen"
+                onClick={this.onInfoClose}
+              >
+                ✕
+              </button>
+            </div>
             <p class="info-text">
               webspice — LTspice-Schematics (.asc) und Symbole (.asy) im Browser:
               Rust-Parser als WASM, reiner SVG-Renderer, Nutzer-Symbolbibliothek

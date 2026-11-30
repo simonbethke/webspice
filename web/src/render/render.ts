@@ -920,3 +920,86 @@ export function renderSchematic(
   host.appendChild(viewport);
   return viewport;
 }
+
+// ---------------------------------------------------------------------------
+// Symbol-Vorschau (Task 27, Bibliotheks-Fenster)
+// ---------------------------------------------------------------------------
+
+/** Vorschau-`viewBox`-Rand um die Geometrie (docs „Required test cases“). */
+const PREVIEW_PAD = 10;
+/** `viewBox` ohne Geometrie: 100×100 bei (0,0). */
+const PREVIEW_EMPTY_W = 100;
+const PREVIEW_EMPTY_H = 100;
+
+/**
+ * Vorschau eines einzelnen `.asy`-Symbols (Task 27, Bibliotheks-Fenster):
+ * Geometrie wie das Schematic-Symbol-Rendering — `graphicEl` pro Primitive
+ * (Local-Frame, **ohne** Rotierung/Orientation-Transform) — plus `.asy`-
+ * `TEXT` als standalone `<text>` an `(x, y)` (kein `uprightText`, der ein
+ * Schematic-`Symbol`-Instanz-Kontext braucht). Pins/Window-Slots werden
+ * **nicht** gerendert (Vorschau = Form + Beschriftung des Symbols).
+ *
+ * `viewBox` = Bounding-Box der **Geometrie** ± `PREVIEW_PAD` px; ohne
+ * Geometrie `0 0 100 100` (docs „Required test cases“ → „Ab Task 27“).
+ *
+ * @returns Viewport-`<g>` (einziges Kind des `host`)
+ */
+export function renderSymbolPreview(
+  asy: AsySymbol,
+  host: SVGElement,
+  config: RenderConfig = defaultConfig
+): SVGElement {
+  const cfg = config;
+  host.innerHTML = '';
+
+  // BBox der Geometrie (nur `graphics`; Texte fließen nicht ein).
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const g of asy.graphics) {
+    graphicBBox(g, (x, y): void => {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    });
+  }
+  const has = Number.isFinite(minX) && Number.isFinite(maxY);
+  const vx = has ? minX - PREVIEW_PAD : 0;
+  const vy = has ? minY - PREVIEW_PAD : 0;
+  const vw = has ? maxX - minX + PREVIEW_PAD * 2 : PREVIEW_EMPTY_W;
+  const vh = has ? maxY - minY + PREVIEW_PAD * 2 : PREVIEW_EMPTY_H;
+  host.setAttribute('viewBox', `${vx} ${vy} ${vw} ${vh}`);
+
+  const viewport = el('g', { class: 'viewport' });
+
+  // Geometrie (Local-Frame; ohne Rotierung — Vorschau zeigt das Symbol
+  // in seiner `.asy`-Definition).
+  for (const g of asy.graphics) {
+    viewport.appendChild(graphicEl(g, cfg));
+  }
+
+  // `.asy`-TEXT: standalone `<text>` ohne Rotierung, non-bold wie im
+  // Schematic (Task 11), `textColor`.
+  for (const t of asy.texts as AsyText[]) {
+    viewport.appendChild(
+      el(
+        'text',
+        {
+          ...fontAttrs(cfg, false),
+          x: String(t.x),
+          y: String(t.y),
+          fill: cfg.textColor,
+          'text-anchor': anchorFor(t.justification),
+          'dominant-baseline': 'central',
+          'pointer-events': 'none',
+        },
+        t.text
+      )
+    );
+  }
+
+  host.appendChild(viewport);
+  return viewport;
+}

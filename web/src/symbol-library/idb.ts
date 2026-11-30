@@ -4,8 +4,9 @@
  *
  * DB `webspice-symbols` (Version 1) mit ObjectStore `symbols`
  * (keyPath `name`) und ObjectStore `meta` (Key `meta`).
- * Import ist ein **komplettierter Ersatz** in einer `readwrite`-Transaction
- * über beide Stores (letzte Import gewinnt, keine Merge-Semantik).
+ * Import ist ein **Merge (Upsert nach Name)** in einer `readwrite`-Transaction
+ * über beide Stores (Task 27; gleiche Namen werden als Ganzes überschrieben,
+ * alle übrigen Einträge bleiben erhalten).
  * Kein `any`; Fehler werden als `Error` geworfen (kein `unwrap`-Analogon).
  */
 
@@ -81,16 +82,17 @@ export function openSymbolsDB(): Promise<IDBDatabase> {
 }
 
 /**
- * Kompletter Bibliotheks-Ersatz (docs „Import-Semantik"): alle alten
- * `symbols` löschen + alle neuen schreiben + `meta` — in einer
- * `readwrite`-Transaction über beide ObjectStores.
+ * Merge-Import (docs „Import-Semantik", Task 27): alle übergebenen Einträge
+ * schreiben (Upsert — gleiche Namen überschreiben den Bestands-Eintrag als
+ * Ganzes) + `meta` — in einer `readwrite`-Transaction über beide
+ * ObjectStores. Alle übrigen gespeicherten Einträge bleiben erhalten
+ * (kein `clear()`; „Bibliothek entfernen" = einziger Full-Reset).
  */
-export async function importLibrary(symbols: readonly StoredSymbol[], meta: LibraryMeta): Promise<void> {
+export async function mergeLibrary(symbols: readonly StoredSymbol[], meta: LibraryMeta): Promise<void> {
   const db = await openSymbolsDB();
   try {
     const tx = db.transaction(['symbols', 'meta'], 'readwrite');
     const symbolStore = tx.objectStore('symbols');
-    symbolStore.clear();
     for (const entry of symbols) {
       symbolStore.put(entry);
     }

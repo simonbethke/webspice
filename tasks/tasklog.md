@@ -19,6 +19,217 @@ Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Completed
 
+### 30 — Hintergrund-Grid deckt die gesamte Canvas-Fläche (Hochkant/Letterbox-Fix)
+2026-11-30 23:18 — User-Request (2026-11-30): „Bei hochkant
+Bildschirmen wird das Grid im Hintergrund nur 4:3 gerendert."
+Root Cause: `applyGridRect()` übergab das `viewBox`-Attribut an
+`gridRect(vb, t, k)`, das es als sichtbare Region behandelte — das SVG
+rendert aber mit `preserveAspectRatio="xMidYMid meet"`: weicht das
+Element-Seitenverhältnis ab, zeigt das Element in der längeren
+Dimension mehr (Letterbox), und das Grid deckte nur das
+viewBox-Seitenverhältnis + je 25 % Rand. Umsetzung (Web only, keine
+Rust-Änderungen):
+- **`viewport.ts` (pure)**: neue Funktion `visibleViewBox(vb, ew, eh)`
+  — sichtbare viewBox-Region aus Element-Client-Größe (Skala
+  `s = min(ew/vw, eh/vh)`, sichtbare Ausdehnung `ew/s` bzw. `eh/s`,
+  zentriert); Fallback = `vb` unverändert (finite-normalisiert), wenn
+  Element- oder viewBox-Größe nicht-finit/≤ 0 (z. B. jsdom ohne
+  Layout) → altes Verhalten, kein NaN.
+- **`schematic-viewer.tsx`**: `applyGridRect()` liest
+  `svgEl.getBoundingClientRect()` und übergibt
+  `visibleViewBox(parseViewBox(), ew, eh)` an die **unveränderte**
+  `gridRect` — das Grid deckt die gesamte sichtbare Canvas-Fläche
+  (inkl. Letterbox) plus je 25 % Rand in jedem Seitenverhältnis.
+  Neuer `window`-`resize`-Listener (`onWindowResize` →
+  `applyGridRect()`, in `componentDidLoad` an-, in
+  `componentWillUnmount` abgehängt) — Grid-Bounds bei
+  Fenster-Resize/Rotation neu gesetzt (kein Re-Render nötig).
+- **Tests**: `viewport.spec.ts` — `visibleViewBox`-Block (6 Tests:
+  gleiches Seitenverhältnis → unverändert; Hochkant 100×90/100×60 →
+  `{0, −15, 100, 90}`; Quer 150×60 → `{−25, 0, 150, 60}`; verschobene
+  vb; 0×0/NaN/negativ → Fallback; nicht-finite vb → endliche Werte).
+  `schematic-viewer.spec.ts` — „Ab Task 30"-Block (3 Tests:
+  gestubbeltes `getBoundingClientRect()` — Hochkant 300×500, vb
+  100×100, k=1, t=0 → Grid {−25, −75, 150, 250} statt 150×150; jsdom
+  0×0 → Fallback 150×150; `window`-resize nach Stub-Wechsel 500×300 →
+  {−75, −25, 250, 150}).
+- **Verifikation**: `npm run test` 186/186 grün (177 + 9 neu),
+  `npm run build` grün. GUI-Evidenz: `web/screenshots/task30-01-grid-portrait.png`
+  (Hochkant 750×1000, `resistor-bridge.asc` via DataTransfer;
+  programmatisch verifiziert: Screen-BBox der `.plan-grid`-Rect ⊇
+  Canvas-Element-BBox — GRID x∈[−183.5, 917.5], y∈[−190.25, 1083.25]
+  vs. CANVAS x∈[0, 734], y∈[29, 864], `COVERS: true`). Doku:
+  „Hintergrund-Grid (2026-11-29)" (Letterbox-Fix-Absatz), „Struktur"
+  (viewport.ts/spec-Kommentar), „Required test cases" (Plan-Grid-Bulle
+  + 2 neue Bulle), „Evidence (GUI-Abnahme)" (task30-01), Changelog.
+  `render.ts` unverändert (pure), Grid bleibt Komponente-Theme-Wert,
+  kein `any`, keine neuen Dependencies.
+
+### 29 — Settings „Bibliothek"-Sektion aufgeräumt
+2026-11-30 22:58 — User-Request (2026-11-30): Die Bibliothek-Sektion der
+Settings soll nur „Import Datei", „Import Verzeichnis" und „Export" haben;
+„Import Datei soll sowohl zip als auch json entgegen nehmen";
+„Bibliothek entfernen" soll „etwas abgesetzt" stehen. Geklärt: Labels
+Deutsch („Datei importieren…", „Verzeichnis…", „Export…");
+„Bibliothek ansehen…" wird **komplett entfernt** (Bibliotheks-Fenster
+bleibt über File → „Bibliothek…" erreichbar). Umsetzung (Web only, keine
+Rust-Änderungen):
+- **Settings-Aktionen ausschließlich** „Datei importieren…",
+  „Verzeichnis…" (nur wenn `canPickDirectory`) und „Export…"
+  (Umbenennung von „Bibliothek exportieren…", Handler/Disabled-Logik
+  unverändert: `disabled` bei leerer Bibliothek). „Bibliothek entfernen"
+  (einziger Full-Reset) steht **abgesetzt** in eigener Row
+  `.settings-actions-remove` (Flex, `margin-top`/`padding-top` 12 px,
+  `border-top: 1px solid #332E27`; Button-Selektor `.settings-actions
+  button, .settings-actions-remove button`).
+- **Ein Input für Zip und JSON**: neues verstecktes `<input>` mit
+  `accept=".zip,.json"` (`data-import-file-input`) ersetzt die separaten
+  `.zip`-/`.json`-Inputs; `onImportFileChange` routet per Dateiendung:
+  `.zip` → `importFromZip`, `.json` → `importFromArchive` (Merge,
+  `archiveSuccess`-Zeile, gleicher Wortlaut wie der `.json`-Drop-Pfad),
+  andere Endungen → ignoriert (kein Import, kein Fehler). Entfernt:
+  „Zip…" (`zipInputEl`/`onZipChange`/`openZipPicker`), „Archiv
+  importieren…" (`archiveInputEl`/`onArchiveChange`/
+  `openArchivePicker`), „Bibliothek ansehen…" (`onSettingsOpenLibrary`).
+  Wizard-Zip-Input und DropZone-Pfade unverändert; Escape-Ketten-Code
+  unverändert (Zustand „Bibliothek + Settings offen" per UI nicht mehr
+  erreichbar — die Spec simuliert ihn per DOM).
+- Tests: `schematic-viewer.spec.ts` — Strukturtest (`.settings-actions`
+  enthält exakt „Datei importieren…", „Verzeichnis…", „Export…" in
+  dieser Reihenfolge; Remove-Row; entfernte Labels abwesend),
+  „Datei importieren…" klickt `input[data-import-file-input]`
+  (`accept=".zip,.json"`), neue Routing-Tests (`.zip` mit synthetischem
+  Zip → `importFromZip`: Settings schließt, Status `Bibliothek:
+  mylib.zip · 1 Symbole`, IDB besetzt; `.json` → Merge, bestehender
+  Test auf den neuen Input adaptiert; `.txt` → ignoriert: kein Import,
+  kein Fehler, Settings bleibt offen); „Bibliothek ansehen…"-Test
+  entfernt, Escape-Ketten-Test simuliert den Zustand per DOM.
+- Verifikation: `npm run test` 177/177 grün (2 Tests entfernt, 3
+  neu), `npm run build` grün (wasm + stencil + copy-index); keine
+  Rust-Änderungen; keine neuen Dependencies, `render.ts` unverändert
+  (pure), kein `any` in `web/src`.
+- GUI-Verifikation (echter Browser, `web/www` via
+  `http://localhost:8787`; frisches Profil → Splash + Wizard →
+  „Später" → File → „Settings…"): `.settings-actions` enthält exakt
+  ["Datei importieren…", "Verzeichnis…", "Export…"],
+  `.settings-actions-remove` exakt ["Bibliothek entfernen"],
+  Export **disabled**, `input[data-import-file-input]` mit
+  `accept=".zip,.json"`, Status `keine Symbol-Bibliothek`,
+  Computed-CSS der Remove-Row (flex, 12px/12px, `1px solid
+  rgb(51, 46, 39)`), keine Konsolenfehler.
+- GUI-Evidence: `task29-01-settings.png` (s. Doku „Evidence
+  (GUI-Abnahme)"); die Einträge `task22-03-settings.png` und
+  `task27-03-settings-actions.png` als „überholt durch Task 29"
+  markiert.
+- Doku: „Verhalten <schematic-viewer>" (Settings-Fenster-Bulle,
+  Bibliotheks-Verwaltung-Bulle), „Nutzer-Symbolbibliothek (Web)"
+  (Quellen 1/2/4, Export/Import), „Required test cases" (Task-22-(d),
+  Task-27-Block, neuer „Ab Task 29"-Block), „Evidence (GUI-Abnahme)"
+  (neues Screenshot, zwei überholte Einträge), Changelog — synchron.
+- Task-Datei `29-settings-library-actions.md` mit Abschluss gelöscht.
+
+### 28 — Draggable Dialog-Fenster (Header-Drag + ✕-Button)
+2026-11-30 22:16 — User-Request: „Alle Fenster, also jedes Fenster, an dem
+Header durch die Gegend draggen können … und oben rechts ein Schließen-Button."
+Scope (geklärt): alle Dialog-Fenster **außer dem Splash** (fix zentriert,
+kein Header/✕/Drag); Footer-„Schließen"-Buttons bleiben erhalten. Umsetzung
+(Web only, keine Rust-Änderungen):
+- **Gemeinsame Header-Row** `.dialog-header` in Settings, Bibliothek, Info und
+  Wizard (`.dialog-header`-Wrapper mit Titel + `<button class="dialog-close-x"
+  aria-label="Schließen">✕</button>`): ✕ fährt denselben Close-Pfad wie der
+  Footer-Button (`onSettingsClose`/`onLibraryClose`/`onInfoClose`/
+  `onWizardCloseX = closeWizard()` — Wizard-✕ lässt das Splash offen,
+  Task-26-Semantik). CSS: `.dialog-header` (Flex-Row `space-between`,
+  `cursor:grab`, `user-select:none`, `touch-action:none`), Titel-Margins
+  neutralisiert, `.library-window .dialog-header { grid-column: 1 / -1 }`
+  (Grid-Fenster), `.dialog-close-x` (24×24, Theme-Rand `#332E27`, Hover
+  `#2A251E`), `.is-dragging` (Cursor `grabbing`, ✕ `pointer-events:none`).
+- **Drag**: `pointerdown` auf `.dialog-header` (primärer Button 0, **nicht**
+  auf dem ✕-Button per `target.closest('button')`) startet; window-level
+  `pointermove`/`pointerup`/`pointercancel` (kein `setPointerCapture` —
+  jsdom-testbar); Karte = `header.parentElement`, Overlay = Karten-Parent;
+  `transform: translate3d(x, y, 0)` auf der **Karte** (nicht dem Overlay),
+  Offset je Karte imperativ in `Map<Element, {x, y}>` (kein `@State`),
+  zweiter Drag setzt vom aktuellen Offset fort; Viewport-Clamp
+  `max(0, (overlay.clientWidth − card.clientWidth) / 2)` je Achse.
+- **Offset-Reset an allen Close-Pfaden** (Footer-Button, ✕, Escape, Wizard
+  „Fertig"/„Später"): die Refs zeigen auf die **Overlays** — die Close-
+  Methoden holen die Karte per `overlay.querySelector('.settings'|'.info'|
+  '.library-window'|'.wizard')` und `resetDialogOffset` leert
+  `style.removeProperty('transform')` + Map-Eintrag + `.is-dragging`
+  (jsdom: `style.transform = ''` reicht nicht — `removeProperty` nötig).
+  `componentWillUnmount` beendet einen laufenden Drag.
+- Tests: `schematic-viewer.spec.ts` Task-28-Block, 8 `it`s (Header/✕-Struktur
+  in allen 4 Dialogen, Footer- + ✕-Schließen inkl. Wizard-Splash-offen,
+  Drag-Transform + zweiter Drag setzt fort, Overlay-Clamp in beiden
+  Richtungen, ✕/Button-1 starten keinen Drag, `pointercancel` beendet,
+  Offset-Reset Footer + ✕ mit Reopen-zentriert, Splash ohne Header/✕).
+- Verifikation: `npm run test` 176/176 grün, `npm run build` grün
+  (eine TS-Fix: `resetDialogOffset(card: Element | null)` + `instanceof`
+  Narrowing — Stencil-Typcheck, der Jest nicht sieht); Rust unverändert;
+  keine neuen Dependencies, `render.ts` unverändert (pure), kein `any`.
+- GUI-Verifikation (echter Browser, `web/www` via `http://localhost:8787`):
+  Wizard über Header gedraggt (`translate3d(35px, 150px, 0)`), ✕ schließt
+  den Wizard (Splash bleibt offen), „Später" schließt das Splash,
+  Settings gedraggt (`translate3d(120px, 80px, 0)`), Bibliothek gedraggt
+  (`translate3d(-20px, 100px, 0)` — x an die Clamp-Grenze (800−760)/2=20
+  geklemmt), Close → Reopen → Transform leer (zentriert).
+- GUI-Evidence: `task28-01-settings-dragged.png`,
+  `task28-02-wizard-dragged.png`, `task28-03-library-dragged.png`
+  (s. Doku „Evidence (GUI-Abnahme)").
+- Doku: „Verhalten <schematic-viewer>" (neue gemeinsame Sektion
+  „Dialog-Header (Task 28)" + Settings/Bibliothek-Schließen-Formulierung),
+  „Start-Erfahrung" (Splash fix, Wizard-Header mit ✕ + Drag, Schließen-
+  Semantik), „Required test cases" („Ab Task 28"-Block), „Evidence
+  (GUI-Abnahme)" (3 Screenshots), Changelog — synchron.
+- Task-Datei `28-draggable-dialogs.md` mit Abschluss gelöscht.
+
+### 27 — Bibliotheks-Browser + Merge-Import + Bibliotheks-Export
+2026-11-30 21:41 — User-Request: Bibliotheksinhalt in der UI anzeigen, neue
+Teile per **Merge** importieren (ersetzt Task-15-Vollersatz), Bibliothek wieder
+exportieren (Format frei; wichtig ist nur Round-trip). Umsetzung (Web only,
+keine Rust-Änderungen):
+- **Merge-Semantik**: alle Importe (Verzeichnis, Zip, JSON-Archiv) upserten
+  nach Name — gleicher Name wird als Ganzes überschrieben, der Rest bleibt
+  erhalten (`idb.ts` neu: `mergeLibrary()`, eine `readwrite`-Transaction über
+  `symbols`+`meta`, kein `clear()`); `meta` = Statistik des letzten Laufs;
+  `<n> Symbole` in Statusleiste/Settings/Wizard = Bibliotheks-Größe (Union);
+  `navigator.storage.persist()` best-effort; „Bibliothek entfernen" bleibt
+  einziger Full-Reset. Wortlaut „Der Import ergänzt die Bibliothek; Symbole
+  mit gleichem Namen werden überschrieben" in Wizard Schritt 1 + `.settings-note`.
+- **Bibliotheks-Fenster** `[data-library]`/`.library-overlay` (Konventionen wie
+  Settings: Escape + „Schließen", Backdrop-Klick schließt nicht, A11y-Dialog):
+  Titel + Statuszeile, Suchfeld (live, case-insensitive Teilzeichenkette),
+  Liste (sortiert, `data-name`/`data-source`/`data-imported`, „keine Symbole"
+  bei leer), Vorschau via `renderSymbolPreview` (reine AST→SVG: Geometrie ohne
+  Rotation, viewBox = BBox ± 10 px, Fallback 100×100). Öffnung: File →
+  „Bibliothek…" (Reihenfolge „Open…", „Open Symbol…", Trennlinie,
+  „Bibliothek…", „Settings…") + Settings-Button „Bibliothek ansehen…"
+  (öffnet **über** offenem Settings).
+- **Archiv** (`web/src/symbol-library/archive.ts`, pure): Format v1
+  `{format: "webspice-library", version: 1, exportedAt, symbols:
+  [{name, raw, symbol, source, importedAt}]}`; Export = Download
+  `webspice-bibliothek-v1.json` (Button **disabled** bei leerer Bibliothek,
+  Status `Bibliothek exportiert (n Symbole)`); Import per Settings-Button
+  „Archiv importieren…" (verstecktes `.json`-`<input>`) **und** `.json`-Drop
+  (nur erste Datei; `onDrop`-Doku erwähnt den Endungs-Router) → Merge +
+  Status `Erfolgreich: N Symbole aus <Dateiname> · Bibliothek: <Dateiname> · n Symbole`;
+  ungültige Einträge → `skipped`, 0 gültige/anderes `format`/fremde
+  `version` → Fehler-Panel, IDB unverändert.
+- Tests: `symbol-library.spec.ts` (Volle-Ersatz- → Merge-Erwartungen, nie
+  schwächen), `archive.spec.ts` neu (Round-trip, `skipped`, Format/Version,
+  leeres `symbols`), `render.spec.ts` (Vorschau-Geometrie/BBox),
+  `schematic-viewer.spec.ts` Task-27-Block (Menü-Eintrag, Liste/Sortierung/
+  Suche/Vorschau/leer, Export-States, Archiv-Import-Merge, Drop, Fenster über
+  Settings, Escape-Kette).
+- Verifikation: `npm run test` 168/168 grün, `npm run build` grün (kein `.asy`
+  in `web/www/`), Rust unverändert (clippy `-D warnings`, `cargo test`,
+  `cargo fmt` alle sauber), keine neuen Dependencies, `render.ts` rein,
+  kein `any` in `web/src`.
+- GUI-Evidenz: `task27-01-library-window.png`, `task27-02-library-search.png`,
+  `task27-03-settings-actions.png`, `task27-04-roundtrip.png` (s. Doku
+  „Evidence (GUI-Abnahme)").
+
 ### 26 — Dark Theme (Kupfer/Amber) + Wizard-UX-Fixes + Splash-Breite
 2026-11-29 17:20 — User-Request: „Alles komplett dunkel" + 3 Wizard-UX-Mängel:
 (1) nach Verzeichnis-/Zip-Auswahl kein Feedback was gewählt wurde, (2) Schritt 3
