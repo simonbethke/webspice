@@ -2,22 +2,32 @@
 /* eslint-disable */
 
 /**
- * Parst `.asc`-Bytes und liefert das [crate::Schematic] als JSON-String.
+ * Parses `.asc` bytes and returns the [crate::Schematic] as a JSON string.
  *
- * Fehler (z. B. `line 3: invalid number …`) werden als `Display`-String
- * geworfen; Frontend: `catch (e) { message = String(e) }`.
+ * Errors (e.g. `line 3: invalid number …`) are thrown as `Display` strings;
+ * frontend: `catch (e) { message = String(e) }`.
  */
 export function parse(bytes: Uint8Array | number[]): string;
 
 /**
- * Parst `.asy`-Bytes (LTspice-Symboleditor-Datei) und liefert das
- * [crate::AsySymbol] als JSON-String.
+ * Parses `.asy` bytes (LTspice symbol editor file) and returns the
+ * [crate::AsySymbol] as a JSON string.
  *
- * Fehler (z. B. `line 1: missing required Version line`) werden wie bei
- * [`parse`] als `Display`-String geworfen; Frontend: `catch (e) {
+ * Errors (e.g. `line 1: missing required Version line`) are thrown as
+ * `Display` strings like in [`parse`]; frontend: `catch (e) {
  * message = String(e) }`.
  */
 export function parse_asy(bytes: Uint8Array | number[]): string;
+
+/**
+ * Runs the `.op` simulation of a SPICE netlist via `rgspice-sim` and
+ * returns the result as a JSON string (Task 33).
+ *
+ * Errors (stable English rgspice messages, Display = `simulation: …`)
+ * are thrown as `Display` strings like in [`parse`]; frontend:
+ * `catch (e) { message = String(e) }`.
+ */
+export function simulate_op(netlist: string): string;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -25,10 +35,12 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly parse: (a: number, b: number) => [number, number, number, number];
     readonly parse_asy: (a: number, b: number) => [number, number, number, number];
+    readonly simulate_op: (a: number, b: number) => [number, number, number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __externref_table_dealloc: (a: number) => void;
+    readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_start: () => void;
 }
 

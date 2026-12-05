@@ -3,10 +3,10 @@
 //#region exports
 
 /**
- * Parst `.asc`-Bytes und liefert das [crate::Schematic] als JSON-String.
+ * Parses `.asc` bytes and returns the [crate::Schematic] as a JSON string.
  *
- * Fehler (z. B. `line 3: invalid number …`) werden als `Display`-String
- * geworfen; Frontend: `catch (e) { message = String(e) }`.
+ * Errors (e.g. `line 3: invalid number …`) are thrown as `Display` strings;
+ * frontend: `catch (e) { message = String(e) }`.
  * @param {Uint8Array | number[]} bytes
  * @returns {string}
  */
@@ -33,11 +33,11 @@ export function parse(bytes) {
 }
 
 /**
- * Parst `.asy`-Bytes (LTspice-Symboleditor-Datei) und liefert das
- * [crate::AsySymbol] als JSON-String.
+ * Parses `.asy` bytes (LTspice symbol editor file) and returns the
+ * [crate::AsySymbol] as a JSON string.
  *
- * Fehler (z. B. `line 1: missing required Version line`) werden wie bei
- * [`parse`] als `Display`-String geworfen; Frontend: `catch (e) {
+ * Errors (e.g. `line 1: missing required Version line`) are thrown as
+ * `Display` strings like in [`parse`]; frontend: `catch (e) {
  * message = String(e) }`.
  * @param {Uint8Array | number[]} bytes
  * @returns {string}
@@ -50,6 +50,37 @@ export function parse_asy(bytes) {
         const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.parse_asy(ptr0, len0);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * Runs the `.op` simulation of a SPICE netlist via `rgspice-sim` and
+ * returns the result as a JSON string (Task 33).
+ *
+ * Errors (stable English rgspice messages, Display = `simulation: …`)
+ * are thrown as `Display` strings like in [`parse`]; frontend:
+ * `catch (e) { message = String(e) }`.
+ * @param {string} netlist
+ * @returns {string}
+ */
+export function simulate_op(netlist) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passStringToWasm0(netlist, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.simulate_op(ptr0, len0);
         var ptr2 = ret[0];
         var len2 = ret[1];
         if (ret[3]) {
@@ -141,6 +172,44 @@ function passArray8ToWasm0(arg, malloc) {
     return ptr;
 }
 
+function passStringToWasm0(arg, malloc, realloc) {
+    if (typeof(arg) !== 'string') throw new Error(`expected a string argument, found ${typeof(arg)}`);
+    if (realloc === undefined) {
+        const buf = cachedTextEncoder.encode(arg);
+        const ptr = malloc(buf.length, 1) >>> 0;
+        getUint8ArrayMemory0().subarray(ptr, ptr + buf.length).set(buf);
+        WASM_VECTOR_LEN = buf.length;
+        return ptr;
+    }
+
+    let len = arg.length;
+    let ptr = malloc(len, 1) >>> 0;
+
+    const mem = getUint8ArrayMemory0();
+
+    let offset = 0;
+
+    for (; offset < len; offset++) {
+        const code = arg.charCodeAt(offset);
+        if (code > 0x7F) break;
+        mem[ptr + offset] = code;
+    }
+    if (offset !== len) {
+        if (offset !== 0) {
+            arg = arg.slice(offset);
+        }
+        ptr = realloc(ptr, len, len = offset + arg.length * 3, 1) >>> 0;
+        const view = getUint8ArrayMemory0().subarray(ptr + offset, ptr + len);
+        const ret = cachedTextEncoder.encodeInto(arg, view);
+        if (ret.read !== arg.length) throw new Error('failed to pass whole string');
+        offset += ret.written;
+        ptr = realloc(ptr, len, offset, 1) >>> 0;
+    }
+
+    WASM_VECTOR_LEN = offset;
+    return ptr;
+}
+
 function takeFromExternrefTable0(idx) {
     const value = wasm.__wbindgen_externrefs.get(idx);
     wasm.__externref_table_dealloc(idx);
@@ -159,6 +228,19 @@ function decodeText(bytes) {
         numBytesDecoded = bytes.length;
     }
     return cachedTextDecoder.decode(bytes);
+}
+
+const cachedTextEncoder = new TextEncoder();
+
+if (!('encodeInto' in cachedTextEncoder)) {
+    cachedTextEncoder.encodeInto = function (arg, view) {
+        const buf = cachedTextEncoder.encode(arg);
+        view.set(buf);
+        return {
+            read: arg.length,
+            written: buf.length
+        };
+    };
 }
 
 let WASM_VECTOR_LEN = 0;
