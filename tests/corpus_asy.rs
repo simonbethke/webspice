@@ -1,10 +1,10 @@
-//! Korpus-Abdeckung (`sym/`): jede `.asy`-Datei muss fehlerfrei parsen,
-//! und die Fenster-Verteilung muss dem Doku-Abschnitt „Symbol-Korpora"
-//! entsprechen (4806 Dateien, 9509 Fenster; Slot-0 = 4789 inkl. der
-//! 4-feldrigen `WL-SIRW.asy`).
+//! Corpus coverage (`sym/`): every `.asy` file must parse without errors,
+//! and the window distribution must match the docs section „Symbol-Korpora"
+//! (4806 files, 9509 windows; slot 0 = 4789 including the
+//! 4-field `WL-SIRW.asy`).
 //!
-//! Fehlendes `sym/` (Umgebung ohne Korpus, z. B. CI) → Test wird
-//! übersprungen, nicht fehlgeschlagen.
+//! Missing `sym/` (environment without the corpus, e.g. CI) → the test is
+//! skipped, not failed.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

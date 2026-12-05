@@ -1,8 +1,8 @@
-//! Zeilen-State-Machine für LTspice `.asc`-Dateien.
+//! Line state machine for LTspice `.asc` files.
 //!
-//! Aktueller Stand (Task 05): `VERSION`, `SHEET`, `WIRE`, `FLAG`, `BUSTAP`,
-//! `SYMBOL`, `SYMATTR`, `TEXT`, `LINE`, `RECTANGLE`, `CIRCLE`, `ARC` werden
-//! geparst. Task 06 (Hardening & Integration) folgt (s. `tasks/tasklog.md`).
+//! Current state (task 05): `VERSION`, `SHEET`, `WIRE`, `FLAG`, `BUSTAP`,
+//! `SYMBOL`, `SYMATTR`, `TEXT`, `LINE`, `RECTANGLE`, `CIRCLE`, `ARC` are
+//! parsed. Task 06 (hardening & integration) follows (see `tasks/tasklog.md`).
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -13,18 +13,18 @@ use crate::model::{
     TextDirective, WindowSpec, Wire,
 };
 
-/// Wandelt die Sequenz `(Zeilennummer, Zeile)` in ein [Schematic] um.
+/// Converts the sequence `(line number, line)` into a [Schematic].
 ///
-/// Leere Zeilen werden übersprungen. Unbekannte Keywords (z. B. `IOPIN`,
-/// `DATAFLAG`) werden roh (Roundtrip) in `Symbol.extras` gespeichert,
-/// wenn ein Symbol offen ist, sonst in `Schematic.extras` — nie ein
-/// Fehler (Forward-Kompatibilität, Spezifikation §6.3).
+/// Empty lines are skipped. Unknown keywords (e.g. `IOPIN`, `DATAFLAG`)
+/// are stored raw (roundtrip) in `Symbol.extras` when a symbol is open,
+/// otherwise in `Schematic.extras` — never an error (forward compatibility,
+/// specification §6.3).
 ///
-/// `SYMATTR`- und `WINDOW`-Zeilen gehören zum zuletzt deklarierten
-/// `SYMBOL` (Zustand `current`); nur bekannte Struktur-Keywords
-/// (`SYMBOL`, `VERSION`, `SHEET`, `WIRE`, `FLAG`, `BUSTAP`, `TEXT`,
-/// `LINE`, `RECTANGLE`, `CIRCLE`, `ARC`) und das Datei-Ende schließen
-/// ein offenes Symbol (Flush), siehe `docs/documentation.md` (§ Format-Referenz).
+/// `SYMATTR` and `WINDOW` lines belong to the most recently declared
+/// `SYMBOL` (state `current`); only known structural keywords (`SYMBOL`,
+/// `VERSION`, `SHEET`, `WIRE`, `FLAG`, `BUSTAP`, `TEXT`, `LINE`,
+/// `RECTANGLE`, `CIRCLE`, `ARC`) and the end of file close an open symbol
+/// (flush), see `docs/documentation.md` (§ format reference).
 pub(crate) fn parse_lines<I>(lines: I) -> Result<Schematic, Error>
 where
     I: IntoIterator<Item = (usize, String)>,
@@ -34,7 +34,7 @@ where
     for (line_no, line) in lines {
         let mut tokens = line.split_whitespace();
         let Some(keyword) = tokens.next() else {
-            continue; // leere Zeile
+            continue; // empty line
         };
 
         if keyword == "SYMATTR" {
@@ -46,8 +46,8 @@ where
             continue;
         }
 
-        // Unbekannte Keywords und `WINDOW`: bleiben im Symbol-Scope,
-        // schließen das offene Symbol nicht.
+        // Unknown keywords and `WINDOW`: stay in symbol scope,
+        // they do not close the open symbol.
         if !is_structural_keyword(keyword) {
             let raw = line.trim_end().to_string();
             if let Some(sym) = current.as_mut() {
@@ -64,7 +64,7 @@ where
             continue;
         }
 
-        // Bekannte Struktur-Keywords schließen ein offenes Symbol.
+        // Known structural keywords close an open symbol.
         if let Some(sym) = current.take() {
             schematic.symbols.push(sym);
         }
@@ -146,8 +146,8 @@ where
                 });
             }
             "TEXT" => {
-                // Mindestens 5 Argumente (x, y, align, size, content);
-                // obendrauf keine Obergrenze — content enthält Leerzeichen.
+                // At least 5 arguments (x, y, align, size, content);
+                // no upper limit on top — content contains whitespace.
                 let args: Vec<&str> = tokens.collect();
                 if args.len() < 5 {
                     let field = match args.len() {
@@ -177,7 +177,7 @@ where
                 if size < 1 {
                     return Err(invalid_number(line_no, "size", args[3]));
                 }
-                // Die count-Prüfung oben garantiert, dass es 5 Tokens gibt.
+                // The count check above guarantees there are 5 tokens.
                 let text = payload_after(line.as_str(), 5).ok_or_else(|| Error::MissingField {
                     line: line_no,
                     token: "TEXT",
@@ -244,25 +244,25 @@ where
                     flag,
                 });
             }
-            // Nicht erreichbar: alle nicht-strukturellen Keywords
-            // (inkl. `WINDOW`) wurden schon oben roh abgelegt.
+            // Unreachable: all non-structural keywords (incl. `WINDOW`)
+            // were already stored raw above.
             _ => {}
         }
     }
-    // Datei-Ende: offenes Symbol flushen.
+    // End of file: flush the open symbol.
     if let Some(sym) = current.take() {
         schematic.symbols.push(sym);
     }
     Ok(schematic)
 }
 
-/// Zerlegt `SYMATTR <key> <value…>` in Key und Wert.
+/// Splits `SYMATTR <key> <value…>` into key and value.
 ///
-/// Der Wert stammt aus der Originalzeile (vorne/hinten getrimmt),
-/// damit innere Leerzeichen erhalten bleiben.
+/// The value comes from the original line (trimmed front/back) so inner
+/// whitespace is preserved.
 fn symattr_key_value(line_no: usize, line: &str) -> Result<(String, String), Error> {
-    // Das Keyword-Match garantiert, dass die Zeile mit `SYMATTR` beginnt
-    // (vorherige Whitespace-Trennung ist egal).
+    // The keyword match guarantees that the line starts with `SYMATTR`
+    // (any preceding whitespace separation does not matter).
     let rest = line
         .trim_start()
         .strip_prefix("SYMATTR")
@@ -279,10 +279,10 @@ fn symattr_key_value(line_no: usize, line: &str) -> Result<(String, String), Err
     Ok((rest[..idx].to_string(), rest[idx..].trim().to_string()))
 }
 
-/// Liefert den Zeilen-Rest nach den ersten `n` Tokens, vorne und hinten
-/// getrimmt; innere Leerzeichen bleiben erhalten.
+/// Returns the rest of the line after the first `n` tokens, trimmed at the
+/// front and back; inner whitespace is preserved.
 ///
-/// Liefert `None`, wenn die Zeile weniger als `n` Tokens enthält.
+/// Returns `None` if the line contains fewer than `n` tokens.
 fn payload_after(line: &str, n: usize) -> Option<&str> {
     let mut rest = line.trim_start();
     for _ in 0..n {
@@ -296,7 +296,7 @@ fn payload_after(line: &str, n: usize) -> Option<&str> {
     Some(rest.trim_end())
 }
 
-/// Erzeugt einen [Error::InvalidNumber] für einen defekten Zahlenwert.
+/// Creates an [Error::InvalidNumber] for a defective numeric value.
 fn invalid_number(line: usize, field: &str, found: &str) -> Error {
     Error::InvalidNumber {
         line,
@@ -305,11 +305,11 @@ fn invalid_number(line: usize, field: &str, found: &str) -> Error {
     }
 }
 
-/// Parst `<style> <Koordinaten…> [flag]` für die grafischen Tokens
-/// (`LINE`, `RECTANGLE`, `CIRCLE`, `ARC`) und prüft die Argumentanzahl.
-/// Ein optionales numerisches Schluss-Flag (z. B. `2`) ist erlaubt und
-/// wird als `Some` zurückgegeben; ein zweites zusätzliches Token ist
-/// `UnexpectedToken`, ein nicht-numerisches Flag ist `InvalidNumber`.
+/// Parses `<style> <coordinates…> [flag]` for the graphic tokens
+/// (`LINE`, `RECTANGLE`, `CIRCLE`, `ARC`) and checks the argument count.
+/// An optional numeric trailing flag (e.g. `2`) is allowed and returned
+/// as `Some`; a second extra token is `UnexpectedToken`, a non-numeric
+/// flag is `InvalidNumber`.
 fn graphic_args(
     line_no: usize,
     keyword: &'static str,
@@ -318,7 +318,7 @@ fn graphic_args(
 ) -> Result<(LineStyle, [i32; 8], Option<i32>), Error> {
     let base = 1 + n_coords;
     if args.len() > base + 1 {
-        // `args.len() > base + 1` → Index `base + 1` ist gültig.
+        // `args.len() > base + 1` → index `base + 1` is valid.
         return Err(Error::UnexpectedToken {
             line: line_no,
             expected: String::from("end of line"),
@@ -359,18 +359,18 @@ fn graphic_args(
     Ok((style, coords, flag))
 }
 
-/// Parst ein Koordinaten-/Größen-Argument als `i32`.
+/// Parses a coordinate/size argument as `i32`.
 ///
-/// Parse- und Range-Fehler werden zu [Error::InvalidNumber] umgewandelt.
+/// Parse and range errors are converted to [Error::InvalidNumber].
 fn int32(line: usize, field: &str, tok: &str) -> Result<i32, Error> {
     tok.parse::<i32>()
         .map_err(|_| invalid_number(line, field, tok))
 }
 
-/// Prüft, dass eine Zeile exakt `n` Argumente (nach dem Keyword) hat.
+/// Checks that a line has exactly `n` arguments (after the keyword).
 ///
-/// Zu wenig → [Error::MissingField], zu viel → [Error::UnexpectedToken]
-/// (beide mit Zeilennummer).
+/// Too few → [Error::MissingField], too many → [Error::UnexpectedToken]
+/// (both with line number).
 fn expect_arg_count(
     line: usize,
     token: &'static str,
@@ -392,10 +392,10 @@ fn expect_arg_count(
     }
 }
 
-/// Bekannte Struktur-Keywords, die ein offenes Symbol schließen.
+/// Known structural keywords that close an open symbol.
 ///
-/// Alle anderen Keywords (z. B. `WINDOW`, `IOPIN`, `DATAFLAG`) bleiben
-/// im Symbol-Scope und werden roh (Roundtrip) abgelegt.
+/// All other keywords (e.g. `WINDOW`, `IOPIN`, `DATAFLAG`) stay in symbol
+/// scope and are stored raw (roundtrip).
 fn is_structural_keyword(keyword: &str) -> bool {
     matches!(
         keyword,
@@ -413,11 +413,11 @@ fn is_structural_keyword(keyword: &str) -> bool {
     )
 }
 
-/// Parst eine `WINDOW`-Zeile im Symbol-Scope
+/// Parses a `WINDOW` line in symbol scope
 /// (`<index> <x> <y> <name> <visible>`).
 ///
-/// Liefert `None` bei fehlerhafter Struktur (≠ 5 Felder oder
-/// nicht-numerische Werte) — die Zeile wird dann roh abgelegt.
+/// Returns `None` for malformed structure (≠ 5 fields or non-numeric
+/// values) — the line is then stored raw.
 fn window_spec<'a>(
     line_no: usize,
     mut tokens: impl Iterator<Item = &'a str>,
@@ -443,7 +443,7 @@ fn window_spec<'a>(
 mod tests {
     use super::*;
 
-    /// Erzeugt die `(Zeilennummer, Zeile)`-Paare eines Eingabe-Strings.
+    /// Builds the `(line_number, line)` pairs of an input string.
     fn lines_of<'a>(input: &'a str) -> impl Iterator<Item = (usize, String)> + 'a {
         input
             .split('\n')
@@ -451,12 +451,12 @@ mod tests {
             .map(|(i, l)| (i + 1, l.to_string()))
     }
 
-    /// Parst einen String direkt zu einem Schematic (Testkürzel).
+    /// Parses a string directly into a Schematic (test shorthand).
     fn parse(input: &str) -> Result<Schematic, Error> {
         parse_lines(lines_of(input))
     }
 
-    /// Zeilennummer eines zeilenbezogenen Fehlerwerts.
+    /// Line number of a line-based error value.
     fn err_line(err: &Error) -> usize {
         match err {
             Error::UnexpectedToken { line, .. }
@@ -468,7 +468,7 @@ mod tests {
         }
     }
 
-    /// `VERSION` speichert einfache Versionen und `Major.Minor`.
+    /// `VERSION` stores simple versions and `Major.Minor`.
     #[test]
     fn version_is_stored() {
         assert_eq!(parse("VERSION 4").unwrap().version.as_deref(), Some("4"));
@@ -478,7 +478,7 @@ mod tests {
         );
     }
 
-    /// `VERSION` mit mehr als einem Argument → `UnexpectedToken`.
+    /// `VERSION` with more than one argument → `UnexpectedToken`.
     #[test]
     fn version_rejects_extra_args() {
         let err = parse("VERSION 4 extra").unwrap_err();
@@ -486,7 +486,7 @@ mod tests {
         assert_eq!(err_line(&err), 1);
     }
 
-    /// `SHEET` füllt die Canvas-Definition.
+    /// `SHEET` fills in the canvas definition.
     #[test]
     fn sheet_is_stored() {
         assert_eq!(
@@ -499,7 +499,7 @@ mod tests {
         );
     }
 
-    /// `SHEET` mit zu wenigen Argumenten → `MissingField` mit Zeilennummer.
+    /// `SHEET` with too few arguments → `MissingField` with the line number.
     #[test]
     fn sheet_rejects_missing_args() {
         let err = parse("VERSION 4\nSHEET 1 880").unwrap_err();
@@ -507,7 +507,7 @@ mod tests {
         assert_eq!(err_line(&err), 2);
     }
 
-    /// `SHEET`: `page >= 1`, `width`/`height` nicht negativ.
+    /// `SHEET`: `page >= 1`, `width`/`height` not negative.
     #[test]
     fn sheet_validates_ranges() {
         assert!(matches!(
@@ -524,7 +524,7 @@ mod tests {
         ));
     }
 
-    /// `WIRE` füllt `wires`.
+    /// `WIRE` fills `wires`.
     #[test]
     fn wire_is_stored() {
         assert_eq!(
@@ -538,7 +538,7 @@ mod tests {
         );
     }
 
-    /// `WIRE` mit nicht-numerischer Koordinate → `InvalidNumber`.
+    /// `WIRE` with a non-numeric coordinate → `InvalidNumber`.
     #[test]
     fn wire_rejects_bad_number() {
         let err = parse("WIRE 1 2 abc 4").unwrap_err();
@@ -546,7 +546,7 @@ mod tests {
         assert_eq!(err_line(&err), 1);
     }
 
-    /// `FLAG` speichert den Namen, auch Ground `"0"`.
+    /// `FLAG` stores the name, including Ground `"0"`.
     #[test]
     fn flag_is_stored() {
         assert_eq!(
@@ -559,14 +559,14 @@ mod tests {
         );
     }
 
-    /// `FLAG` mit zu vielen Argumenten → `UnexpectedToken`.
+    /// `FLAG` with too many arguments → `UnexpectedToken`.
     #[test]
     fn flag_rejects_extra_args() {
         let err = parse("FLAG 160 96 Vin extra").unwrap_err();
         assert!(matches!(err, Error::UnexpectedToken { .. }));
     }
 
-    /// `BUSTAP` füllt `bustaps`.
+    /// `BUSTAP` fills `bustaps`.
     #[test]
     fn bustap_is_stored() {
         assert_eq!(
@@ -575,15 +575,14 @@ mod tests {
         );
     }
 
-    /// `BUSTAP` mit zu wenig Argumenten → `MissingField`.
+    /// `BUSTAP` with too few arguments → `MissingField`.
     #[test]
     fn bustap_rejects_missing_arg() {
         let err = parse("BUSTAP 160").unwrap_err();
         assert!(matches!(err, Error::MissingField { .. }));
     }
 
-    /// Gemischte Datei: Meta- und Topologie-Tokens landen in den richtigen
-    /// Feldern.
+    /// Mixed file: meta and topology tokens end up in the correct fields.
     #[test]
     fn mixed_meta_and_topology() {
         let s = parse(
@@ -605,7 +604,7 @@ mod tests {
         assert_eq!(s.bustaps, vec![Bustap { x: 320, y: 64 }]);
     }
 
-    /// SYMBOL + SYMATTR: Attribute hängen am Symbol, Werte sind verbatim.
+    /// SYMBOL + SYMATTR: attributes attach to the symbol; values are verbatim.
     #[test]
     fn symbol_collects_symattr() {
         let s = parse(
@@ -632,7 +631,7 @@ mod tests {
         );
     }
 
-    /// Zwei aufeinanderfolgende Symbole: Attribute mischen sich nicht.
+    /// Two consecutive symbols: attributes do not mix.
     #[test]
     fn symbols_do_not_mix_attributes() {
         let s = parse(
@@ -656,7 +655,7 @@ mod tests {
         );
     }
 
-    /// SYMBOL ohne Attribute → leere Attribut-Map.
+    /// SYMBOL without attributes → empty attribute map.
     #[test]
     fn symbol_without_attributes() {
         let s = parse("SYMBOL npn 80 40 R90").unwrap();
@@ -665,7 +664,7 @@ mod tests {
         assert_eq!(s.symbols[0].orientation, Orientation::R90);
     }
 
-    /// SYMBOL als letzte Zeile → EOF-Flush funktioniert.
+    /// SYMBOL as the last line → EOF flush works.
     #[test]
     fn eof_flushes_open_symbol() {
         let s = parse("SHEET 1 880 680\nSYMBOL res 160 96 R0\nSYMATTR InstName R9\n").unwrap();
@@ -676,22 +675,21 @@ mod tests {
         );
     }
 
-    /// `SYMATTR` ohne aktives SYMBOL → `OrphanedSymAttr` mit Zeilennummer.
+    /// `SYMATTR` without an active SYMBOL → `OrphanedSymAttr` with the line number.
     #[test]
     fn orphaned_symattr_is_an_error() {
         let err = parse("VERSION 4\nSYMATTR Value 1k").unwrap_err();
         assert!(matches!(err, Error::OrphanedSymAttr { line: 2 }));
     }
 
-    /// `SYMATTR` als erste Zeile → `OrphanedSymAttr` auf Zeile 1.
+    /// `SYMATTR` as the first line → `OrphanedSymAttr` on line 1.
     #[test]
     fn orphaned_symattr_first_line() {
         let err = parse("SYMATTR Value 1k").unwrap_err();
         assert!(matches!(err, Error::OrphanedSymAttr { line: 1 }));
     }
 
-    /// Bekannte Struktur-Zeilen (WIRE, SYMBOL, …) schließen das
-    /// offene Symbol.
+    /// Known structural lines (WIRE, SYMBOL, …) close the open symbol.
     #[test]
     fn non_symattr_lines_close_open_symbol() {
         let s = parse(
@@ -706,7 +704,7 @@ mod tests {
         assert_eq!(s.wires.len(), 1);
     }
 
-    /// SYMATTR-Werte behalten innere Leerzeichen (verbatim).
+    /// SYMATTR values keep inner whitespace (verbatim).
     #[test]
     fn symattr_value_keeps_inner_whitespace() {
         let s = parse("SYMBOL res 0 0 R0\nSYMATTR SpiceLine   model=ideal   temp=25\n").unwrap();
@@ -717,7 +715,7 @@ mod tests {
         );
     }
 
-    /// Duplizierte SYMATTR-Keys: letzter Wert gewinnt.
+    /// Duplicate SYMATTR keys: the last value wins.
     #[test]
     fn duplicate_symattr_keys_last_wins() {
         let s = parse("SYMBOL res 0 0 R0\nSYMATTR Value 1k\nSYMATTR Value 2k\n").unwrap();
@@ -726,7 +724,7 @@ mod tests {
         assert_eq!(sym.attributes.get("Value").map(String::as_str), Some("2k"));
     }
 
-    /// SYMBOL mit zu wenigen bzw. zu vielen Nachfolgern → Fehler.
+    /// SYMBOL with too few or too many trailing tokens → error.
     #[test]
     fn symbol_arg_count_is_enforced() {
         let err = parse("SYMBOL res 160 96").unwrap_err();
@@ -735,14 +733,14 @@ mod tests {
         assert!(matches!(err, Error::UnexpectedToken { .. }));
     }
 
-    /// Unbekannte Orientation → `InvalidToken` mit Zeilennummer.
+    /// Unknown orientation → `InvalidToken` with the line number.
     #[test]
     fn symbol_invalid_orientation() {
         let err = parse("SYMBOL res 160 96 R45").unwrap_err();
         assert!(matches!(err, Error::InvalidToken { line: 1, .. }));
     }
 
-    /// Alle 8 gültigen Orientation-Tokens parsen.
+    /// All 8 valid orientation tokens parse.
     #[test]
     fn all_orientations_parse() {
         for tok in ["R0", "R90", "R180", "R270", "M0", "M90", "M180", "M270"] {
@@ -752,7 +750,7 @@ mod tests {
         }
     }
 
-    /// `!`-Direktive: `is_command == true`, Text verbatim inkl. Präfix.
+    /// `!` directive: `is_command == true`, text verbatim including the prefix.
     #[test]
     fn text_command_directive() {
         let s = parse("TEXT 160 96 Left 4 !.tran 10m").unwrap();
@@ -766,7 +764,7 @@ mod tests {
         assert_eq!(text.text, "!.tran 10m");
     }
 
-    /// `;`-Kommentar → keine Kommandozeile.
+    /// `;` comment → not a command line.
     #[test]
     fn text_comment_is_not_command() {
         let s = parse("TEXT 0 0 Right 2 ; Anmerkung hier").unwrap();
@@ -776,7 +774,7 @@ mod tests {
         assert_eq!(text.text, "; Anmerkung hier");
     }
 
-    /// Freitext ohne Präfix → keine Kommandozeile.
+    /// Plain text without prefix → not a command line.
     #[test]
     fn text_plain_is_not_command() {
         let s = parse("TEXT 0 0 Center 1 some label").unwrap();
@@ -786,14 +784,14 @@ mod tests {
         assert_eq!(text.text, "some label");
     }
 
-    /// Mehrfach-Leerzeichen im Inhalt bleiben erhalten (verbatim).
+    /// Multiple spaces inside the content are preserved (verbatim).
     #[test]
     fn text_content_keeps_inner_whitespace() {
         let s = parse("TEXT 0 0 Left 1 a   b    c").unwrap();
         assert_eq!(s.texts[0].text, "a   b    c");
     }
 
-    /// `size` bzw. `content` fehlt → `MissingField` mit Zeilennummer.
+    /// `size` or `content` missing → `MissingField` with the line number.
     #[test]
     fn text_missing_fields() {
         let err = parse("VERSION 4\nTEXT 0 0 Left").unwrap_err();
@@ -803,14 +801,14 @@ mod tests {
         assert!(matches!(err, Error::MissingField { .. }));
     }
 
-    /// Ungültiges `align` → `InvalidToken` mit Zeilennummer.
+    /// Invalid `align` → `InvalidToken` with the line number.
     #[test]
     fn text_invalid_align() {
         let err = parse("TEXT 0 0 top 4 hello").unwrap_err();
         assert!(matches!(err, Error::InvalidToken { line: 1, .. }));
     }
 
-    /// Ungültiges `size` (nicht-numerisch bzw. `< 1`) → `InvalidNumber`.
+    /// Invalid `size` (non-numeric or `< 1`) → `InvalidNumber`.
     #[test]
     fn text_invalid_size() {
         assert!(matches!(
@@ -823,7 +821,7 @@ mod tests {
         ));
     }
 
-    /// Grafische Primitives: alle 4 Styles pro Primitive, Felder exakt.
+    /// Graphic primitives: all 4 styles per primitive, fields exact.
     #[test]
     fn line_all_styles() {
         for (tok, style) in [
@@ -847,7 +845,7 @@ mod tests {
         }
     }
 
-    /// `RECTANGLE` in allen 4 Styles (Koordinaten bleiben unverändert).
+    /// `RECTANGLE` in all 4 styles (coordinates stay unchanged).
     #[test]
     fn rectangle_all_styles() {
         for (tok, style) in [
@@ -871,7 +869,7 @@ mod tests {
         }
     }
 
-    /// `CIRCLE` in allen 4 Styles (Bounding-Box bleibt unverändert).
+    /// `CIRCLE` in all 4 styles (bounding box stays unchanged).
     #[test]
     fn circle_all_styles() {
         for (tok, style) in [
@@ -895,7 +893,7 @@ mod tests {
         }
     }
 
-    /// `ARC` in allen 4 Styles (8 Koordinaten exakt).
+    /// `ARC` in all 4 styles (8 coordinates exact).
     #[test]
     fn arc_all_styles() {
         for (tok, style) in [
@@ -923,8 +921,8 @@ mod tests {
         }
     }
 
-    /// ARC zu wenige Nachfolger → `MissingField`; die 9. Zahl ist das
-    /// optionale Schluss-Flag; die 10. Zahl → `UnexpectedToken`.
+    /// ARC with too few trailing tokens → `MissingField`; the 9th number is the
+    /// optional closing flag; the 10th number → `UnexpectedToken`.
     #[test]
     fn arc_arg_count_and_flag_are_enforced() {
         let err = parse("VERSION 4\nARC Normal 1 2 3 4 5 6 7").unwrap_err();
@@ -950,14 +948,14 @@ mod tests {
         assert!(matches!(err, Error::UnexpectedToken { line: 1, .. }));
     }
 
-    /// Ungültiger Style (`DottedD`) → `InvalidToken` mit Zeilennummer.
+    /// Invalid style (`DottedD`) → `InvalidToken` with the line number.
     #[test]
     fn graphics_invalid_style() {
         let err = parse("LINE DottedD 0 0 1 1").unwrap_err();
         assert!(matches!(err, Error::InvalidToken { line: 1, .. }));
     }
 
-    /// Negative Koordinaten werden akzeptiert (nur Syntax-Check).
+    /// Negative coordinates are accepted (syntax check only).
     #[test]
     fn graphics_accept_negative_coords() {
         let s = parse("RECTANGLE Bold -5 -10 -1 -1").unwrap();
@@ -974,8 +972,8 @@ mod tests {
         );
     }
 
-    /// Numerisches Schluss-Flag auf `LINE`/`RECTANGLE`/`CIRCLE` wird als
-    /// `flag: Some(..)` behalten (echte LTspice-Dateien schreiben z. B. 2/4).
+    /// A numeric closing flag on `LINE`/`RECTANGLE`/`CIRCLE` is kept as
+    /// `flag: Some(..)` (real LTspice files write e.g. 2/4).
     #[test]
     fn graphics_trailing_flags_are_kept() {
         let s = parse("LINE Normal 1 2 3 4 2\nRECTANGLE Dashed 0 0 5 5 4\nCIRCLE Bold 0 0 4 4 0")
@@ -1011,21 +1009,21 @@ mod tests {
         );
     }
 
-    /// Nicht-numerisches Schluss-Flag → `InvalidNumber` mit Zeilennummer.
+    /// Non-numeric closing flag → `InvalidNumber` with the line number.
     #[test]
     fn graphics_non_numeric_flag_is_invalid_number() {
         let err = parse("LINE Normal 1 2 3 4 abc").unwrap_err();
         assert!(matches!(err, Error::InvalidNumber { line: 1, .. }));
     }
 
-    /// Zwei zusätzliche Schluss-Tokens → `UnexpectedToken`.
+    /// Two extra trailing tokens → `UnexpectedToken`.
     #[test]
     fn graphics_two_trailing_tokens_are_rejected() {
         let err = parse("LINE Normal 1 2 3 4 2 3").unwrap_err();
         assert!(matches!(err, Error::UnexpectedToken { line: 1, .. }));
     }
 
-    /// Graphic-Zeile nach offenem SYMBOL schließt das Symbol.
+    /// A graphic line after an open SYMBOL closes the symbol.
     #[test]
     fn graphics_line_closes_open_symbol() {
         let s = parse("SYMBOL res 1 2 R0\nSYMATTR InstName R1\nLINE Normal 0 0 5 5\n").unwrap();
@@ -1037,7 +1035,7 @@ mod tests {
         assert_eq!(s.graphics.len(), 1);
     }
 
-    /// TEXT-Zeile nach offenem SYMBOL schließt das Symbol.
+    /// A TEXT line after an open SYMBOL closes the symbol.
     #[test]
     fn text_line_closes_open_symbol() {
         let s = parse(
@@ -1054,8 +1052,8 @@ mod tests {
         assert_eq!(s.texts.len(), 1);
     }
 
-    /// WINDOW-Zeilen zwischen SYMBOL und SYMATTR schließen das Symbol
-    /// nicht und landen typisiert in `Symbol.windows`.
+    /// WINDOW lines between SYMBOL and SYMATTR do not close the symbol and
+    /// land typed in `Symbol.windows`.
     #[test]
     fn window_lines_between_symbol_and_symattr() {
         let s = parse(
@@ -1096,8 +1094,8 @@ mod tests {
         assert!(s.extras.is_empty());
     }
 
-    /// Unbekannte Tokens zwischen SYMBOL und SYMATTR: kein Fehler,
-    /// roh in `Symbol.extras`.
+    /// Unknown tokens between SYMBOL and SYMATTR: no error, kept raw in
+    /// `Symbol.extras`.
     #[test]
     fn unknown_lines_in_symbol_scope_are_kept() {
         let s = parse(
@@ -1120,8 +1118,7 @@ mod tests {
         assert!(s.extras.is_empty());
     }
 
-    /// Unbekannte Zeilen ohne offenes Symbol landen roh in
-    /// `Schematic.extras`.
+    /// Unknown lines without an open symbol land raw in `Schematic.extras`.
     #[test]
     fn unknown_lines_outside_symbol_scope_are_kept() {
         let s = parse("IOPIN 16 32 left 255\nVERSION 4\nDATAFLAG 480 64 2\n").unwrap();
@@ -1130,8 +1127,8 @@ mod tests {
         assert_eq!(s.version.as_deref(), Some("4"));
     }
 
-    /// Fehlgeschaffene WINDOW im Symbol-Scope (≠ 5 Felder) → roh in
-    /// `Symbol.extras`, kein Fehler.
+    /// Malformed WINDOW in symbol scope (≠ 5 fields) → raw in
+    /// `Symbol.extras`, no error.
     #[test]
     fn malformed_window_is_kept_raw() {
         let s = parse("SYMBOL res 160 96 R0\nWINDOW 1 2 3\nSYMATTR InstName R1\n").unwrap();
@@ -1144,7 +1141,7 @@ mod tests {
         );
     }
 
-    /// WINDOW außerhalb des Symbol-Scope → roh in `Schematic.extras`.
+    /// WINDOW outside symbol scope → raw in `Schematic.extras`.
     #[test]
     fn window_outside_symbol_scope_is_kept_raw() {
         let s = parse("WINDOW 1 60 70 Value 1\nSYMBOL res 160 96 R0\n").unwrap();

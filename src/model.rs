@@ -1,71 +1,71 @@
-//! AST-Typen für LTspice-Schematics.
+//! AST types for LTspice schematics.
 //!
-//! Grundlage ist `ltspice_asc_format_specification.md` (Abschnitt 5);
-//! die dort dokumentierten bewussten Abweichungen stehen im Abschnitt
-//! "Model / AST" von `docs/documentation.md`.
+//! The basis is `ltspice_asc_format_specification.md` (section 5);
+//! the deliberate deviations documented there are listed in the
+//! "Model / AST" section of `docs/documentation.md`.
 
 use serde::Serialize;
 use std::collections::HashMap;
 
-/// Ein komplett geparstes LTspice-Schematic (`.asc`-Datei).
+/// A fully parsed LTspice schematic (`.asc` file).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Schematic {
-    /// Formatversion aus `VERSION`, z. B. `Some("4")`.
+    /// Format version from `VERSION`, e.g. `Some("4")`.
     pub version: Option<String>,
-    /// Seiten-/Canvas-Definition aus `SHEET`.
+    /// Page/canvas definition from `SHEET`.
     pub sheet: Option<Sheet>,
-    /// Leitungen (`WIRE`).
+    /// Wires (`WIRE`).
     pub wires: Vec<Wire>,
-    /// Named-Netze/Terminals (`FLAG`); `name == "0"` ist der Ground.
+    /// Named nets/terminals (`FLAG`); `name == "0"` is ground.
     pub flags: Vec<Flag>,
-    /// Bus-Anschlusspunkte (`BUSTAP`).
+    /// Bus tap points (`BUSTAP`).
     pub bustaps: Vec<Bustap>,
-    /// Bauteil-Symbole inkl. ihrer `SYMATTR`-Attribute.
+    /// Component symbols incl. their `SYMATTR` attributes.
     pub symbols: Vec<Symbol>,
-    /// Textblöcke (`TEXT`), inkl. SPICE-Direktiven und Kommentaren.
+    /// Text blocks (`TEXT`), incl. SPICE directives and comments.
     pub texts: Vec<TextDirective>,
-    /// Grafische (nicht-elektrische) Primitive.
+    /// Graphic (non-electrical) primitives.
     pub graphics: Vec<GraphicPrimitive>,
-    /// Unbekannte Zeilen ohne offenes Symbol (roh, Roundtrip-Erhaltung).
+    /// Unknown lines without an open symbol (raw, roundtrip preservation).
     pub extras: Vec<String>,
 }
 
-/// Seiten-/Canvas-Definition (`SHEET`).
+/// Page/canvas definition (`SHEET`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Sheet {
-    /// Seitennummer.
+    /// Page number.
     pub page: i32,
-    /// Canvas-Breite.
+    /// Canvas width.
     pub width: i32,
-    /// Canvas-Höhe.
+    /// Canvas height.
     pub height: i32,
 }
 
-/// Eine Leitung zwischen zwei Punkten (`WIRE`).
+/// A wire between two points (`WIRE`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Wire {
-    /// Startpunkt X.
+    /// Start point X.
     pub x1: i32,
-    /// Startpunkt Y.
+    /// Start point Y.
     pub y1: i32,
-    /// Endpunkt X.
+    /// End point X.
     pub x2: i32,
-    /// Endpunkt Y.
+    /// End point Y.
     pub y2: i32,
 }
 
-/// Named-Netz-Terminal (`FLAG`).
+/// Named-net terminal (`FLAG`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Flag {
     /// Position X.
     pub x: i32,
     /// Position Y.
     pub y: i32,
-    /// Name des Netzes; `"0"` ist der explizite Ground.
+    /// Name of the net; `"0"` is the explicit ground.
     pub name: String,
 }
 
-/// Bus-Anschlusspunkt (`BUSTAP`).
+/// Bus tap point (`BUSTAP`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Bustap {
     /// Position X.
@@ -74,66 +74,66 @@ pub struct Bustap {
     pub y: i32,
 }
 
-/// Ein Bauteil-Symbol inkl. Attributen.
+/// A component symbol incl. attributes.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Symbol {
-    /// Symbol-Typ (z. B. `res`, `cap`, `npn`).
+    /// Symbol type (e.g. `res`, `cap`, `npn`).
     pub name: String,
-    /// X der Ankerposition.
+    /// X of the anchor position.
     pub x: i32,
-    /// Y der Ankerposition.
+    /// Y of the anchor position.
     pub y: i32,
-    /// Rotation / Spiegelung.
+    /// Rotation / mirroring.
     pub orientation: Orientation,
-    /// `SYMATTR`-Attribute (z. B. `InstName`, `Value`, `SpiceLine`);
-    /// bei doppelmeldungen gilt der letzte Wert.
+    /// `SYMATTR` attributes (e.g. `InstName`, `Value`, `SpiceLine`);
+    /// for duplicates the last value wins.
     pub attributes: HashMap<String, String>,
-    /// Fenster-/Attribut-Anzeigeslots (`WINDOW`-Zeilen) im Symbol-Scope.
+    /// Window/attribute display slots (`WINDOW` lines) in symbol scope.
     pub windows: Vec<WindowSpec>,
-    /// Unbekannte Zeilen im Symbol-Scope (roh, Roundtrip-Erhaltung).
+    /// Unknown lines in symbol scope (raw, roundtrip preservation).
     pub extras: Vec<String>,
 }
 
-/// Fenster-/Attribut-Anzeigeslot im Symbol-Scope (`WINDOW`).
+/// Window/attribute display slot in symbol scope (`WINDOW`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WindowSpec {
-    /// Fenster-Index aus der `WINDOW`-Zeile.
+    /// Window index from the `WINDOW` line.
     pub index: i32,
-    /// X der Ankerposition.
+    /// X of the anchor position.
     pub x: i32,
-    /// Y der Ankerposition.
+    /// Y of the anchor position.
     pub y: i32,
-    /// Attribut-Name, das das Fenster anzeigt.
+    /// Attribute name that the window displays.
     pub name: String,
-    /// Sichtbarkeits-Flag wie in der Datei (`0`/`1`).
+    /// Visibility flag as in the file (`0`/`1`).
     pub visible: i32,
 }
 
-/// Rotation / Spiegelung eines Symbols (Spez. §2).
+/// Rotation / mirroring of a symbol (spec. §2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Orientation {
-    /// Keine Rotation (0°).
+    /// No rotation (0°).
     R0,
-    /// 90° im Uhrzeigersinn.
+    /// 90° clockwise.
     R90,
     /// 180°.
     R180,
-    /// 270° im Uhrzeigersinn.
+    /// 270° clockwise.
     R270,
-    /// Horizontal gespiegelt, keine Rotation.
+    /// Mirrored horizontally, no rotation.
     M0,
-    /// Horizontal gespiegelt, dann 90° im Uhrzeigersinn.
+    /// Mirrored horizontally, then 90° clockwise.
     M90,
-    /// Horizontal gespiegelt, dann 180°.
+    /// Mirrored horizontally, then 180°.
     M180,
-    /// Horizontal gespiegelt, dann 270° im Uhrzeigersinn.
+    /// Mirrored horizontally, then 270° clockwise.
     M270,
 }
 
 impl Orientation {
-    /// Erzeugt eine [Orientation] aus einem Token (`R0`, `M270`, …).
+    /// Creates an [Orientation] from a token (`R0`, `M270`, …).
     ///
-    /// Liefert `None` für unbekannte Tokens.
+    /// Returns `None` for unknown tokens.
     pub fn from_token(token: &str) -> Option<Self> {
         Some(match token {
             "R0" => Self::R0,
@@ -149,27 +149,27 @@ impl Orientation {
     }
 }
 
-/// Ein Textblock (`TEXT`).
+/// A text block (`TEXT`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TextDirective {
     /// Position X.
     pub x: i32,
     /// Position Y.
     pub y: i32,
-    /// Ausrichtung (`Left`, `Center`, `Right`).
+    /// Alignment (`Left`, `Center`, `Right`).
     pub align: String,
-    /// Schriftgröße (typisch 1–4).
+    /// Font size (typically 1–4).
     pub size: i32,
-    /// `true`, wenn der Text mit `!` beginnt (SPICE-Direktive).
+    /// `true` if the text starts with `!` (SPICE directive).
     pub is_command: bool,
-    /// Der vollständige Text inkl. `!`/`;`-Präfix.
+    /// The full text incl. the `!`/`;` prefix.
     pub text: String,
 }
 
 impl LineStyle {
-    /// Erzeugt einen [LineStyle] aus einem Token (`Normal`, `Bold`, …).
+    /// Creates a [LineStyle] from a token (`Normal`, `Bold`, …).
     ///
-    /// Liefert `None` für unbekannte Tokens.
+    /// Returns `None` for unknown tokens.
     pub fn from_token(token: &str) -> Option<Self> {
         Some(match token {
             "Normal" => Self::Normal,
@@ -181,90 +181,90 @@ impl LineStyle {
     }
 }
 
-/// Strichstil für grafische Primitive.
+/// Line style for graphic primitives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum LineStyle {
-    /// Durchgezogene, dünne Linie.
+    /// Solid, thin line.
     Normal,
-    /// Gestrichelte Linie.
+    /// Dotted line.
     Dotted,
-    /// Strichpunktierte Linie.
+    /// Dashed line.
     Dashed,
-    /// Durchgezogene, dicke Linie.
+    /// Solid, thick line.
     Bold,
 }
 
-/// Grafische (nicht-elektrische) Primitive
+/// Graphic (non-electrical) primitives
 /// (`LINE`, `RECTANGLE`, `CIRCLE`, `ARC`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum GraphicPrimitive {
-    /// Gerade Linie.
+    /// Straight line.
     Line {
-        /// Strichstil.
+        /// Line style.
         style: LineStyle,
-        /// Startpunkt X.
+        /// Start point X.
         x1: i32,
-        /// Startpunkt Y.
+        /// Start point Y.
         y1: i32,
-        /// Endpunkt X.
+        /// End point X.
         x2: i32,
-        /// Endpunkt Y.
+        /// End point Y.
         y2: i32,
-        /// Optionales numerisches Schluss-Flag (z. B. `2`), `None` = nicht vorhanden.
+        /// Optional numeric trailing flag (e.g. `2`), `None` = not present.
         flag: Option<i32>,
     },
-    /// Rechteck; Eckpunkte so wie in der Datei (keine Normalisierung,
-    /// das bleibt Aufgabe des Renderer-Layers).
+    /// Rectangle; corner points as in the file (no normalization,
+    /// that remains the renderer layer's job).
     Rectangle {
-        /// Strichstil.
+        /// Line style.
         style: LineStyle,
-        /// Ecke 1 X.
+        /// Corner 1 X.
         x1: i32,
-        /// Ecke 1 Y.
+        /// Corner 1 Y.
         y1: i32,
-        /// Ecke 2 X.
+        /// Corner 2 X.
         x2: i32,
-        /// Ecke 2 Y.
+        /// Corner 2 Y.
         y2: i32,
-        /// Optionales numerisches Schluss-Flag (z. B. `2`), `None` = nicht vorhanden.
+        /// Optional numeric trailing flag (e.g. `2`), `None` = not present.
         flag: Option<i32>,
     },
-    /// Kreis/Ellipse, angegeben durch Bounding-Box.
+    /// Circle/ellipse, specified by bounding box.
     Circle {
-        /// Strichstil.
+        /// Line style.
         style: LineStyle,
-        /// Ecke 1 X.
+        /// Corner 1 X.
         x1: i32,
-        /// Ecke 1 Y.
+        /// Corner 1 Y.
         y1: i32,
-        /// Ecke 2 X.
+        /// Corner 2 X.
         x2: i32,
-        /// Ecke 2 Y.
+        /// Corner 2 Y.
         y2: i32,
-        /// Optionales numerisches Schluss-Flag (z. B. `4`), `None` = nicht vorhanden.
+        /// Optional numeric trailing flag (e.g. `4`), `None` = not present.
         flag: Option<i32>,
     },
-    /// Elliptischer Bogen: Bounding-Box plus Start-/Endray-Punkte.
+    /// Elliptical arc: bounding box plus start/end ray points.
     Arc {
-        /// Strichstil.
+        /// Line style.
         style: LineStyle,
-        /// Bounding-Box, Ecke 1 X.
+        /// Bounding box, corner 1 X.
         x1: i32,
-        /// Bounding-Box, Ecke 1 Y.
+        /// Bounding box, corner 1 Y.
         y1: i32,
-        /// Bounding-Box, Ecke 2 X.
+        /// Bounding box, corner 2 X.
         x2: i32,
-        /// Bounding-Box, Ecke 2 Y.
+        /// Bounding box, corner 2 Y.
         y2: i32,
-        /// Startray-Punkt X.
+        /// Start ray point X.
         x3: i32,
-        /// Startray-Punkt Y.
+        /// Start ray point Y.
         y3: i32,
-        /// Endray-Punkt X.
+        /// End ray point X.
         x4: i32,
-        /// Endray-Punkt Y.
+        /// End ray point Y.
         y4: i32,
-        /// Optionales numerisches Schluss-Flag, `None` = nicht vorhanden.
+        /// Optional numeric trailing flag, `None` = not present.
         flag: Option<i32>,
     },
 }

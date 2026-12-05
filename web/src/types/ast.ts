@@ -1,16 +1,16 @@
 /**
- * TypeScript-Abbild des Schematic-ASTs (JSON-Vertrag der WASM-API `parse`).
- * Entspricht exakt den Serialisierungs-Feldern in `src/model.rs`.
+ * TypeScript mirror of the schematic AST (JSON contract of the WASM API `parse`).
+ * Corresponds exactly to the serialization fields in `src/model.rs`.
  */
 
-/** Seiten-/Canvas-Definition (`SHEET`). */
+/** Page/canvas definition (`SHEET`). */
 export interface Sheet {
   page: number;
   width: number;
   height: number;
 }
 
-/** Eine Leitung zwischen zwei Punkten (`WIRE`). */
+/** A wire between two points (`WIRE`). */
 export interface Wire {
   x1: number;
   y1: number;
@@ -18,34 +18,34 @@ export interface Wire {
   y2: number;
 }
 
-/** Named-Netz-Terminal (`FLAG`). */
+/** Named-net terminal (`FLAG`). */
 export interface Flag {
   x: number;
   y: number;
   name: string;
 }
 
-/** Bus-Anschlusspunkt (`BUSTAP`). */
+/** Bus tap point (`BUSTAP`). */
 export interface Bustap {
   x: number;
   y: number;
 }
 
-/** Symbol-Orientierung (LTspice-Notation `R<n>` / `M<n>`). */
+/** Symbol orientation (LTspice notation `R<n>` / `M<n>`). */
 export type Orientation = 'R0' | 'R90' | 'R180' | 'R270' | 'M0' | 'M90' | 'M180' | 'M270';
 
-/** Ein Bauteil-Symbol inkl. Attributen. */
+/** A component symbol incl. attributes. */
 export interface Symbol {
   name: string;
   x: number;
   y: number;
   orientation: Orientation;
   attributes: Record<string, string>;
-  /** `WINDOW`-Slots der Instanz (`Symbol.windows` im Rust-AST); leer wenn keine. */
+  /** `WINDOW` slots of the instance (`Symbol.windows` in the Rust AST); empty if none. */
   windows: WindowSpec[];
 }
 
-/** Text-/Kommando-Anweisung (`TEXT`). */
+/** Text/command directive (`TEXT`). */
 export interface TextDirective {
   x: number;
   y: number;
@@ -55,16 +55,16 @@ export interface TextDirective {
   text: string;
 }
 
-/** Strichstil. */
+/** Line style. */
 export type LineStyle = 'Normal' | 'Bold' | 'Dashed' | 'Dotted';
 
 interface GraphicBase {
   style: LineStyle;
-  /** Optionales numerisches Schluss-Flag der Quellzeile (`.asc`/`.asy`); `null` wenn nicht vorhanden. */
+  /** Optional numeric trailing flag of the source line (`.asc`/`.asy`); `null` if not present. */
   flag?: number | null;
 }
 
-/** Linien-Primitive. */
+/** Line primitives. */
 export interface LineGraphic extends GraphicBase {
   x1: number;
   y1: number;
@@ -72,7 +72,7 @@ export interface LineGraphic extends GraphicBase {
   y2: number;
 }
 
-/** Rechteck-Primitive (Diagonalendpunkten zugeordnet). */
+/** Rectangle primitives (assigned by diagonal endpoints). */
 export interface RectangleGraphic extends GraphicBase {
   x1: number;
   y1: number;
@@ -80,7 +80,7 @@ export interface RectangleGraphic extends GraphicBase {
   y2: number;
 }
 
-/** Kreis-/Ellipse-Primitive. */
+/** Circle/ellipse primitives. */
 export interface CircleGraphic extends GraphicBase {
   x1: number;
   y1: number;
@@ -88,7 +88,7 @@ export interface CircleGraphic extends GraphicBase {
   y2: number;
 }
 
-/** Bogen-Primitive. */
+/** Arc primitives. */
 export interface ArcGraphic extends GraphicBase {
   x1: number;
   y1: number;
@@ -101,7 +101,7 @@ export interface ArcGraphic extends GraphicBase {
 }
 
 /**
- * Extern getaggtes Enum: genau eins der Schlüssel ist gesetzt
+ * Externally tagged enum: exactly one of the keys is set
  * (`{"Line": {…}}`, `{"Rectangle": {…}}`, …).
  */
 export type GraphicPrimitive =
@@ -110,7 +110,7 @@ export type GraphicPrimitive =
   | { Circle: CircleGraphic }
   | { Arc: ArcGraphic };
 
-/** Das komplette Schematic (Wurzel-Objekt des JSON-ASTs). */
+/** The complete schematic (root object of the JSON AST). */
 export interface Schematic {
   version: string | null;
   sheet: Sheet | null;
@@ -122,32 +122,32 @@ export interface Schematic {
   graphics: GraphicPrimitive[];
 }
 
-/** Fenster-/Attribut-Anzeigeslot (`WINDOW`), identisch in `.asc` und `.asy`. */
+/** Window/attribute display slot (`WINDOW`), identical in `.asc` and `.asy`. */
 export interface WindowSpec {
   index: number;
   x: number;
   y: number;
-  /** Attribut-/Justifikation-TOKEN verbatim (`name`). */
+  /** Attribute/justification TOKEN verbatim (`name`). */
   name: string;
-  /** Sichtbarkeits-Flag wie in der Datei. */
+  /** Visibility flag as in the file. */
   visible: number;
 }
 
-/** `.asy`-`TEXT` (Abschnitt „Symbol-Rendering (.asy)", JSON `AsySymbol`). */
+/** `.asy` `TEXT` (section "Symbol Rendering (.asy)", JSON `AsySymbol`). */
 export interface AsyText {
   x: number;
   y: number;
-  /** LTspice-Justification verbatim (`Left`, `Center`, `VLeft`, …). */
+  /** LTspice justification verbatim (`Left`, `Center`, `VLeft`, …). */
   justification: string;
-  /** Textinhalt verbatim. */
+  /** Text content verbatim. */
   text: string;
 }
 
-/** `.asy`-`PIN`; `name` fehlt im JSON, wenn die `PIN`-Zeile keinen Namen hatte. */
+/** `.asy` `PIN`; `name` is missing in the JSON if the `PIN` line had no name. */
 export interface AsyPin {
   x: number;
   y: number;
-  /** PIN-Justification verbatim (Korpus: `NONE`). */
+  /** PIN justification verbatim (corpus: `NONE`). */
   justification: string;
   offset: number;
   name?: string;
@@ -155,14 +155,14 @@ export interface AsyPin {
 }
 
 /**
- * Geparstes LTspice-Symbol (`.asy`); JSON-Vertrag der WASM-API
- * `parse_asy` (Abschnitt „Symbol-Rendering (.asy)").
+ * Parsed LTspice symbol (`.asy`); JSON contract of the WASM API
+ * `parse_asy` (section "Symbol Rendering (.asy)").
  */
 export interface AsySymbol {
   version: string;
-  /** `SYMBOLTYPE`-Token verbatim (`"CELL"`/`"BLOCK"`), `null` wenn nicht vorhanden. */
+  /** `SYMBOLTYPE` token verbatim (`"CELL"`/`"BLOCK"`), `null` if not present. */
   symbolType: string | null;
-  /** `SYMATTR`-Paare verbatim (`Value`, `Prefix`, …). */
+  /** `SYMATTR` pairs verbatim (`Value`, `Prefix`, …). */
   properties: Record<string, string>;
   windows: WindowSpec[];
   graphics: GraphicPrimitive[];

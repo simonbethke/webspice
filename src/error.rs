@@ -1,92 +1,103 @@
-//! Fehler-Typ für das Lesen und Parcen von LTspice `.asc`-Dateien.
+//! Error type for reading and parsing LTspice `.asc` files.
 
-/// Fehler, die beim Lesen oder Parcen einer `.asc`- oder `.asy`-Datei
-/// auftreten.
+/// Errors that occur while reading, parsing, or simulating (`.op` via `rgspice`,
+/// task 33).
 ///
-/// Alle Varianten, die sich auf eine Zeile beziehen, enthalten die
-/// 1-basierte Zeilennummer; der `Display`-String beginnt dann mit `line <n>`.
+/// All variants that refer to a line carry the 1-based line number; the
+/// `Display` string then starts with `line <n>`.
+/// [`Error::Simulation`] carries the line info (if present) in the message
+/// itself.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// Ein unerwartetes Token wurde an einer Position gefunden, an der etwas
-    /// anderes erwartet wurde.
+    /// An unexpected token was found at a position where something else
+    /// was expected.
     #[error("line {line}: unexpected token {found:?}, expected {expected:?}")]
     UnexpectedToken {
-        /// Zeilennummer (1-basiert)
+        /// Line number (1-based)
         line: usize,
-        /// Erwarteter Wert bzw. Kontext (z. B. `Zeilenende`), frei formulierbar
+        /// Expected value or context (e.g. end of line), freely phrased
         expected: String,
-        /// Tatsächlich gefundener Token
+        /// Token actually found
         found: String,
     },
 
-    /// Ein benötigtes Feld bzw. Token fehlt.
+    /// A required field or token is missing.
     #[error("line {line}: {token}: missing field {field:?}")]
     MissingField {
-        /// Zeilennummer (1-basiert)
+        /// Line number (1-based)
         line: usize,
-        /// Betroffenes Zeilen-Keyword, z. B. `"WIRE"`
+        /// Affected line keyword, e.g. `"WIRE"`
         token: &'static str,
-        /// Name des fehlenden Feldes
+        /// Name of the missing field
         field: String,
     },
 
-    /// Ein Zahlenwert war kein gültiger `i32`-Wert (oder außerhalb des Range).
+    /// A numeric value was not a valid `i32` value (or out of range).
     #[error("line {line}: invalid number {found:?} for field {field:?}")]
     InvalidNumber {
-        /// Zeilennummer (1-basiert)
+        /// Line number (1-based)
         line: usize,
-        /// Name des Feldes
+        /// Name of the field
         field: String,
-        /// Raw Token, der gefunden wurde
+        /// Raw token that was found
         found: String,
     },
 
-    /// Ein Singleton-Token ist semantisch ungültig
+    /// A singleton token is semantically invalid
     /// (Orientation, LineStyle, Alignment).
     #[error("line {line}: {token}: invalid {field} {found:?}")]
     InvalidToken {
-        /// Zeilennummer (1-basiert)
+        /// Line number (1-based)
         line: usize,
-        /// Betroffenes Zeilen-Keyword
+        /// Affected line keyword
         token: &'static str,
-        /// Feld, z. B. `"orientation"`
+        /// Field, e.g. `"orientation"`
         field: String,
-        /// Gefundener Token
+        /// Token found
         found: String,
     },
 
-    /// `SYMATTR` ohne vorher aktives `SYMBOL`.
+    /// `SYMATTR` without a preceding active `SYMBOL`.
     #[error("line {line}: SYMATTR without a preceding SYMBOL")]
     OrphanedSymAttr {
-        /// Zeilennummer (1-basiert)
+        /// Line number (1-based)
         line: usize,
     },
 
-    /// `.asy`: Die erste nicht-leere Zeile ist keine `Version`-Zeile
-    /// (leere Datei: Zeile 1).
+    /// `.asy`: The first non-empty line is not a `Version` line
+    /// (empty file: line 1).
     #[error("line {line}: missing required Version line")]
     MissingVersion {
-        /// Zeilennummer (1-basiert) der ersten nicht-leeren Zeile
+        /// Line number (1-based) of the first non-empty line
         line: usize,
     },
 
-    /// `.asy`: `PINATTR` ohne vorhergehendes `PIN`.
+    /// `.asy`: `PINATTR` without a preceding `PIN`.
     #[error("line {line}: PINATTR without a preceding PIN")]
     OrphanedPinAttr {
-        /// Zeilennummer (1-basiert)
+        /// Line number (1-based)
         line: usize,
     },
 
-    /// Dateisystem-Fehler beim Einlesen der Datei.
+    /// Filesystem error while reading the file.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 
-    /// JSON-Serialisierungs-Fehler.
+    /// JSON serialization error.
     ///
-    /// In der Praxis nicht erreichbar (alle AST-Typen sind serialisierbar);
-    /// vorhanden, damit `schematic_to_json` ohne `unwrap()` auskommen kann.
+    /// Not reachable in practice (all AST types are serializable);
+    /// present so that `schematic_to_json` can get by without `unwrap()`.
     #[error("json: {0}")]
     Json(#[from] serde_json::Error),
+
+    /// Task 33: `rgspice` simulation error.
+    ///
+    /// The string carries the stable English rgspice message verbatim
+    /// (possibly incl. ` (line N)`); `Display` = `simulation: <message>`.
+    /// No separate line field — the line (if present) is part of the
+    /// message.
+    #[error("simulation: {0}")]
+    Simulation(String),
 }
 
 #[cfg(test)]
@@ -101,7 +112,7 @@ mod tests {
         );
     }
 
-    /// Alle zeilenbezogenen Varianten zeigen die Zeilennummer.
+    /// All line-related variants show the line number.
     #[test]
     fn display_contains_line_numbers() {
         assert_line_number(
@@ -140,15 +151,20 @@ mod tests {
         assert_line_number(&Error::OrphanedSymAttr { line: 9 }, 9);
     }
 
-    /// Varianten ohne Zeilennummer sind trotzdem sinnvoll darstellbar.
+    /// Variants without a line number are still sensibly displayable.
     #[test]
     fn non_line_variants_display() {
         assert!(!Error::Io(std::io::Error::other("boom"))
             .to_string()
             .is_empty());
-        // `serde_json::Error` ist nicht direkt konstruierbar — aus ungültigem
-        // JSON erzeugen.
+        // `serde_json::Error` cannot be constructed directly — produce it
+        // from invalid JSON.
         let serde_err = serde_json::from_str::<serde_json::Value>("not json").unwrap_err();
         assert!(Error::Json(serde_err).to_string().starts_with("json: "));
+        let sim = Error::Simulation("no analysis specified (line 2)".to_string());
+        assert_eq!(
+            sim.to_string(),
+            "simulation: no analysis specified (line 2)"
+        );
     }
 }

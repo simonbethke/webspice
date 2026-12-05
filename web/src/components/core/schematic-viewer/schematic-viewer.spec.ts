@@ -1,61 +1,61 @@
 /**
- * Spezifikation für <schematic-viewer> — Task 17 (Pan 1:1) + Task 19
- * (freies Drag ohne Space-Gating) + Task 25 (Start-Erlebnis: Splash +
- * Setup-Wizard + No-File; löst Task 23 ab) + Task 21 (2-Finger-Pinch-Zoom
- * auf Touch) + Task 22 (Menüleiste + Settings-Fenster), zugehörig
- * zu `schematic-viewer.tsx`.
+ * Specification for <schematic-viewer> — Task 17 (pan 1:1) + Task 19
+ * (free drag without Space gating) + Task 25 (start experience: splash +
+ * setup wizard + no-file; replaces Task 23) + Task 21 (2-finger pinch zoom
+ * on touch) + Task 22 (menubar + Settings window), belonging
+ * to `schematic-viewer.tsx`.
  *
- * Abgedeckte Required-Test-Cases (docs „Required test cases"):
- * - Freier Pan-Start/Ende: Button 0 (Maus/Stift/Touch) startet den Pan
- *   ohne Space, Buttons 1/2 nicht, `pointerup` beendet ihn;
- * - 1:1-Pann: 100 px Drag ⇒ Δt = 50 (k=2, S=2) bzw. Δt = 100 (S=1)
- *   (jeweils ohne Space);
- * - Zoom-Ziel: Anker fix (k 1→2→4, `zoomTarget`), Clamping bei k 0.1/50;
- * - Start-Erlebnis (Task 25): Splash zeigt am App-Start **immer** auf
- *   (Hero `splash/splash.png`, Name „webspice" + Claim, „Schematic
- *   öffnen"/„Bibliothek einrichten"/„Später"); Setup-Wizard darüber,
- *   wenn keine Bibliothek (3 Schritte; „Import starten" erst mit
- *   gewählter Quelle; Zip-Choice startet sofort; Erfolg → Auto-Close
- *   nach ~1,2 s; Fehler → Schritt-3-Fehler-Zeile + Haupt-Fehler-Panel);
- *   „Später" beendet das Erlebnis (session-only); No-File-Wasserzeichen
- *   „keine Datei geladen" offen, sobald das Erlebnis zu ist und keine
- *   Schematic geladen; Picker-Abort (Schritt 2) ohne Fehler; kein
- *   Auto-Reopen nach „Bibliothek entfernen" (Setup-Button wird wieder
- *   sichtbar); „Schematic öffnen" klickt das versteckte `.asc`-Input;
- * - Menüleiste + Settings (Task 22, Task 29): Titel-Klick toggelt
- *   das Menü,
- *   Klick außerhalb (.canvas) und Escape schließen; „Open…"/
- *   „Open Symbol…“ klicken das versteckte `.asc`/`.asy`-Input;
- *   „Settings…“ öffnet das Settings-Fenster (Status inkl. Importdatum
- *   bzw. `keine Symbol-Bibliothek`), Escape/„Schließen“ schließen —
- *   Backdrop-Klick nicht; „Datei importieren…“ (`.zip`/`.json`,
- *   Routing per Dateiendung)/„Verzeichnis…“/„Bibliothek entfernen“
- *   (abgesetzte Row) fahren die bestehenden Import-/Cache-Pfade;
- *   Help → „Info“ öffnet/schließt das Info-Fenster.
-  * - Dialog-Header (Task 28): alle 4 Dialoge (Settings, Bibliothek,
-  *   Info, Wizard) haben eine `.dialog-header` (Titel + ✕
-  *   `aria-label="Schließen"`); ✕ **und** Footer-„Schließen“ schließen
-  *   (Wizard-✕ lässt das Splash offen); Drag über den Header (Button 0,
-  *   nicht auf ✕) verschiebt die Karte per `translate3d` (clamp an die
-  *   Overlay-Grenzen, zweiter Drag setzt fort), `pointercancel` beendet,
-  *   Offset-Reset beim Schließen (Reopen → zentriert); Splash ohne
-  *   Header/✕ (fix zentriert).
-  * - Plan-Grid (Task 30): das Grid-`<rect>` deckt die gesamte
-  *   sichtbare Canvas-Fläche — gestubbeltes `getBoundingClientRect()`:
-  *   Hochkant-Element (300×500, vb 100×100, k=1, t=0) → h ≈ 250,
-  *   y ≈ −75 (Letterbox, statt 150/−25); jsdom-0×0 → Fallback
-  *   150×150 (altes Verhalten); `window`-resize nach Größen-Stub-
-  *   Wechsel (500×300) → w ≈ 250, h ≈ 150.
+ * Covered Required-Test-Cases (docs „Required test cases"):
+ * - Free pan start/end: Button 0 (mouse/stylus/touch) starts the pan
+ *   without Space, Buttons 1/2 do not, `pointerup` ends it;
+ * - 1:1-panning: 100 px drag ⇒ Δt = 50 (k=2, S=2) resp. Δt = 100 (S=1)
+ *   (each without Space);
+ * - Zoom target: anchor fixed (k 1→2→4, `zoomTarget`), clamping at k 0.1/50;
+ * - Start experience (Task 25): Splash shows at app start **always** on top
+ *   (Hero `splash/splash.png`, name „webspice" + claim, „Schematic
+ *   öffnen"/„Bibliothek einrichten"/„Später"); setup wizard above it,
+ *   if no library (3 steps; „Import starten" only with
+ *   selected source; Zip choice starts immediately; success → auto-close
+ *   after ~1.2 s; error → step-3 error line + main error panel);
+ *   „Später" ends the experience (session-only); No-File watermark
+ *   „keine Datei geladen" open, as soon as the experience is closed and no
+ *   schematic is loaded; picker abort (step 2) without error; no
+ *   auto-reopen after „Bibliothek entfernen" (setup button becomes visible
+ *   again); „Schematic öffnen" clicks the hidden `.asc` input;
+ * - Menubar + Settings (Task 22, Task 29): title click toggles
+ *   the menu,
+ *   click outside (.canvas) and Escape close; „Open…"/
+ *   „Open Symbol…" click the hidden `.asc`/`.asy` input;
+ *   „Settings…" opens the Settings window (status incl. import date
+ *   resp. `keine Symbol-Bibliothek`), Escape/„Schließen" close —
+ *   backdrop click does not; „Datei importieren…" (`.zip`/`.json`,
+ *   routing per file extension)/„Verzeichnis…"/„Bibliothek entfernen"
+ *   (separated row) drive the existing import/cache paths;
+ *   Help → „Info" opens/closes the Info window.
+  * - Dialog header (Task 28): all 4 dialogs (Settings, Library,
+  *   Info, Wizard) have a `.dialog-header` (title + ✕
+  *   `aria-label="Schließen"`); ✕ **and** footer „Schließen" close
+  *   (wizard ✕ leaves the Splash open); drag over the header (Button 0,
+  *   not on ✕) moves the card via `translate3d` (clamped to the
+  *   overlay bounds, second drag continues), `pointercancel` ends,
+  *   offset reset on close (reopen → centered); Splash without
+  *   header/✕ (fixed centered).
+  * - Plan grid (Task 30): the grid `<rect>` covers the entire
+  *   visible canvas area — stubbed `getBoundingClientRect()`:
+  *   portrait element (300×500, vb 100×100, k=1, t=0) → h ≈ 250,
+  *   y ≈ −75 (letterbox, instead of 150/−25); jsdom 0×0 → fallback
+  *   150×150 (old behavior); `window`-resize after size-stub
+  *   change (500×300) → w ≈ 250, h ≈ 150.
  *
- * Die Komponente rendert kein Schematic im Test (keine `.asc`), daher
- * ist `viewportEl` `null` und `applyTransform()` eine No-Op — die Tests
- * prüfen die Zustände `k`/`tx`/`ty` (Source of Truth) statt des
- * DOM-Transforms. Private Methoden/Fields werden über einen
- * dokumentierten Cast auf `SpecPage.rootInstance` erreicht (kein `any`).
+ * The component renders no schematic in the test (no `.asc`), therefore
+ * `viewportEl` is `null` and `applyTransform()` is a no-op — the tests
+ * check the states `k`/`tx`/`ty` (source of truth) instead of the
+ * DOM transform. Private methods/fields are reached via a
+ * documented cast on `SpecPage.rootInstance` (no `any`).
  */
 import { deflateRawSync } from 'zlib';
 import { newSpecPage, SpecPage } from '@stencil/core/testing';
-import { AsySymbol } from '../../../types/ast';
+import { AsySymbol, Schematic } from '../../../types/ast';
 import {
   LibraryMeta,
   StoredSymbol,
@@ -65,7 +65,7 @@ import {
 import * as wasmApi from '../../../wasm';
 import { SchematicViewer } from './schematic-viewer';
 
-/** Zustand + private Handler des <schematic-viewer> (Task 17/19/21). */
+/** State + private handlers of <schematic-viewer> (Task 17/19/21). */
 interface Viewer {
   k: number;
   tx: number;
@@ -79,25 +79,29 @@ interface Viewer {
   onPointerUp: (ev: PointerEvent) => void;
   onPointerCancel: (ev: PointerEvent) => void;
   zoomAt: (c: { x: number; y: number }, factor: number) => void;
-  /** Task 30: Plan-Grid (private Fields/Methoden, hier getippt). */
+  /** Task 30: plan grid (private fields/methods, typed here). */
   svgEl: SVGSVGElement | null;
   gridRectEl: SVGRectElement | null;
   installPlanGrid: () => void;
   applyGridRect: () => void;
   onWindowResize: () => void;
+  /** Bugfix 2026-12-04: Symbol-Auflösungsstatus (privat, hier typisiert). */
+  ast: Schematic | null;
+  symbols: Map<string, AsySymbol>;
+  resolution: () => { resolved: number; total: number };
 }
 
-/** `rootInstance` auf den Viewer-Zustand tippen (kein `any`). */
+/** Type `rootInstance` as the viewer state (no `any`). */
 function viewer(page: SpecPage): Viewer {
   return page.rootInstance as unknown as Viewer;
 }
 
-/** Das <svg> der Komponente (im Shadow-Root). */
+/** The component's <svg> (in the shadow root). */
 function svgOf(page: SpecPage): SVGSVGElement {
   return page.root.shadowRoot!.querySelector('svg')!;
 }
 
-/** Pointer-Ereignis fälschen (Minimales: `onPointerDown/Move/Up/Cancel` lesen nur diese Felder). */
+/** Fake a pointer event (minimal: `onPointerDown/Move/Up/Cancel` only read these fields). */
 function pointer(opts: {
   pointerType?: string;
   button?: number;
@@ -193,8 +197,8 @@ describe('<schematic-viewer> Task 17: 1:1-Pann (Maus = Inhalt)', () => {
     const p = await page();
     const v = viewer(p);
     const svg = svgOf(p);
-    // Mock-SVG: `getScreenCTM()` liefert eine Identität; wir setzen die
-    // CTM-Skala auf 2 (viewBox→Screen) — die Pan-Pfad liest nur `ctm.a`/`ctm.c`.
+    // Mock SVG: `getScreenCTM()` returns an identity; we set the
+    // CTM scale to 2 (viewBox→Screen) — the pan path only reads `ctm.a`/`ctm.c`.
     (
       svg as unknown as {
         getScreenCTM: () => { a: number; b: number; c: number; d: number; e: number; f: number };
@@ -237,20 +241,20 @@ describe('<schematic-viewer> Task 17: Zoom (Anker fix, Clamp)', () => {
     v.k = 1;
     v.tx = 10;
     v.ty = -20;
-    // Zoom ×2 um den Anker: `zoomTarget({t},{k0=1,k1=2},{r})` = r - (k1/k0)·(r-t)
+    // Zoom ×2 around the anchor: `zoomTarget({t},{k0=1,k1=2},{r})` = r - (k1/k0)·(r-t)
     // = r - 2(r-t) = 2t - r.  tx' = 20 - 50 = -30, ty' = -40 - 40 = -80.
     v.zoomAt(anchor, 2);
     expect(v.k).toBe(2);
     expect(v.tx).toBeCloseTo(-30, 10);
     expect(v.ty).toBeCloseTo(-80, 10);
 
-    // Weitere ×2: invariant (r−t)/k bleibt über die Schritte stabil —
+    // Further ×2: invariant (r−t)/k stays stable across the steps —
     // r=50, k0=1, t=10 → (50-10)/1 = 40; k1=2: t' = r - (k1/k0)·(r-t) =
     // 50 - 2·(50-10) = -30 ✓.
     v.zoomAt(anchor, 2);
     expect(v.k).toBe(4);
-    // Invariante nach dem 2. Schritt: (r-t')/k' = (50-(-30))/2 = 40 —
-    // identisch zum Ausgangswert.  3. Schritt k1=8: t'' = r - (8/2)·(r-t')
+    // Invariant after the 2nd step: (r-t')/k' = (50-(-30))/2 = 40 —
+    // identical to the initial value.  3rd step k1=8: t'' = r - (8/2)·(r-t')
     // = 50 - 4·(50+30) = 50 - 320 = -270.
     v.zoomAt(anchor, 2);
     expect(v.k).toBe(8);
@@ -264,28 +268,28 @@ describe('<schematic-viewer> Task 17: Zoom (Anker fix, Clamp)', () => {
     v.k = 1;
     v.tx = 0;
     v.ty = 0;
-    // Faktor 0.001 ⇒ k wird auf 0.1 geklemmt.
+    // Factor 0.001 ⇒ k is clamped to 0.1.
     v.zoomAt(anchor, 0.001);
     expect(v.k).toBeCloseTo(0.1, 10);
-    // Faktor 5000 ⇒ k wird auf 50 geklemmt.
+    // Factor 5000 ⇒ k is clamped to 50.
     v.zoomAt(anchor, 5000);
     expect(v.k).toBeCloseTo(50, 10);
   });
 });
 
 /* ==================================================================== *
- * Task 21: Pinch-Zoom (Touch) (docs „Verhalten" → Pinch-Zoom, „Required
+ * Task 21: Pinch zoom (touch) (docs „Verhalten" → Pinch-Zoom, „Required
  * test cases" → „Ab Task 21")
  *
- * Synthetische `pointerType: 'touch'`-Events mit stabilen `pointerId`s
- * (1, 2[, 3]). CTM-Stub `S = 2` (inkl. `inverse()`, weil
- * `clientToViewBox` die Inverse braucht — der Task-17-Stub ohne
- * `inverse()` reichte nur für den reinen Pan-Pfad). `viewportEl` erhält
- * hier ein Fake-Element (die Komponente rendert im Test kein Schematic),
- * damit `applyTransform()` die `transform`-Attribute sichtbar schreibt.
+ * Synthetic `pointerType: 'touch'` events with stable `pointerId`s
+ * (1, 2[, 3]). CTM stub `S = 2` (incl. `inverse()`, because
+ * `clientToViewBox` needs the inverse — the Task-17 stub without
+ * `inverse()` only sufficed for the pure pan path). `viewportEl` gets
+ * a fake element here (the component renders no schematic in the test),
+ * so that `applyTransform()` visibly writes the `transform` attributes.
  * ==================================================================== */
 
-/** `clientToViewBox` liest nur die numerischen Felder der Inversen — dort ist die Methode nicht nötig. */
+/** `clientToViewBox` only reads the numeric fields of the inverse — the method is not needed there. */
 type CtmInverse = {
   a: number;
   b: number;
@@ -297,7 +301,7 @@ type CtmInverse = {
 
 type PinchCtm = CtmInverse & { inverse: () => CtmInverse };
 
-/** CTM `S` (Client-Pixel pro viewBox-Einheit) inklusive funktionierender `inverse()`. */
+/** CTM `S` (client pixels per viewBox unit) including a working `inverse()`. */
 function stubCtm(svg: SVGSVGElement, s: number): void {
   const ctm: PinchCtm = {
     a: s,
@@ -312,7 +316,7 @@ function stubCtm(svg: SVGSVGElement, s: number): void {
     ctm;
 }
 
-/** Minimal-Fake für `viewportEl` — sammelt die letzten `setAttribute`-Aufrufe. */
+/** Minimal fake for `viewportEl` — collects the latest `setAttribute` calls. */
 function fakeViewportEl(): {
   el: SVGElement;
   attrs: Map<string, string>;
@@ -340,26 +344,26 @@ describe('<schematic-viewer> Task 21: Pinch-Zoom (Touch)', () => {
     v.k = 1;
     v.tx = 0;
     v.ty = 0;
-    // Finger A (id 1) + B (id 2): Start-Distanz 100 px, Mittelpunkt (50,0) px
-    // = (25,0) in viewBox-Einheiten (S = 2).
+    // Finger A (id 1) + B (id 2): start distance 100 px, midpoint (50,0) px
+    // = (25,0) in viewBox units (S = 2).
     v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
     v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
     expect(v.pinchState).not.toBeNull();
     expect(v.pinchState!.dist).toBe(100);
     expect(v.pinchState!.k).toBe(1);
 
-    // Beide Finger so verschieben, dass der Mittelpunkts-Versatz 0 bleibt:
-    // A → (−50,0), B → (150,0) ⇒ Distanz 200, Mittelpunkt (50,0).
+    // Move both fingers so that the midpoint offset stays 0:
+    // A → (−50,0), B → (150,0) ⇒ distance 200, midpoint (50,0).
     v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: -50, clientY: 0 }));
     v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 2, clientX: 150, clientY: 0 }));
 
-    // k=1 → 2 (Distanz 100→200). Anker-Invariante (mid,0)=(25,0):
+    // k=1 → 2 (distance 100→200). Anchor invariant (mid,0)=(25,0):
     // (25 − 0)/1 = 25 = (25 − (−25))/2 ⇒ tx = −25.
     expect(v.k).toBeCloseTo(2, 10);
     expect(v.tx).toBeCloseTo(-25, 10);
     expect(v.ty).toBeCloseTo(0, 10);
-    // `applyTransform` hat die neue `transform` auf dem Viewport-<g>
-    // geschrieben (Docs-Case: „transform aktualisiert").
+    // `applyTransform` wrote the new `transform` on the viewport <g>
+    // (docs case: „transform aktualisiert").
     expect(vp.attrs.get('transform')).toBe('translate(-25 0) scale(2)');
   });
 
@@ -371,16 +375,16 @@ describe('<schematic-viewer> Task 21: Pinch-Zoom (Touch)', () => {
     v.k = 2;
     v.tx = 0;
     v.ty = 0;
-    // A @(20,0), B @(100,0) ⇒ Distanz 80 px, Mittelpunkt (60,0) px = (30,0) vb.
+    // A @(20,0), B @(100,0) ⇒ distance 80 px, midpoint (60,0) px = (30,0) vb.
     v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 1, clientX: 20, clientY: 0 }));
     v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
 
-    // Ganzes Paar 10 px nach rechts (Distanz 80 bleibt): A → (30,0), B → (110,0).
+    // Whole pair 10 px to the right (distance 80 stays): A → (30,0), B → (110,0).
     v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: 30, clientY: 0 }));
     v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 2, clientX: 110, clientY: 0 }));
 
-    // k unverändert (Distanz-Verhältnis 1), Translation = Mittelpunkts-Delta
-    // (10 px / S=2) = 5 vb-Einheiten.
+    // k unchanged (distance ratio 1), translation = midpoint delta
+    // (10 px / S=2) = 5 vb units.
     expect(v.k).toBeCloseTo(2, 10);
     expect(v.tx).toBeCloseTo(5, 10);
     expect(v.ty).toBeCloseTo(0, 10);
@@ -396,16 +400,16 @@ describe('<schematic-viewer> Task 21: Pinch-Zoom (Touch)', () => {
     v.ty = 0;
     v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
     v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
-    // A → (−10,0): Distanz 100→110 ⇒ k = 2·1.1 = 2.2, tx = −5 (Anker-Math).
+    // A → (−10,0): distance 100→110 ⇒ k = 2·1.1 = 2.2, tx = −5 (anchor math).
     v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: -10, clientY: 0 }));
     expect(v.k).toBeCloseTo(2.2, 10);
     expect(v.tx).toBeCloseTo(-5, 10);
 
-    // B hebt ab ⇒ Pinch endet; A bleibt (lastClient = A's Position (−10,0)).
+    // B lifts off ⇒ pinch ends; A remains (lastClient = A's position (−10,0)).
     v.onPointerUp(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
     expect(v.pinchState).toBeNull();
 
-    // A wandert weiter: 10 px / S=2 = 5 vb ⇒ tx = −10; k bleibt 2.2.
+    // A keeps moving: 10 px / S=2 = 5 vb ⇒ tx = −10; k stays 2.2.
     v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: -20, clientY: 0 }));
     expect(v.k).toBeCloseTo(2.2, 10);
     expect(v.tx).toBeCloseTo(-10, 10);
@@ -431,8 +435,8 @@ describe('<schematic-viewer> Task 21: Pinch-Zoom (Touch)', () => {
     expect(v.lastClient).toBeNull();
     expect(v.pinchState).toBeNull();
     expect(svg.classList.contains('panning')).toBe(false);
-    // Gestus ist vorbei: weiter gesendete Moves des früheren Fingers
-    // ändern nichts mehr.
+    // Gesture is over: further moves sent by the earlier finger
+    // change nothing anymore.
     const kAfter = v.k;
     const txAfter = v.tx;
     v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: 10, clientY: 10 }));
@@ -453,15 +457,15 @@ describe('<schematic-viewer> Task 21: Pinch-Zoom (Touch)', () => {
     const kRef = v.k;
     const txRef = v.tx;
 
-    // Dritter Finger (id 3) wird ignoriert (kein Abort, kein NaN):
+    // Third finger (id 3) is ignored (no abort, no NaN):
     v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 3, clientX: 500, clientY: 500 }));
     expect(v.k).toBe(kRef);
     expect(v.tx).toBe(txRef);
-    // Ein Move des ignorierten Fingers ändert ebenfalls nichts.
+    // A move of the ignored finger changes nothing either.
     v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 3, clientX: 520, clientY: 520 }));
     expect(v.k).toBe(kRef);
     expect(v.tx).toBe(txRef);
-    // Die ersten beiden Pointer bleiben der laufende Gestus:
+    // The first two pointers remain the running gesture:
     v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
     v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 2, clientX: 200, clientY: 0 }));
     expect(Number.isFinite(v.k)).toBe(true);
@@ -470,22 +474,22 @@ describe('<schematic-viewer> Task 21: Pinch-Zoom (Touch)', () => {
 });
 
 /* ==================================================================== *
- * Task 25: Start-Erlebnis (Splash + Setup-Wizard + No-File, docs
+ * Task 25: Start experience (Splash + setup wizard + No-File, docs
  * „Start-Erlebnis (Task 25)")
  * ==================================================================== *
  *
- * Selbstständiger Block: Fake-IndexedDB (Kopie des Blocks aus
- * `symbol-library.spec.ts`, gleiche API-Fläche wie `idb.ts`),
- * `showDirectoryPicker`-Shim (muss vor der ersten `newSpecPage` stehen —
- * `canPickDirectory` ist ein Field-Initializer der Komponente),
- * `File`/`FileHandle`-Doubles, synthetisches Zip. Die obigen Task-17/19-
- * Blöcke laufen unverändert (Dateireihenfolge).
+ * Self-contained block: fake IndexedDB (copy of the block from
+ * `symbol-library.spec.ts`, same API surface as `idb.ts`),
+ * `showDirectoryPicker` shim (must come before the first `newSpecPage` —
+ * `canPickDirectory` is a field initializer of the component),
+ * `File`/`FileHandle` doubles, synthetic zip. The Task-17/19 blocks
+ * above run unchanged (file order).
  */
 
-/** `PARSE_ERROR`-Markertext = Mock-Parsefehler (defekte Datei). */
+/** `PARSE_ERROR` marker text = mock parse error (corrupt file). */
 const PARSE_ERROR = 'PARSE_ERROR';
 
-/** Minimum gültiges `AsySymbol` für Mock-Parser + Vorbestückung. */
+/** Minimal valid `AsySymbol` for the mock parser + preloading. */
 function minimalSymbol(): AsySymbol {
   return {
     version: '4',
@@ -504,11 +508,11 @@ function toText(bytes: Uint8Array | number[]): string {
 }
 
 /**
- * WASM-Parser deterministisch mocken (Spec hat kein Build-Artefakt).
- * Direkte Zuweisung auf das schreibbare CJS-Exports-Objekt (kein
- * `jest.mock` — Stencils TS-Preprocessor hoistet es nicht);
- * `symbol-library.ts` liest `parseAsy` zur Aufrufzeit dynamisch
- * (Pattern: `symbol-library.spec.ts`).
+ * Mock the WASM parser deterministically (the spec has no build artifact).
+ * Direct assignment on the writable CJS exports object (no
+ * `jest.mock` — Stencil's TS preprocessor does not hoist it);
+ * `symbol-library.ts` reads `parseAsy` dynamically at call time
+ * (pattern: `symbol-library.spec.ts`).
  */
 const wasmExports = wasmApi as unknown as Record<string, unknown>;
 wasmExports.parseAsy = (bytes: Uint8Array | number[]): Promise<string> => {
@@ -520,7 +524,89 @@ wasmExports.parseAsy = (bytes: Uint8Array | number[]): Promise<string> => {
 };
 
 /* ------------------------------------------------------------------ *
- * In-Memory-IndexedDB-Fake (Kopie aus `symbol-library.spec.ts`)
+ * Task 33: `.op` simulation (rgspice) — WASM mocks
+ * ------------------------------------------------------------------ */
+
+/**
+ * Reference AST (V/R; netlist `V1 1 0 5` + `R1 1 0 1k`, as in
+ * `netlist.spec.ts`). Delivered as a JSON string by `parseAsc` (mock).
+ */
+const REFERENCE_AST: Schematic = {
+  version: null,
+  sheet: null,
+  wires: [
+    { x1: 100, y1: 100, x2: 100, y2: 150 },
+    { x1: 150, y1: 100, x2: 150, y2: 200 },
+    { x1: 150, y1: 200, x2: 100, y2: 200 },
+  ],
+  flags: [
+    { x: 100, y: 120, name: '1' },
+    { x: 120, y: 200, name: '0' },
+  ],
+  symbols: [
+    {
+      name: 'volt',
+      x: 100,
+      y: 150,
+      orientation: 'R0',
+      attributes: { InstName: 'V1', SpiceLine: 'V? 0 0 5' },
+      windows: [],
+    },
+    {
+      name: 'res',
+      x: 100,
+      y: 100,
+      orientation: 'R0',
+      attributes: { InstName: 'R1', SpiceLine: 'R? 0 0 1k' },
+      windows: [],
+    },
+  ],
+  bustaps: [],
+  texts: [],
+  graphics: [],
+};
+
+/** Reference `SimulationResult` JSON (rgspice order: `v(…)` then `i(…)`). */
+const REFERENCE_SIM_JSON = JSON.stringify({
+  title: null,
+  waveforms: [
+    { name: 'v(1)', points: [5] },
+    { name: 'v(0)', points: [0] },
+    { name: 'i(R1)', points: [0.005] },
+    { name: 'i(V1)', points: [-0.005] },
+  ],
+  warnings: [],
+});
+
+/** Mock state (reset in the „Ab Task 33" `beforeEach`). */
+const simState: {
+  ast: Schematic;
+  result: string;
+  error: string | undefined;
+  calls: string[];
+} = { ast: REFERENCE_AST, result: REFERENCE_SIM_JSON, error: undefined, calls: [] };
+
+wasmExports.parseAsc = (): Promise<string> =>
+  Promise.resolve(JSON.stringify(simState.ast));
+wasmExports.simulateOp = (netlist: string): Promise<string> => {
+  simState.calls.push(netlist);
+  // Error contract of the WASM side: thrown **string** (display string,
+  // starts with `simulation: …`) — like `JsValue::from_str`.
+  if (simState.error !== undefined) return Promise.reject(simState.error);
+  return Promise.resolve(simState.result);
+};
+// Block-symbol extraction (docs „Hierarchie (Block-Symbole)"): `onSimulateOp`
+// resolves the WASM api first and injects `parse` into the pure core. The
+// simulation tests have no library models (no plans → `parse` unused); an
+// empty schematic keeps the injected parser harmless.
+wasmExports.ensureWasm = (): Promise<{ parse: (bytes: Uint8Array | number[]) => string }> =>
+  Promise.resolve({
+    parse: (): string =>
+      JSON.stringify({ version: null, sheet: null, wires: [], flags: [], bustaps: [], symbols: [], texts: [], graphics: [] }),
+  });
+
+/* ------------------------------------------------------------------ *
+ * In-memory IndexedDB fake (copy from `symbol-library.spec.ts`)
  * ------------------------------------------------------------------ */
 
 interface FakeRequest<T> {
@@ -534,7 +620,7 @@ function createRequest<T>(initial: T): FakeRequest<T> {
   return { result: initial, error: undefined, onsuccess: undefined, onerror: undefined };
 }
 
-/** ObjektStore mit genau den Operationen, die `idb.ts` nutzt. */
+/** Object store with exactly the operations that `idb.ts` uses. */
 class FakeObjectStore {
   constructor(
     private readonly keyPath: string | null,
@@ -610,8 +696,8 @@ interface FakeTransaction {
 }
 
 /**
- * Transaktions-Proxy: `oncomplete` läuft als Macrotask — damit nach allen
- * asynchron ausgelieferten Store-Anfragen (Microtasks) „kommittert“ wird.
+ * Transaction proxy: `oncomplete` runs as a macrotask — so that it
+ * "commits" after all asynchronously dispatched store requests (microtasks).
  */
 function createTransaction(stores: Map<string, FakeObjectStore>): FakeTransaction {
   const tx: FakeTransaction = {
@@ -654,7 +740,7 @@ function createDatabase(stores: Map<string, FakeObjectStore>): FakeDatabase {
     transaction: (_storeNames: string | string[]): FakeTransaction =>
       createTransaction(stores),
     close: (): void => {
-      // Im Fake ohne Wirkung (Zustand bleibt im Factory-Memory erhalten).
+      // No effect in the fake (state stays in factory memory).
     },
   };
 }
@@ -668,7 +754,7 @@ interface FakeOpenRequest {
   onblocked: (() => void) | undefined;
 }
 
-/** IDBFactory mit geteilter DB-Basis (pro Name); `reset()` = leere Basis. */
+/** IDBFactory with shared DB base (per name); `reset()` = empty base. */
 class FakeIDBFactory {
   private readonly dbs = new Map<string, { version: number; stores: Map<string, FakeObjectStore> }>();
 
@@ -711,13 +797,13 @@ class FakeIDBFactory {
 const idbFactory = new FakeIDBFactory();
 
 /* ------------------------------------------------------------------ *
- * Synthetische Zip-Fixtures (LFH + Central Directory + eoCD)
+ * Synthetic zip fixtures (LFH + central directory + eoCD)
  * ------------------------------------------------------------------ */
 
 interface ZipFileSpec {
   name: string;
   data: Uint8Array;
-  /** 0 = store (Default 8 = Deflate in diesem Spec-Builder). */
+  /** 0 = store (default 8 = deflate in this spec builder). */
   method?: 0 | 8 | number;
 }
 
@@ -732,7 +818,7 @@ function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
-/** Baut ein lesbares klassisches Zip (CRC-Fields = 0; `readZip` prüft keine CRC). */
+/** Builds a readable classic zip (CRC fields = 0; `readZip` does not check CRC). */
 function buildZip(specs: readonly ZipFileSpec[]): Uint8Array {
   const locals: Uint8Array[] = [];
   const central: Uint8Array[] = [];
@@ -746,7 +832,7 @@ function buildZip(specs: readonly ZipFileSpec[]): Uint8Array {
     lfh.setUint32(0, 0x04034b50, true);
     lfh.setUint16(4, 20, true);
     lfh.setUint16(8, method, true);
-    lfh.setUint32(14, 0, true); // CRC (wird hier nicht verifiziert)
+    lfh.setUint32(14, 0, true); // CRC (not verified here)
     lfh.setUint32(18, data.length, true);
     lfh.setUint32(22, spec.data.length, true);
     lfh.setUint32(26, nameBytes.length, true);
@@ -780,10 +866,10 @@ function buildZip(specs: readonly ZipFileSpec[]): Uint8Array {
 const ASCII = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 /* ------------------------------------------------------------------ *
- * Datei-/Verzeichnis-Handles (File System Access API, Fake)
+ * File/directory handles (File System Access API, fake)
  * ------------------------------------------------------------------ */
 
-/** `File`-Double: `importFromZip`/`getFile` nutzen nur `name` + `arrayBuffer()`. */
+/** `File` double: `importFromZip`/`getFile` only use `name` + `arrayBuffer()`. */
 function fileLike(name: string, content: string | Uint8Array): File {
   const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content;
   return {
@@ -825,19 +911,19 @@ function dirHandle(name: string, children: readonly HandleFake[]): DirHandleFake
 }
 
 /* ------------------------------------------------------------------ *
- * Task-25-Test-Hilfen (Start-Erlebnis; lösen die Task-23-Hilfen ab,
- * gleiche Infrastruktur)
+ * Task-25 test helpers (start experience; replace the Task-23 helpers,
+ * same infrastructure)
  * ------------------------------------------------------------------ */
 
-/** Microtask-/Macrotask-Warteschlange durchspülen (Fake-IDB: `setTimeout(0)`-Commit). */
+/** Flush the microtask/macrotask queue (fake IDB: `setTimeout(0)` commit). */
 const flush = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-/** Shadow-Root der Komponente. */
+/** Shadow root of the component. */
 function shadowOf(p: SpecPage): ShadowRoot {
   return p.root.shadowRoot!;
 }
 
-/** Splash-Screen-Overlay (Task 25, `data-splash`). */
+/** Splash screen overlay (Task 25, `data-splash`). */
 function splashOf(p: SpecPage): HTMLElement {
   return shadowOf(p).querySelector<HTMLElement>('[data-splash]')!;
 }
@@ -851,21 +937,21 @@ function setupBtnOf(p: SpecPage): HTMLButtonElement {
   return el;
 }
 
-/** Setup-Wizard-Overlay (Task 25, `[data-wizard]`). */
+/** Setup wizard overlay (Task 25, `[data-wizard]`). */
 function wizardOf(p: SpecPage): HTMLElement {
   const el = shadowOf(p).querySelector<HTMLElement>('[data-wizard]');
   if (el === null) throw new Error('Wizard-Overlay (`data-wizard`) nicht gefunden');
   return el;
 }
 
-/** Wizard-Schritt 1/2/3 (Task 25, `[data-wizard-step]`). */
+/** Wizard step 1/2/3 (Task 25, `[data-wizard-step]`). */
 function wizardStepOf(p: SpecPage, step: 1 | 2 | 3): HTMLElement {
   const el = wizardOf(p).querySelector<HTMLElement>(`[data-wizard-step="${step}"]`);
   if (el === null) throw new Error(`Wizard-Schritt ${step} nicht gefunden`);
   return el;
 }
 
-/** Wizard-Zip-File-Input (Task 25, `[data-wizard-zip]`; separat von Settings). */
+/** Wizard zip file input (Task 25, `[data-wizard-zip]`; separate from Settings). */
 function wizardZipInputOf(p: SpecPage): HTMLInputElement {
   const el = shadowOf(p).querySelector<HTMLInputElement>('input[data-wizard-zip]');
   if (el === null) throw new Error('Wizard-Zip-Input (`input[data-wizard-zip]`) nicht gefunden');
@@ -873,52 +959,52 @@ function wizardZipInputOf(p: SpecPage): HTMLInputElement {
 }
 
 /**
- * Quell-Anzeige-Zeilen des Wizards (Task 26, `data-wizard-source`):
- * eine unter Schritt 2, eine als erste Zeile von Schritt 3.
+ * Source display lines of the wizard (Task 26, `data-wizard-source`):
+ * one under step 2, one as the first line of step 3.
  */
 function wizardSourceLinesOf(p: SpecPage): HTMLElement[] {
   return Array.from(wizardOf(p).querySelectorAll<HTMLElement>('[data-wizard-source]'));
 }
 
-/** Wizard-Throbber (Task 26, `data-wizard-throbber`; drei Punkte). */
+/** Wizard throbber (Task 26, `data-wizard-throbber`; three dots). */
 function wizardThrobberOf(p: SpecPage): HTMLElement {
   const el = wizardOf(p).querySelector<HTMLElement>('[data-wizard-throbber]');
   if (el === null) throw new Error('Wizard-Throbber (`data-wizard-throbber`) nicht gefunden');
   return el;
 }
 
-/** „Fertig"-Footer (Task 26, `data-wizard-foot-ok`; nur bei Erfolg sichtbar). */
+/** „Fertig" footer (Task 26, `data-wizard-foot-ok`; only visible on success). */
 function wizardFootOkOf(p: SpecPage): HTMLElement {
   const el = wizardOf(p).querySelector<HTMLElement>('[data-wizard-foot-ok]');
   if (el === null) throw new Error('„Fertig"-Footer (`data-wizard-foot-ok`) nicht gefunden');
   return el;
 }
 
-/** Wizard-Fehler-Footer (Task 25, `data-wizard-foot3`; nur bei Fehler sichtbar). */
+/** Wizard error footer (Task 25, `data-wizard-foot3`; only visible on error). */
 function wizardFoot3Of(p: SpecPage): HTMLElement {
   const el = wizardStepOf(p, 3).querySelector<HTMLElement>('[data-wizard-foot3]');
   if (el === null) throw new Error('Wizard-Fehler-Footer (`data-wizard-foot3`) nicht gefunden');
   return el;
 }
 
-/** No-File-Wasserzeichen (Task 25, `.no-file`). */
+/** No-file watermark (Task 25, `.no-file`). */
 function noFileOf(p: SpecPage): HTMLElement {
   const el = shadowOf(p).querySelector<HTMLElement>('.no-file');
   if (el === null) throw new Error('No-File-Wasserzeichen (`.no-file`) nicht gefunden');
   return el;
 }
 
-/** Statuszeile (`.status`) — wird imperativ befüllt. */
+/** Status line (`.status`) — filled imperatively. */
 function statusOf(p: SpecPage): HTMLElement {
   return shadowOf(p).querySelector<HTMLElement>('.status')!;
 }
 
-/** Haupt-Fehler-Panel (`.error-panel`) — bleibt bei Splash-Fehlern zusätzlich sichtbar. */
+/** Main error panel (`.error-panel`) — stays additionally visible on splash errors. */
 function errorPanelOf(p: SpecPage): HTMLElement {
   return shadowOf(p).querySelector<HTMLElement>('.error-panel')!;
 }
 
-/** Button exakt nach Label suchen (Splash-, Menü- und Settings-Buttons leben gemeinsam). */
+/** Find button exactly by label (splash, menu, and settings buttons live together). */
 function buttonByLabel(p: SpecPage, label: string): HTMLButtonElement {
   const buttons = Array.from(shadowOf(p).querySelectorAll('button'));
   const found = buttons.find((b) => b.textContent?.trim() === label);
@@ -929,9 +1015,9 @@ function buttonByLabel(p: SpecPage, label: string): HTMLButtonElement {
 }
 
 /**
- * Verstecktes Datei-Import-Input der **Settings** (Task 29,
- * `input[data-import-file-input]`, `accept=".zip,.json"`; der
- * Setup-Wizard hat seinen eigenen mit `data-wizard-zip` →
+ * Hidden file import input of the **Settings** (Task 29,
+ * `input[data-import-file-input]`, `accept=".zip,.json"`; the
+ * setup wizard has its own with `data-wizard-zip` →
  * `wizardZipInputOf`).
  */
 function importFileInputOf(p: SpecPage): HTMLInputElement {
@@ -940,12 +1026,12 @@ function importFileInputOf(p: SpecPage): HTMLInputElement {
   return el;
 }
 
-/** Ref `ascInputEl` des Viewers (Wire-Check: „Schematic öffnen" → Input). */
+/** Ref `ascInputEl` of the viewer (wire check: „Schematic öffnen" → input). */
 function ascInputRef(p: SpecPage): HTMLInputElement | null {
   return (p.rootInstance as unknown as { ascInputEl: HTMLInputElement | null }).ascInputEl;
 }
 
-/** Bibliotheks-Eintrag für das Vorbestücken (Key `name`, Key der `symbols`-Store). */
+/** Library entry for preloading (key `name`, key of the `symbols` store). */
 function storedEntry(name: string, source: string, importedAt: number): StoredSymbol {
   return {
     name,
@@ -956,13 +1042,19 @@ function storedEntry(name: string, source: string, importedAt: number): StoredSy
   };
 }
 
-function metaFor(source: string, importedAt: number, total: number, parsed: number): LibraryMeta {
-  return { source, importedAt, total, parsed, skipped: total - parsed, schemaVersion: 1 };
+function metaFor(
+  source: string,
+  importedAt: number,
+  total: number,
+  parsed: number,
+  models: number,
+): LibraryMeta {
+  return { source, importedAt, total, parsed, skipped: total - parsed, models, schemaVersion: 1 };
 }
 
 /**
- * Ergebnis des `showDirectoryPicker`-Shims; `null` = Picker vom Nutzer
- * abgebrochen (Shim verweigert mit `AbortError`, wie eine echte Abwahl).
+ * Result of the `showDirectoryPicker` shim; `null` = picker cancelled by
+ * the user (shim rejects with `AbortError`, like a real cancellation).
  */
 let currentPicker: DirHandleFake | null = null;
 
@@ -972,16 +1064,17 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
   };
   const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
   /**
-   * Der Shim steht auf dem **Prototyp** der MockWindow, nicht als
-   * Own-Property von `window`: Stencil ruft `resetPlatform()` →
-   * `MockWindow.close()` → `resetWindow()` im globalen `beforeEach`/
-   * `afterEach` **und zu Beginn jeder `newSpecPage`** — `resetWindow`
-   * (in `@stencil/core/mock-doc`) entfernt dabei *jede* Own-Property der
-   * MockWindow (außer `document`/`performance`/`customElements`).
-   * Own-Properties wären also immer schon weg, bevor der component-wide
-   * Field-Initializer `canPickDirectory` `window.showDirectoryPicker`
-   * liest. Prototyp-Eigenschaften überspringt `resetWindow`
-   * (`hasOwnProperty`-Check) und sie bleiben per Prototyp-Kette sichtbar.
+   * The shim sits on the **prototype** of the MockWindow, not as an
+   * own property of `window`: Stencil calls `resetPlatform()` →
+   * `MockWindow.close()` → `resetWindow()` in the global `beforeEach`/
+   * `afterEach` **and at the beginning of every `newSpecPage`** —
+   * `resetWindow` (in `@stencil/core/mock-doc`) removes *every*
+   * own property of the MockWindow (except
+   * `document`/`performance`/`customElements`). Own properties would
+   * therefore always be gone before the component-wide field
+   * initializer `canPickDirectory` reads `window.showDirectoryPicker`.
+   * `resetWindow` skips prototype properties (`hasOwnProperty` check)
+   * and they stay visible via the prototype chain.
    */
   const winProto = Object.getPrototypeOf(win) as object as Record<string, unknown>;
   const prevProtoPick = winProto.showDirectoryPicker;
@@ -1019,11 +1112,11 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     const p = await page();
     await flush();
     const splash = splashOf(p);
-    // `showSplash()`: Overlay ist nicht mehr `hidden` (Task 25: Splash
-    // zeigt am App-Start **immer** auf, auch mit vorbestückter DB).
+    // `showSplash()`: overlay is no longer `hidden` (Task 25: splash
+    // shows at app start **always**, even with a preloaded DB).
     expect(splash.hidden).toBe(false);
     // A11y (docs „Start-Erlebnis (Task 25)"): `role="dialog"` +
-    // `aria-modal` + `aria-labelledby` auf die App-Headline.
+    // `aria-modal` + `aria-labelledby` on the app headline.
     const card = splash.querySelector<HTMLElement>('.splash');
     expect(card !== null).toBe(true);
     if (card !== null) {
@@ -1031,7 +1124,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
       expect(card.getAttribute('aria-modal')).toBe('true');
       expect(card.getAttribute('aria-labelledby')).toBe('splash-title');
     }
-    // App-Identität: Name „webspice" + Claim; Hero-Strip zeigt das
+    // App identity: name „webspice" + claim; hero strip shows the
     // `splash/splash.png` (2:1, `object-fit:cover`).
     expect(splash.querySelector('.splash-title')?.textContent?.trim()).toBe('webspice');
     expect(splash.querySelector('.splash-claim')?.textContent).toMatch(/LTspice-Schematics im Browser/);
@@ -1041,7 +1134,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
       expect(hero.hidden).toBe(false);
       expect(hero.querySelector('.splash-hero-img')?.getAttribute('src')).toBe('splash/splash.png');
     }
-    // Primäre CTA + Setup-Button (leere DB → sichtbar) + „Später" (Fußzeile).
+    // Primary CTA + setup button (empty DB → visible) + „Später" (footer).
     expect(buttonIn(splash, 'Schematic öffnen')).toBeInstanceOf(HTMLButtonElement);
     expect(setupBtnOf(p).hidden).toBe(false);
     expect(buttonIn(splash, 'Später')).toBeInstanceOf(HTMLButtonElement);
@@ -1049,8 +1142,8 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
     expect(errorPanelOf(p).hidden).toBe(true);
     expect(noFileOf(p).hidden).toBe(true);
-    // Setup-Wizard liegt über dem Splash (Schritt 1, „Weiter" primär):
-    // imperativ per `hidden` + `renderWizard()` (kein `@State`).
+    // Setup wizard lies above the splash (step 1, „Weiter" primary):
+    // imperatively via `hidden` + `renderWizard()` (no `@State`).
     const wizard = wizardOf(p);
     expect(wizard.hidden).toBe(false);
     expect(wizard.querySelector('.wizard')?.getAttribute('role')).toBe('dialog');
@@ -1070,19 +1163,19 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(wizardOf(p).hidden).toBe(false);
     buttonIn(splashOf(p), 'Später').click();
     await flush();
-    // „Später" beendet das Start-Erlebnis: Splash **und** Wizard
-    // schließen zusammen (docs „Start-Erlebnis (Task 25)"), und das
-    // No-File-Wasserzeichen kommt auf (keine Schematic geladen).
+    // „Später" ends the start experience: splash **and** wizard
+    // close together (docs „Start-Erlebnis (Task 25)"), and the
+    // no-file watermark comes up (no schematic loaded).
     expect(splashOf(p).hidden).toBe(true);
     expect(wizardOf(p).hidden).toBe(true);
     expect(noFileOf(p).hidden).toBe(false);
     expect(noFileOf(p).textContent?.trim()).toBe('keine Datei geladen');
-    // Statuszeile + Toolbar bleiben unverändert (Viewer arbeitet weiter
-    // im leeren-Bibliotheks-Zustand).
+    // Status line + toolbar stay unchanged (viewer keeps working
+    // in the empty-library state).
     expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
     expect(buttonByLabel(p, 'Bibliothek entfernen')).toBeInstanceOf(HTMLButtonElement);
     expect(buttonByLabel(p, 'Datei importieren…')).toBeInstanceOf(HTMLButtonElement);
-    // Skip ist session-only: kein IDB-Zustand (noch `meta === null`).
+    // Skip is session-only: no IDB state (still `meta === null`).
     const load = await loadLibrary();
     expect(load.meta).toBeNull();
     expect(load.symbols).toEqual([]);
@@ -1094,8 +1187,8 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(wizardStepOf(p, 1).hidden).toBe(false);
     buttonIn(wizardStepOf(p, 1), 'Weiter').click();
     await flush();
-    // Schritt 2: Quelle wählen (Shim installiert → „Verzeichnis wählen…"
-    // sichtbar); „Import starten" erst mit gewählter Quelle aktiv.
+    // Step 2: choose source (shim installed → „Verzeichnis wählen…"
+    // visible); „Import starten" only active with a selected source.
     expect(wizardStepOf(p, 1).hidden).toBe(true);
     const step2 = wizardStepOf(p, 2);
     expect(step2.hidden).toBe(false);
@@ -1109,7 +1202,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
       expect(start.textContent?.trim()).toBe('Import starten');
       expect(start.disabled).toBe(true);
     }
-    // „Zurück" → Schritt 1 (Wizard bleibt offen, Quelle ungewählt).
+    // „Zurück" → step 1 (the wizard stays open, source unchosen).
     buttonIn(step2, 'Zurück').click();
     await flush();
     expect(wizardStepOf(p, 1).hidden).toBe(false);
@@ -1117,8 +1210,9 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(wizardOf(p).hidden).toBe(false);
   });
 
-  it('Verzeichnis-Pick → „Import starten" → Pending (Throbber) → Erfolg `aus mylib` + „Fertig": ' +
-     'nur Wizard schließt (Splash bleibt); kein Auto-Close; Status `Bibliothek: mylib · 2 Symbole`, IDB besetzt (Test (d))', async () => {
+  it('Verzeichnis-Pick → „Import starten" → Pending (Task 36: Throbber inaktiv, Balken erst ab Callback) ' +
+     '→ Erfolg `aus mylib` + „Fertig": nur Wizard schließt (Splash bleibt); kein Auto-Close; ' +
+     'Status `Bibliothek: mylib · 2 Symbole`, IDB besetzt (Test (d))', async () => {
     currentPicker = dirHandle('mylib', [
       fileHandle('diode.asy', 'DIODE'),
       fileHandle('res.asy', 'RES'),
@@ -1128,42 +1222,47 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     buttonIn(wizardStepOf(p, 1), 'Weiter').click();
     await flush();
     const step2 = wizardStepOf(p, 2);
-    // Vor der Wahl: Platzhalter in **beiden** Quell-Zeilen (Test (1)).
+    // Before the choice: placeholder in **both** source rows (Test (1)).
     expect(
       wizardSourceLinesOf(p).every((el) => el.textContent === 'Noch keine Quelle gewählt')
     ).toBe(true);
     buttonIn(step2, 'Verzeichnis wählen…').click();
     await flush();
-    // Quelle gewählt → „Import starten" aktiv; Quell-Anzeige `Quelle: mylib`.
+    // Source chosen → „Import starten" active; source display `Quelle: mylib`.
     const start = step2.querySelector<HTMLButtonElement>('[data-wizard-start]');
     expect(start !== null).toBe(true);
     if (start !== null) expect(start.disabled).toBe(false);
     expect(
       wizardSourceLinesOf(p).every((el) => el.textContent === 'Quelle: mylib')
     ).toBe(true);
-    // Throbber vor dem Import (Schritt 2) inaktiv.
+    // Throbber before the import (step 2) is inactive.
     expect(wizardThrobberOf(p).classList.contains('is-active')).toBe(false);
     start?.click();
-    // Task 26: Pending-Zustand **synchron** sichtbar (vor Auflösung des
-    // Imports): Schritt 3 + „Import läuft…" + Throbber aktiv.
+    // Pending state visible **synchronously** (before the import resolves):
+    // step 3 + „Import läuft…". Task 36: directory import → throbber
+    // **inactive** (only the zip import spins the throbber); progress
+    // bar still hidden (no `onProgress` callback yet).
     const step3 = wizardStepOf(p, 3);
     expect(step3.hidden).toBe(false);
     const status = step3.querySelector<HTMLElement>('[data-wizard-status]');
     expect(status !== null).toBe(true);
     if (status !== null) expect(status.textContent).toBe('Import läuft…');
-    expect(wizardThrobberOf(p).classList.contains('is-active')).toBe(true);
+    expect(wizardThrobberOf(p).classList.contains('is-active')).toBe(false);
+    expect(wizardProgressBarOf(p).hidden).toBe(true);
     expect(wizardFootOkOf(p).hidden).toBe(true);
     await flush();
-    // Schritt 3: Erfolg (Source = Verzeichnisname, docs
-    // „Start-Erlebnis (Task 25)"); keine Fehler-Zeile, kein
-    // Fehler-Footer; Throbber inaktiv (Ergebnis vorhanden);
-    // Haupt-Fehler-Panel aus.
+    // Step 3: success (Source = directory name, docs
+    // „Start-Erlebnis (Task 25)"); no error line, no
+    // error footer; throbber inactive (result present);
+    // progress bar hidden (result present);
+    // main error panel off.
     expect(step3.hidden).toBe(false);
     if (status !== null) expect(status.textContent).toBe('Erfolgreich: 2 Symbole aus mylib');
     expect(wizardFoot3Of(p).hidden).toBe(true);
     expect(wizardThrobberOf(p).classList.contains('is-active')).toBe(false);
+    expect(wizardProgressBarOf(p).hidden).toBe(true);
     expect(errorPanelOf(p).hidden).toBe(true);
-    // „Fertig"-Footer sichtbar (primärer CTA-Button)…
+    // „Fertig" footer visible (primary CTA button)…
     const footOk = wizardFootOkOf(p);
     expect(footOk.hidden).toBe(false);
     const fertig = footOk.querySelector<HTMLButtonElement>('[data-wizard-cta]');
@@ -1172,15 +1271,15 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
       expect(fertig.classList.contains('wizard-primary')).toBe(true);
       expect(fertig.textContent?.trim()).toBe('Fertig');
     }
-    // **Kein Auto-Close** (Task 26; Task-25-`setTimeout` 1,2 s entfernt):
-    // nach > 1,2 s sind Splash **und** Wizard (Schritt 3) noch sichtbar.
+    // **No auto-close** (Task 26; Task-25 `setTimeout` 1.2 s removed):
+    // after > 1.2 s, splash **and** wizard (step 3) are still visible.
     await flush(1500);
     expect(splashOf(p).hidden).toBe(false);
     expect(wizardOf(p).hidden).toBe(false);
     expect(step3.hidden).toBe(false);
-    // „Fertig" schließt **nur** den Wizard (Splash bleibt sichtbar);
-    // Wasserzeichen bleibt weg (Splash noch offen); „Bibliothek einrichten"
-    // ist ausgeblendet (`syncSetupButton`, `libraryMeta !== null`).
+    // „Fertig" closes **only** the wizard (splash stays visible);
+    // watermark stays away (splash still open); „Bibliothek einrichten"
+    // is hidden (`syncSetupButton`, `libraryMeta !== null`).
     if (fertig !== null) fertig.click();
     await flush();
     expect(wizardOf(p).hidden).toBe(true);
@@ -1197,9 +1296,56 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
         total: 2,
         parsed: 2,
         skipped: 0,
+        models: 0,
         schemaVersion: 1,
       })
     );
+  });
+
+  it('Verzeichnis-Pick mit Modelldatei (Task 32) → Erfolg `Erfolgreich: 1 Symbole · 1 Modelle aus mylib`; ' +
+     'Status nach „Fertig" `Bibliothek: mylib · 1 Symbole · 1 Modelle`', async () => {
+    currentPicker = dirHandle('mylib', [
+      fileHandle('diode.asy', 'DIODE'),
+      dirHandle('lib', [
+        dirHandle('cmp', [fileHandle('STANDARD.DIO', '.model 1N4148 D (N=1)')]),
+      ]),
+    ]);
+    const p = await page();
+    await flush();
+    buttonIn(wizardStepOf(p, 1), 'Weiter').click();
+    await flush();
+    const step2 = wizardStepOf(p, 2);
+    buttonIn(step2, 'Verzeichnis wählen…').click();
+    await flush();
+    const start = step2.querySelector<HTMLButtonElement>('[data-wizard-start]');
+    expect(start !== null).toBe(true);
+    if (start !== null) expect(start.disabled).toBe(false);
+    start?.click();
+    await flush();
+    // Step 3: success with model counter (Task 32).
+    const step3 = wizardStepOf(p, 3);
+    expect(step3.hidden).toBe(false);
+    const status = step3.querySelector<HTMLElement>('[data-wizard-status]');
+    expect(status !== null).toBe(true);
+    if (status !== null) {
+      expect(status.textContent).toBe('Erfolgreich: 1 Symbole · 1 Modelle aus mylib');
+    }
+    // „Fertig" closes the wizard; the status line carries the model counter.
+    const footOk = wizardFootOkOf(p);
+    expect(footOk.hidden).toBe(false);
+    const fertig = footOk.querySelector<HTMLButtonElement>('[data-wizard-cta]');
+    expect(fertig !== null).toBe(true);
+    if (fertig !== null) fertig.click();
+    await flush();
+    expect(wizardOf(p).hidden).toBe(true);
+    expect(statusOf(p).textContent).toBe('Bibliothek: mylib · 1 Symbole · 1 Modelle');
+    // IDB: symbol + model (key lowercased incl. extension, Raw verbatim).
+    const load = await loadLibrary();
+    expect(load.symbols.map((s) => s.name)).toEqual(['diode']);
+    const model = load.models.find((m) => m.name === 'standard.dio');
+    expect(model?.raw).toBe('.model 1N4148 D (N=1)');
+    expect(model?.source).toBe('mylib');
+    expect(load.meta).toEqual(expect.objectContaining({ parsed: 1, models: 1 }));
   });
 
   it('Wizard-Zip (defekt) → Schritt-3-Fehler-Zeile + Haupt-Fehler-Panel; Wizard bleibt offen (Schritt 3); „Zurück" → Schritt 2 (Test (e))', async () => {
@@ -1208,25 +1354,25 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     buttonIn(wizardStepOf(p, 1), 'Weiter').click();
     await flush();
     const step2 = wizardStepOf(p, 2);
-    // „Zip-Datei wählen…" klickt den **Wizard-eigenen** Zip-Input
-    // (`data-wizard-zip`; separat vom Settings-Input).
+    // „Zip-Datei wählen…" clicks the **wizard's own** zip input
+    // (`data-wizard-zip`; separate from the settings input).
     const input = wizardZipInputOf(p);
     const spy = jest.spyOn(input, 'click').mockImplementation((): void => {});
     buttonIn(step2, 'Zip-Datei wählen…').click();
     await flush();
     expect(spy).toHaveBeenCalledTimes(1);
     spy.mockRestore();
-    // Nutzerwahl simulieren: `files` setzen + `change`-Ereignis →
-    // Import startet **sofort** (keine „Import starten"-Aktion).
+    // Simulate the user's choice: set `files` + `change` event →
+    // import starts **immediately** (no „Import starten" action).
     Object.defineProperty(input, 'files', {
       configurable: true,
       value: [fileLike('defekt.zip', 'keine zip-bytes')],
     });
     input.dispatchEvent(new Event('change'));
     await flush();
-    // Schritt 3: rote Fehler-Zeile + „Zurück"/„Später" (Fehler-Footer);
-    // Status-Zeile leer; Haupt-Fehler-Panel **ebenfalls** sichtbar;
-    // Splash + Wizard bleiben offen.
+    // Step 3: red error line + „Zurück"/„Später" (error footer);
+    // status line empty; main error panel **also** visible;
+    // splash + wizard stay open.
     const step3 = wizardStepOf(p, 3);
     expect(step3.hidden).toBe(false);
     const status = step3.querySelector<HTMLElement>('[data-wizard-status]');
@@ -1245,20 +1391,20 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
       expect(buttonIn(foot3, 'Zurück')).toBeInstanceOf(HTMLButtonElement);
       expect(buttonIn(foot3, 'Später')).toBeInstanceOf(HTMLButtonElement);
     }
-    // Task 26: Throbber inaktiv (Ergebnis vorhanden); „Fertig"-Footer
-    // ist im Fehlerfall **nicht** sichtbar (dort bleibt [Zurück | Später]).
+    // Task 26: throbber inactive (result present); the „Fertig" footer
+    // is **not** visible on error (there [Zurück | Später] remains).
     expect(wizardThrobberOf(p).classList.contains('is-active')).toBe(false);
     expect(wizardFootOkOf(p).hidden).toBe(true);
     expect(errorPanelOf(p).hidden).toBe(false);
     expect(errorPanelOf(p).textContent).toMatch(/defekte Zip-Datei/);
     expect(splashOf(p).hidden).toBe(false);
     expect(wizardOf(p).hidden).toBe(false);
-    // Bibliothek bleibt im Ausgangszustand (kein Teil-Zustand).
+    // The library stays in its initial state (no partial state).
     const load = await loadLibrary();
     expect(load.meta).toBeNull();
     expect(load.symbols).toEqual([]);
-    // „Zurück" (Schritt 3) → Schritt 2; Quelle ungewählt →
-    // „Import starten" wieder disabled.
+    // „Zurück" (step 3) → step 2; source unchosen →
+    // „Import starten" disabled again.
     buttonIn(wizardStepOf(p, 3), 'Zurück').click();
     await flush();
     expect(wizardStepOf(p, 2).hidden).toBe(false);
@@ -1285,16 +1431,16 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     await flush();
     expect(spy).toHaveBeenCalledTimes(1);
     spy.mockRestore();
-    // Nutzerwahl simulieren: `files` setzen + `change`-Ereignis
-    // (Import startet sofort, wie beim defekten Zip oben).
+    // Simulate the user's choice: set `files` + `change` event
+    // (import starts immediately, like the broken zip above).
     Object.defineProperty(input, 'files', {
       configurable: true,
       value: [fileLike('mylib.zip', zipBytes)],
     });
     input.dispatchEvent(new Event('change'));
-    // Task 26: Pendend-Zustand **synchron** sichtbar (Import läuft):
-    // Schritt 3 + „Import läuft…" + Throbber aktiv + `Quelle: mylib.zip`
-    // als erste Zeile (deckt den Zip-Sofortpfad ab).
+    // Task 26: pending state visible **synchronously** (import running):
+    // step 3 + „Import läuft…" + throbber active + `Quelle: mylib.zip`
+    // as the first line (covers the zip fast path).
     const step3 = wizardStepOf(p, 3);
     expect(step3.hidden).toBe(false);
     const status = step3.querySelector<HTMLElement>('[data-wizard-status]');
@@ -1306,8 +1452,8 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     ).toBe(true);
     expect(wizardFootOkOf(p).hidden).toBe(true);
     await flush();
-    // Schritt 3: Erfolg (Source = Zip-Dateiname); keine Fehler-Zeile,
-    // kein Fehler-Footer; Throbber inaktiv; Haupt-Fehler-Panel aus.
+    // Step 3: success (Source = zip file name); no error line,
+    // no error footer; throbber inactive; main error panel off.
     expect(step3.hidden).toBe(false);
     if (status !== null) expect(status.textContent).toBe('Erfolgreich: 2 Symbole aus mylib.zip');
     const wizErr = step3.querySelector<HTMLElement>('[data-wizard-error]');
@@ -1316,7 +1462,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(wizardFoot3Of(p).hidden).toBe(true);
     expect(wizardThrobberOf(p).classList.contains('is-active')).toBe(false);
     expect(errorPanelOf(p).hidden).toBe(true);
-    // „Fertig"-Footer sichtbar (primärer CTA-Button)…
+    // „Fertig" footer visible (primary CTA button)…
     const footOk = wizardFootOkOf(p);
     expect(footOk.hidden).toBe(false);
     const fertig = footOk.querySelector<HTMLButtonElement>('[data-wizard-cta]');
@@ -1325,12 +1471,12 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
       expect(fertig.classList.contains('wizard-primary')).toBe(true);
       expect(fertig.textContent?.trim()).toBe('Fertig');
     }
-    // **Kein Auto-Close** (Task 26): nach > 1,2 s sind Splash **und**
-    // Wizard (Schritt 3) noch sichtbar.
+    // **No auto-close** (Task 26): after > 1.2 s, splash **and**
+    // wizard (step 3) are still visible.
     await flush(1500);
     expect(splashOf(p).hidden).toBe(false);
     expect(wizardOf(p).hidden).toBe(false);
-    // „Fertig" schließt **nur** den Wizard (Splash bleibt sichtbar).
+    // „Fertig" closes **only** the wizard (splash stays visible).
     if (fertig !== null) fertig.click();
     await flush();
     expect(wizardOf(p).hidden).toBe(true);
@@ -1355,17 +1501,18 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
      'Wizard unsichtbar, „Bibliothek einrichten" unsichtbar (Test (f))', async () => {
     await mergeLibrary(
       [ storedEntry('diode', 'korpus', 1), storedEntry('cap', 'korpus', 1) ],
-      metaFor('korpus', 1, 2, 2),
+      [],
+      metaFor('korpus', 1, 2, 2, 0),
     );
     const p = await page();
     await flush();
-    // Task 25: Der Splash zeigt sich immer beim Start — auch mit Bibliothek.
+    // Task 25: The splash always shows on start — even with a library.
     expect(splashOf(p).hidden).toBe(false);
-    // Mit Bibliothek: kein Wizard, kein Setup-Button auf dem Splash.
+    // With library: no wizard, no setup button on the splash.
     expect(wizardOf(p).hidden).toBe(true);
     expect(setupBtnOf(p).hidden).toBe(true);
-    // Status zeigt die Bibliothek; keine Fehler; Wasserzeichen zu (kein ast, aber
-    // Start-Erlebnis noch offen → showNoFile-Guard).
+    // Status shows the library; no errors; watermark off (no ast, but
+    // start experience still open → showNoFile-Guard).
     expect(statusOf(p).textContent).toBe('Bibliothek: korpus · 2 Symbole');
     expect(errorPanelOf(p).hidden).toBe(true);
     expect(noFileOf(p).hidden).toBe(true);
@@ -1375,26 +1522,26 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
   });
 
   it('`showDirectoryPicker`-Abbruch (Schritt 2) → bleibt in Schritt 2, „Import starten" disabled, kein Fehler (Test (g))', async () => {
-    // `currentPicker === null` → Shim verweigert mit `AbortError`.
+    // `currentPicker === null` → shim refuses with `AbortError`.
     const p = await page();
     await flush();
-    // Wizard öffnen → Schritt 1 → Schritt 2.
+    // Open wizard → step 1 → step 2.
     buttonIn(splashOf(p), 'Bibliothek einrichten').click();
     await flush();
     buttonIn(wizardStepOf(p, 1), 'Weiter').click();
     await flush();
-    // Verzeichnis-Picker abbrechen: stille Abbruch-Verweigerung.
+    // Cancel directory picker: silent cancel refusal.
     buttonIn(wizardStepOf(p, 2), 'Verzeichnis wählen…').click();
     await flush();
-    // Abbruch ist kein Fehler: Wizard bleibt in Schritt 2, „Import starten"
-    // ist weiterhin disabled (kein Verzeichnis gewählt), keine Fehler-Panel.
+    // Cancel is not an error: wizard stays in step 2, „Import starten"
+    // remains disabled (no directory chosen), no error panel.
     expect(wizardStepOf(p, 2).hidden).toBe(false);
     expect(wizardStepOf(p, 3).hidden).toBe(true);
     const start = wizardStepOf(p, 2).querySelector<HTMLButtonElement>('[data-wizard-start]');
     expect(start).not.toBeNull();
     expect(start!.disabled).toBe(true);
     expect(errorPanelOf(p).hidden).toBe(true);
-    // Beide Overlays bleiben offen; Bibliothek unverändert.
+    // Both overlays stay open; library unchanged.
     expect(splashOf(p).hidden).toBe(false);
     expect(wizardOf(p).hidden).toBe(false);
     const load = await loadLibrary();
@@ -1408,14 +1555,14 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(splashOf(p).hidden).toBe(false);
     const input = ascInputOf(p);
     expect(ascInputRef(p)).toBe(input);
-    // Der Splash-Button darf den normalen File→„Open…" Pfad bedienen:
-    // er klickt genau das versteckte `.asc`-Input.
+    // The splash button may drive the normal File→„Open…" path:
+    // it clicks exactly that hidden `.asc` input.
     const spy = jest.spyOn(input, 'click').mockImplementation((): void => {});
     buttonIn(splashOf(p), 'Schematic öffnen').click();
     await flush();
     expect(spy).toHaveBeenCalledTimes(1);
     spy.mockRestore();
-    // Der Klick öffnet keinen Picker-Shim-Effekt (mockt); Splash bleibt offen.
+    // The click opens no picker-shim effect (mocked); splash stays open.
     expect(splashOf(p).hidden).toBe(false);
     expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
     expect(errorPanelOf(p).hidden).toBe(true);
@@ -1423,37 +1570,38 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
 
   it('kein Auto-Reopen: „Später" + „Bibliothek entfernen" (Settings) → IDB leer, Splash bleibt hidden; ' +
      'Setup-Button wieder sichtbar; Wasserzeichen bleibt an (Test (i))', async () => {
-    // Vorbestückte Bibliothek → Splash sichtbar beim Start, Wizard abwesend, Setup verborgen.
+    // Preloaded library → splash visible on start, wizard absent, setup hidden.
     await mergeLibrary(
       [storedEntry('diode', 'korpus', 1)],
-      metaFor('korpus', 1, 1, 1),
+      [],
+      metaFor('korpus', 1, 1, 1, 0),
     );
     const p = await page();
     await flush();
     expect(splashOf(p).hidden).toBe(false);
     expect(wizardOf(p).hidden).toBe(true);
     expect(setupBtnOf(p).hidden).toBe(true);
-    // „Später" schließt das Start-Erlebnis; ast === null → Wasserzeichen sichtbar.
+    // „Später" closes the start experience; ast === null → watermark visible.
     buttonIn(splashOf(p), 'Später').click();
     await flush();
     expect(splashOf(p).hidden).toBe(true);
     expect(noFileOf(p).hidden).toBe(false);
-    // Settings öffnen und Bibliothek entfernen.
+    // Open settings and remove library.
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
     expect(settingsOf(p).hidden).toBe(false);
     buttonIn(settingsOf(p), 'Bibliothek entfernen').click();
     await flush();
-    // IDB ist leer, Status `Bibliothek entfernt`, Setup-Button wieder sichtbar.
+    // IDB is empty, status `Bibliothek entfernt`, setup button visible again.
     const load = await loadLibrary();
     expect(load.meta).toBeNull();
     expect(load.symbols).toEqual([]);
     expect(statusOf(p).textContent).toBe('Bibliothek entfernt');
     expect(setupBtnOf(p).hidden).toBe(false);
-    // Kein Auto-Reopen: obwohl die DB nun leer ist, bleibt das Splash zu,
-    // der Wizard ist abwesend, das Wasserzeichen bleibt an, keine Fehler.
+    // No auto-reopen: although the DB is now empty, the splash stays off,
+    // the wizard is absent, the watermark stays on, no errors.
     expect(splashOf(p).hidden).toBe(true);
     expect(wizardOf(p).hidden).toBe(true);
     expect(noFileOf(p).hidden).toBe(false);
@@ -1467,26 +1615,26 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     await flush();
     buttonIn(wizardStepOf(p, 1), 'Weiter').click();
     await flush();
-    // Vor der Wahl: **beide** Quell-Zeilen (Schritt 2 und 3) mit
-    // Platzhalter „Noch keine Quelle gewählt".
+    // Before the choice: **both** source rows (steps 2 and 3) with
+    // placeholder „Noch keine Quelle gewählt".
     const before = wizardSourceLinesOf(p);
     expect(before.length).toBe(2);
     expect(before.every((el) => el.textContent === 'Noch keine Quelle gewählt')).toBe(true);
-    // Nach Verzeichnis-Wahl: beide Zeilen `Quelle: mylib`.
+    // After directory choice: both rows `Quelle: mylib`.
     buttonIn(wizardStepOf(p, 2), 'Verzeichnis wählen…').click();
     await flush();
     expect(
       wizardSourceLinesOf(p).every((el) => el.textContent === 'Quelle: mylib')
     ).toBe(true);
-    // Wizard schließen („Später" via Schritt 1) → `wizardSourceLabel`
-    // wird zurückgesetzt (closeWizard).
+    // Close wizard („Später" via step 1) → `wizardSourceLabel`
+    // is reset (closeWizard).
     buttonIn(wizardStepOf(p, 2), 'Zurück').click();
     await flush();
     buttonIn(wizardStepOf(p, 1), 'Später').click();
     await flush();
     expect(wizardOf(p).hidden).toBe(true);
-    // Reopen (Splash „Bibliothek einrichten") → Schritt 2 zeigt wieder
-    // nur den Platzhalter (openWizard setzt das Label zurück).
+    // Reopen (splash „Bibliothek einrichten") → step 2 shows only
+    // the placeholder again (openWizard resets the label).
     setupBtnOf(p).click();
     await flush();
     expect(wizardStepOf(p, 1).hidden).toBe(false);
@@ -1495,15 +1643,20 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(
       wizardSourceLinesOf(p).every((el) => el.textContent === 'Noch keine Quelle gewählt')
     ).toBe(true);
-    // „Import starten" ist nach dem Reopen wieder deaktiviert
-    // (keine Quelle gewählt).
+    // „Import starten" is disabled again after the reopen
+    // (no source chosen).
     const start = wizardStepOf(p, 2).querySelector<HTMLButtonElement>('[data-wizard-start]');
     expect(start !== null).toBe(true);
     if (start !== null) expect(start.disabled).toBe(true);
   });
 
-  it('Throbber (Task 26 (2)): `.is-active` genau bei Schritt 3 + laufendem Import; ' +
+  it('Throbber (Task 26 (2), Task 36): `.is-active` genau bei Schritt 3 + laufendem ' +
+     '**Zip**-Import (Verzeichnis-Import zeigt den Balken, nicht den Throbber); ' +
      'inaktiv in Schritt 1/2 und nach Erfolg', async () => {
+    const zipBytes = buildZip([
+      { name: 'lib/c.asy', data: ASCII('CAP'), method: 0 },
+      { name: 'lib/d.asy', data: ASCII('DIODE'), method: 0 },
+    ]);
     currentPicker = dirHandle('mylib', [
       fileHandle('diode.asy', 'DIODE'),
       fileHandle('res.asy', 'RES'),
@@ -1511,29 +1664,35 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     const p = await page();
     await flush();
     const throbber = wizardThrobberOf(p);
-    // Struktur (Task 26): drei Punkte, `aria-hidden`.
+    // Structure (Task 26): three dots, `aria-hidden`.
     expect(throbber.getAttribute('aria-hidden')).toBe('true');
     expect(throbber.querySelectorAll('span').length).toBe(3);
-    // Schritt 1 + Schritt 2 (vor Import) → inaktiv.
+    // Step 1 + step 2 (before import) → inactive.
     expect(throbber.classList.contains('is-active')).toBe(false);
     buttonIn(wizardStepOf(p, 1), 'Weiter').click();
     await flush();
     expect(throbber.classList.contains('is-active')).toBe(false);
+    // Directory source (Task 36): after the choice the throbber stays
+    // inactive (the directory import shows the progress bar).
     buttonIn(wizardStepOf(p, 2), 'Verzeichnis wählen…').click();
     await flush();
     expect(throbber.classList.contains('is-active')).toBe(false);
-    const start = wizardStepOf(p, 2).querySelector<HTMLButtonElement>('[data-wizard-start]');
-    expect(start !== null).toBe(true);
-    start?.click();
-    // Schritt 3, Import läuft (`wizardResult === null`) → **aktiv**.
+    // Zip import (fast path): clears the directory source
+    // (`wizardSource === null`); step 3 + running → **active**.
+    const input = wizardZipInputOf(p);
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [fileLike('mylib.zip', zipBytes)],
+    });
+    input.dispatchEvent(new Event('change'));
     expect(wizardStepOf(p, 3).hidden).toBe(false);
     expect(throbber.classList.contains('is-active')).toBe(true);
     await flush();
-    // Erfolg (Ergebnis vorhanden) → inaktiv.
+    // Success (result present) → inactive.
     expect(throbber.classList.contains('is-active')).toBe(false);
     expect(
       wizardStepOf(p, 3).querySelector<HTMLElement>('[data-wizard-status]')?.textContent
-    ).toBe('Erfolgreich: 2 Symbole aus mylib');
+    ).toBe('Erfolgreich: 2 Symbole aus mylib.zip');
   });
 
   it('„Fertig"-Footer (Task 26 (3)): unsichtbar bei Fehler (dort [Zurück | Später]); ' +
@@ -1547,7 +1706,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     buttonIn(wizardStepOf(p, 1), 'Weiter').click();
     await flush();
     const input = wizardZipInputOf(p);
-    // Defekte Zip → Fehler: foot3 sichtbar, „Fertig"-Footer **nicht**.
+    // Broken zip → error: foot3 visible, „Fertig" footer **not**.
     Object.defineProperty(input, 'files', {
       configurable: true,
       value: [fileLike('defekt.zip', 'keine zip-bytes')],
@@ -1557,8 +1716,8 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(wizardStepOf(p, 3).hidden).toBe(false);
     expect(wizardFootOkOf(p).hidden).toBe(true);
     expect(wizardFoot3Of(p).hidden).toBe(false);
-    // „Zurück" → Schritt 2; erneute (gültige) Zip-Wahl → Erfolg →
-    // „Fertig"-Footer sichtbar, Fehler-Footer unsichtbar.
+    // „Zurück" → step 2; another (valid) zip choice → success →
+    // „Fertig" footer visible, error footer invisible.
     buttonIn(wizardStepOf(p, 3), 'Zurück').click();
     await flush();
     expect(wizardStepOf(p, 2).hidden).toBe(false);
@@ -1574,7 +1733,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(fertig !== null).toBe(true);
     if (fertig !== null) expect(fertig.textContent?.trim()).toBe('Fertig');
     expect(wizardFoot3Of(p).hidden).toBe(true);
-    // „Fertig" schließt den Wizard (Splash bleibt offen).
+    // „Fertig" closes the wizard (splash stays open).
     if (fertig !== null) fertig.click();
     await flush();
     expect(wizardOf(p).hidden).toBe(true);
@@ -1598,16 +1757,16 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     });
     input.dispatchEvent(new Event('change'));
     await flush();
-    // Erfolg: Wizard (Schritt 3) **und** Splash offen …
+    // Success: wizard (step 3) **and** splash open …
     expect(wizardStepOf(p, 3).hidden).toBe(false);
     expect(wizardOf(p).hidden).toBe(false);
     expect(splashOf(p).hidden).toBe(false);
-    await flush(1500); // > Task-25-Auto-Close (1,2 s)
-    // … auch nach > 1,2 s — das Auto-Close ist entfernt.
+    await flush(1500); // > Task-25 auto-close (1.2 s)
+    // … also after > 1.2 s — the auto-close is removed.
     expect(wizardOf(p).hidden).toBe(false);
     expect(splashOf(p).hidden).toBe(false);
     expect(wizardFootOkOf(p).hidden).toBe(false);
-    // „Fertig" schließt explizit nur den Wizard.
+    // „Fertig" explicitly closes only the wizard.
     buttonIn(wizardFootOkOf(p), 'Fertig').click();
     await flush();
     expect(wizardOf(p).hidden).toBe(true);
@@ -1616,17 +1775,17 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
 });
 
 /* ------------------------------------------------------------------ *
- * Task 22: Menüleiste + Settings-Fenster
+ * Task 22: menu bar + settings window
  * ------------------------------------------------------------------ */
 
-/** Menüleiste (Task 22, `.menubar`). */
+/** Menu bar (Task 22, `.menubar`). */
 function menubarOf(p: SpecPage): HTMLElement {
   const bar = shadowOf(p).querySelector<HTMLElement>('.menubar');
   if (bar === null) throw new Error('Menüleiste (`.menubar`) nicht gefunden');
   return bar;
 }
 
-/** Menü-Panel nach Name (`data-menu-panel` = file/edit/view/help). */
+/** Menu panel by name (`data-menu-panel` = file/edit/view/help). */
 function menuPanelOf(p: SpecPage, name: string): HTMLElement {
   const panel = shadowOf(p).querySelector<HTMLElement>(
     `.menubar [data-menu-panel="${name}"]`
@@ -1635,7 +1794,7 @@ function menuPanelOf(p: SpecPage, name: string): HTMLElement {
   return panel;
 }
 
-/** Menü-Titel-Button (Schwester des Panels in der `.menu`-Wrap). */
+/** Menu title button (sibling of the panel in the `.menu` wrap). */
 function menuTitleOf(p: SpecPage, name: string): HTMLButtonElement {
   const menu = menuPanelOf(p, name).parentElement;
   const title =
@@ -1644,29 +1803,29 @@ function menuTitleOf(p: SpecPage, name: string): HTMLButtonElement {
   return title;
 }
 
-/** Settings-Dia (Task 22, `data-settings`). */
+/** Settings dialog (Task 22, `data-settings`). */
 function settingsOf(p: SpecPage): HTMLElement {
   const overlay = shadowOf(p).querySelector<HTMLElement>('[data-settings]');
   if (overlay === null) throw new Error('Settings-Fenster nicht gefunden');
   return overlay;
 }
 
-/** Statuszeile der „Bibliothek“-Sektion (`data-settings-status`). */
+/** Status line of the „Bibliothek" section (`data-settings-status`). */
 function settingsStatusOf(p: SpecPage): HTMLElement {
   const status = shadowOf(p).querySelector<HTMLElement>('[data-settings-status]');
   if (status === null) throw new Error('Settings-Statuszeile nicht gefunden');
   return status;
 }
 
-/** Info-Dia (Help → „Info“, `data-info`). */
+/** Info dialog (Help → „Info", `data-info`). */
 function infoOf(p: SpecPage): HTMLElement {
   const overlay = shadowOf(p).querySelector<HTMLElement>('[data-info]');
   if (overlay === null) throw new Error('Info-Fenster nicht gefunden');
   return overlay;
 }
 
-/** Button exakt nach Label innerhalb eines Scopes (zwei „Schließen“-Buttons
- *  existieren im Shadow-Root — Scoping vermeidet die Mehrdeutigkeit). */
+/** Button exactly by label within a scope (two „Schließen" buttons
+ *  exist in the shadow root — scoping avoids the ambiguity). */
 function buttonIn(scope: HTMLElement, label: string): HTMLButtonElement {
   const found = Array.from(scope.querySelectorAll('button')).find(
     (b) => b.textContent?.trim() === label
@@ -1677,7 +1836,7 @@ function buttonIn(scope: HTMLElement, label: string): HTMLButtonElement {
   return found as HTMLButtonElement;
 }
 
-/** Verstecktes `.asc`-File-Input (File → „Open…“). */
+/** Hidden `.asc` file input (File → „Open…"). */
 function ascInputOf(p: SpecPage): HTMLInputElement {
   const input = shadowOf(p).querySelector<HTMLInputElement>(
     'input[type="file"][accept=".asc"]'
@@ -1686,7 +1845,7 @@ function ascInputOf(p: SpecPage): HTMLInputElement {
   return input;
 }
 
-/** Verstecktes `.asy`-File-Input (File → „Open Symbol…“). */
+/** Hidden `.asy` file input (File → „Open Symbol…"). */
 function asyInputOf(p: SpecPage): HTMLInputElement {
   const input = shadowOf(p).querySelector<HTMLInputElement>(
     'input[type="file"][accept=".asy"]'
@@ -1695,15 +1854,15 @@ function asyInputOf(p: SpecPage): HTMLInputElement {
   return input;
 }
 
-/** Escape-`keydown` direkt auf `document` (Mock-Realm: `Event` + `key`-Feld;
- *  `KeyboardEvent` existiert in der Mock-DOM-Welt nicht). */
+/** Escape `keydown` directly on `document` (mock realm: `Event` + `key` field;
+ *  `KeyboardEvent` does not exist in the mock DOM world). */
 function pressEscape(): void {
   const ev = new Event('keydown');
   (ev as Event & { key?: string }).key = 'Escape';
   document.dispatchEvent(ev);
 }
 
-/** `ascInputEl`/`asyInputEl`-Refs des Viewers (Wire-Check: Menü → Input). */
+/** `ascInputEl`/`asyInputEl` refs of the viewer (wire check: menu → input). */
 function viewer22(p: SpecPage): {
   ascInputEl: HTMLInputElement | null;
   asyInputEl: HTMLInputElement | null;
@@ -1720,10 +1879,10 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
   };
   const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
   /**
-   * Wie Task 23: der Shim steht auf dem **Prototyp** der MockWindow
-   * (eigene Property würde bei jeder `newSpecPage`-`resetWindow()`
-   * entfernt, bevor das Field-Initializer `canPickDirectory` liest);
-   * Task-23s `afterAll` hat den Shim zwischenzeitlich wieder entfernt.
+   * As in Task 23: the shim sits on the **prototype** of the MockWindow
+   * (an own property would be removed on every `newSpecPage`-`resetWindow()`
+   * before the field initializer `canPickDirectory` reads it);
+   * Task-23's `afterAll` had removed the shim again in the meantime.
    */
   const winProto = Object.getPrototypeOf(win) as object as Record<string, unknown>;
   const prevProtoPick = winProto.showDirectoryPicker;
@@ -1766,18 +1925,19 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
   it('alte Toolbar-Buttons und Hinweiszeile sind entfernt; Menüleiste, Statusleiste unten', async () => {
     const p = await page();
     await flush();
-    // `zoomAt` & co. bleiben als Instanzmethoden; die Markup-Tasten `+`/`-`/`Fit`
-    // sind weg: alte Toolbar-Gruppen existieren nicht mehr im Schattenbaum.
+    // `zoomAt` & co. remain as instance methods; the markup buttons `+`/`-`/`Fit`
+    // are gone: old toolbar groups no longer exist in the shadow tree.
     expect(shadowOf(p).querySelector('.library')).toBeNull();
     expect(shadowOf(p).querySelector('.zoom')).toBeNull();
     const bar = menubarOf(p);
     const titles = Array.from(bar.querySelectorAll('.menu-title')).map(
       (b) => b.textContent?.trim()
     );
-    expect(titles).toEqual(['File', 'Edit', 'View', 'Help']);
-    // Task-22-Nachtrag (User-Request 2026-11-28): die sichtbare
-    // Dropzone-Hinweiszeile ist entfernt (die Canvas bleibt Drop-Ziel);
-    // die Statusleiste liegt im DOM direkt **nach** `.canvas` (unten).
+    // Task 33: „Simulation" between „Anzeige" and „Hilfe".
+    expect(titles).toEqual(['Datei', 'Bearbeiten', 'Anzeige', 'Simulation', 'Hilfe']);
+    // Task-22 follow-up (user request 2026-11-28): the visible
+    // dropzone hint row is removed (the canvas stays a drop target);
+    // the status bar sits in the DOM directly **after** `.canvas` (at the bottom).
     expect(shadowOf(p).querySelector('.hint-row')).toBeNull();
     expect(shadowOf(p).querySelector('.hint')).toBeNull();
     const canvas = shadowOf(p).querySelector<HTMLElement>('.canvas')!;
@@ -1795,7 +1955,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     const labels = Array.from(filePanel.querySelectorAll('button.menu-item')).map(
       (b) => b.textContent?.trim()
     );
-    expect(labels).toEqual(['Open…', 'Open Symbol…', 'Bibliothek…', 'Settings…']);
+    expect(labels).toEqual(['Öffnen…', 'Symbol öffnen…', 'Bibliothek…', 'Einstellungen…']);
     expect(filePanel.querySelector('.menu-separator')).not.toBeNull();
     expect(menuPanelOf(p, 'edit').hidden).toBe(true);
     expect(menuPanelOf(p, 'view').hidden).toBe(true);
@@ -1810,7 +1970,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     const editPanel = menuPanelOf(p, 'edit');
     expect(editPanel.hidden).toBe(false);
     expect(editPanel.children.length).toBe(0);
-    // Toggle: zweiter Klick schließt.
+    // Toggle: second click closes.
     menuTitleOf(p, 'edit').click();
     await flush();
     expect(editPanel.hidden).toBe(true);
@@ -1868,7 +2028,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     canvas.click();
     await flush();
     expect(menuPanelOf(p, 'file').hidden).toBe(true);
-    // Canvas bleibt bedienbar (nicht modal).
+    // Canvas stays interactive (not modal).
   });
 
   it('Escape schließt das offene Menü', async () => {
@@ -1885,14 +2045,14 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
   it('„Open…“ klickt das versteckte `.asc`-Input und schließt das Menü', async () => {
     const p = await page();
     await flush();
-    // Wire: Ref auf das `.asc`-Input gesetzt.
+    // Wire: ref set on the `.asc` input.
     expect(viewer22(p).ascInputEl).toBe(ascInputOf(p));
     const spy = jest.spyOn(ascInputOf(p), 'click').mockImplementation((): void => {});
     spies.push(spy);
     menuTitleOf(p, 'file').click();
     await flush();
     expect(menuPanelOf(p, 'file').hidden).toBe(false);
-    buttonIn(menuPanelOf(p, 'file'), 'Open…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Öffnen…').click();
     await flush();
     expect(spy).toHaveBeenCalledTimes(1);
     expect(menuPanelOf(p, 'file').hidden).toBe(true);
@@ -1906,7 +2066,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     spies.push(spy);
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Open Symbol…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Symbol öffnen…').click();
     await flush();
     expect(spy).toHaveBeenCalledTimes(1);
     expect(menuPanelOf(p, 'file').hidden).toBe(true);
@@ -1918,14 +2078,14 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(settingsOf(p).hidden).toBe(true);
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
     expect(settingsOf(p).hidden).toBe(false);
     expect(menuPanelOf(p, 'file').hidden).toBe(true);
-    // Leere Bibliothek: fester Status-Text (kein Datum).
+    // Empty library: fixed status text (no date).
     expect(settingsStatusOf(p).textContent).toBe('keine Symbol-Bibliothek');
-    // Task 29: exakt die drei Aktionen in dieser Reihenfolge
-    // (Shim installiert → auch „Verzeichnis…").
+    // Task 29: exactly the three actions in this order
+    // (shim installed → also „Verzeichnis…").
     const actionBtns = Array.from(
       settingsOf(p).querySelectorAll<HTMLButtonElement>('.settings-actions button'),
     );
@@ -1934,13 +2094,13 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
       'Verzeichnis…',
       'Export…',
     ]);
-    // „Bibliothek entfernen" steht abgesetzt in eigener Row.
+    // „Bibliothek entfernen" is set apart in its own row.
     const removeRow = settingsOf(p).querySelector<HTMLElement>('.settings-actions-remove');
     if (removeRow === null) throw new Error('`.settings-actions-remove` nicht gefunden');
     const removeBtns = Array.from(removeRow.querySelectorAll<HTMLButtonElement>('button'));
     expect(removeBtns.map((b) => b.textContent?.trim())).toEqual(['Bibliothek entfernen']);
     // „Bibliothek ansehen…", „Zip…", „Archiv importieren…",
-    // „Bibliothek exportieren…" existieren nicht mehr (Task 29).
+    // „Bibliothek exportieren…" no longer exist (Task 29).
     const labels = Array.from(
       settingsOf(p).querySelectorAll<HTMLButtonElement>('button'),
     ).map((b) => b.textContent?.trim());
@@ -1953,22 +2113,22 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
   it('Escape schließt das Settings-Fenster (vor Info und Menü); Menü bleibt offen', async () => {
     const p = await page();
     await flush();
-    // Settings öffnen.
+    // Open settings.
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
     expect(settingsOf(p).hidden).toBe(false);
-    // Zusätzlich ein Menü offen lassen (View).
+    // Additionally leave a menu open (View).
     menuTitleOf(p, 'view').click();
     await flush();
     expect(menuPanelOf(p, 'view').hidden).toBe(false);
-    // Escape schließt zuerst Settings (Priorität); Menü bleibt offen.
+    // Escape closes settings first (priority); menu stays open.
     pressEscape();
     await flush();
     expect(settingsOf(p).hidden).toBe(true);
     expect(menuPanelOf(p, 'view').hidden).toBe(false);
-    // Zweiter Escape schließt das Menü.
+    // Second Escape closes the menu.
     pressEscape();
     await flush();
     expect(menuPanelOf(p, 'view').hidden).toBe(true);
@@ -1979,7 +2139,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     await flush();
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
     expect(settingsOf(p).hidden).toBe(false);
     buttonIn(settingsOf(p), 'Schließen').click();
@@ -1990,42 +2150,65 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
   it('Backdrop-Klick (Settings-Overlay) schließt das Fenster nicht, schließt aber offene Menüs', async () => {
     const p = await page();
     await flush();
-    // Settings öffnen.
+    // Open settings.
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
     expect(settingsOf(p).hidden).toBe(false);
-    // Zusätzlich ein Menü offen lassen (View).
+    // Additionally leave a menu open (View).
     menuTitleOf(p, 'view').click();
     await flush();
     expect(menuPanelOf(p, 'view').hidden).toBe(false);
-    // Backdrop-Klick (Overlay selbst, nicht die Karte).
+    // Backdrop click (the overlay itself, not the card).
     settingsOf(p).click();
     await flush();
-    // Settings bleibt offen (nicht modal per Backdrop); Menü schließt.
+    // Settings stays open (not modal via backdrop); menu closes.
     expect(settingsOf(p).hidden).toBe(false);
     expect(menuPanelOf(p, 'view').hidden).toBe(true);
   });
 
-  it('„Verzeichnis…“ importiert via File System Access API (Fake); Settings-Status mit Datum', async () => {
+  it('„Verzeichnis…“ öffnet den Wizard auf Schritt 2 mit Quelle (Task 36); „Fertig“ schließt nur den Wizard, Settings bleibt offen (Status mit Datum)', async () => {
     currentPicker = dirHandle('mylib', [fileHandle('diode.asy', 'DIODE')]);
     const p = await page();
     await flush();
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
     expect(settingsOf(p).hidden).toBe(false);
     buttonIn(settingsOf(p), 'Verzeichnis…').click();
     await flush();
-    // Task 23/26: erfolgreicher Import (Settings-Pfad) schließt bei
-    // Erfolg weiterhin **alle** Overlays (docs „Start-Erlebnis":
-    // Settings-Pfad vs. Wizard-Pfad ohne Auto-Close).
-    expect(settingsOf(p).hidden).toBe(true);
-    expect(splashOf(p).hidden).toBe(true);
+    // Task 36: no more direct import — the wizard opens on
+    // step 2 with the chosen source **above** the settings window.
+    expect(settingsOf(p).hidden).toBe(false);
+    expect(wizardOf(p).hidden).toBe(false);
+    expect(wizardStepOf(p, 1).hidden).toBe(true);
+    expect(wizardStepOf(p, 2).hidden).toBe(false);
+    expect(wizardStepOf(p, 3).hidden).toBe(true);
+    expect(
+      wizardSourceLinesOf(p).every((el) => el.textContent === 'Quelle: mylib')
+    ).toBe(true);
+    const start = wizardStepOf(p, 2).querySelector<HTMLButtonElement>('[data-wizard-start]');
+    expect(start !== null).toBe(true);
+    if (start !== null) expect(start.disabled).toBe(false);
+    // Import runs in the wizard (step 3); success…
+    start?.click();
+    await flush();
+    const step3 = wizardStepOf(p, 3);
+    expect(step3.hidden).toBe(false);
+    const status = step3.querySelector<HTMLElement>('[data-wizard-status]');
+    expect(status !== null).toBe(true);
+    if (status !== null) expect(status.textContent).toBe('Erfolgreich: 1 Symbole aus mylib');
+    // „Fertig" closes **only** the wizard; settings stays open
+    // (docs „Start-Erlebnis (Task 25)" → close/reopen).
+    const fertig = wizardFootOkOf(p).querySelector<HTMLButtonElement>('[data-wizard-cta]');
+    expect(fertig !== null).toBe(true);
+    if (fertig !== null) fertig.click();
+    await flush();
     expect(wizardOf(p).hidden).toBe(true);
-    // Status mit Datum (LOCALE `de-DE`); Hauptstatus ohne Datum (feste Format).
+    expect(settingsOf(p).hidden).toBe(false);
+    // Status with date (LOCALE `de-DE`); main status without date (fixed format).
     expect(settingsStatusOf(p).textContent).toMatch(
       /^Bibliothek: mylib · 1 Symbole · importiert: .+$/
     );
@@ -2037,6 +2220,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
         total: 1,
         parsed: 1,
         skipped: 0,
+        models: 0,
         schemaVersion: 1,
       })
     );
@@ -2048,7 +2232,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     await flush();
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
     expect(settingsOf(p).hidden).toBe(false);
     const input = importFileInputOf(p);
@@ -2058,7 +2242,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     buttonIn(settingsOf(p), 'Datei importieren…').click();
     await flush();
     expect(spy).toHaveBeenCalledTimes(1);
-    // Settings bleibt offen (Nutzer wählt Datei; Overlay bleibt).
+    // Settings stays open (user picks a file; overlay stays).
     expect(settingsOf(p).hidden).toBe(false);
   });
 
@@ -2068,7 +2252,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     await flush();
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
     expect(settingsOf(p).hidden).toBe(false);
     const input = importFileInputOf(p);
@@ -2078,10 +2262,10 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     });
     input.dispatchEvent(new Event('change'));
     await flush();
-    // Erfolg: Settings schließt (nicht-Wizard-Import-Pfad).
+    // Success: settings closes (non-wizard import path).
     expect(settingsOf(p).hidden).toBe(true);
     expect(statusOf(p).textContent).toBe('Bibliothek: mylib.zip · 1 Symbole');
-    // IDB besetzt wie beim Zip-Import.
+    // IDB populated like the zip import.
     const load = await loadLibrary();
     expect(load.symbols.map((s) => s.name)).toEqual(['diode']);
     expect(load.meta).toEqual(
@@ -2094,7 +2278,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     await flush();
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
     expect(settingsOf(p).hidden).toBe(false);
     const input = importFileInputOf(p);
@@ -2104,7 +2288,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     });
     input.dispatchEvent(new Event('change'));
     await flush();
-    // Kein Import, kein Fehler: Settings bleibt offen, Status unverändert.
+    // No import, no error: settings stays open, status unchanged.
     expect(settingsOf(p).hidden).toBe(false);
     expect(errorPanelOf(p).hidden).toBe(true);
     expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
@@ -2114,36 +2298,37 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
   });
 
   it('„Bibliothek entfernen“ leert die IDB; Settings-Status `keine Symbol-Bibliothek`; Haupt-Status `Bibliothek entfernt`', async () => {
-    // Vorbestückte Bibliothek.
+    // Preloaded library.
     await mergeLibrary(
       [storedEntry('diode', 'korpus', 1)],
-      metaFor('korpus', 1, 1, 1),
+      [],
+      metaFor('korpus', 1, 1, 1, 0),
     );
     const p = await page();
     await flush();
     expect(statusOf(p).textContent).toBe('Bibliothek: korpus · 1 Symbole');
-    // Settings öffnen.
+    // Open settings.
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
     expect(settingsOf(p).hidden).toBe(false);
-    // Initialer Status (mit Datum).
+    // Initial status (with date).
     expect(settingsStatusOf(p).textContent).toMatch(
       /^Bibliothek: korpus · 1 Symbole · importiert: .+$/
     );
-    // Entfernen.
+    // Remove.
     buttonIn(settingsOf(p), 'Bibliothek entfernen').click();
     await flush();
-    // IDB ist leer.
+    // IDB is empty.
     const load = await loadLibrary();
     expect(load.meta).toBeNull();
     expect(load.symbols).toEqual([]);
-    // Settings-Status: leere Bibliothek.
+    // Settings status: empty library.
     expect(settingsStatusOf(p).textContent).toBe('keine Symbol-Bibliothek');
-    // Haupt-Status: `Bibliothek entfernt` (fester Text, kein Datum).
+    // Main status: `Bibliothek entfernt` (fixed text, no date).
     expect(statusOf(p).textContent).toBe('Bibliothek entfernt');
-    // Settings bleibt offen.
+    // Settings stays open.
     expect(settingsOf(p).hidden).toBe(false);
   });
 
@@ -2158,7 +2343,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     await flush();
     expect(infoOf(p).hidden).toBe(false);
     expect(menuPanelOf(p, 'help').hidden).toBe(true);
-    // Info-Inhalt (statisch, keine dynamischen Daten).
+    // Info content (static, no dynamic data).
     expect(infoOf(p).querySelector('.info-title')?.textContent?.trim()).toBe('Info');
     expect(infoOf(p).querySelector('.info-text')?.textContent).toMatch(/webspice/);
   });
@@ -2166,7 +2351,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
   it('„Schließen“ (Info-Fenster) schließt das Fenster; Escape ebenfalls (Settings geschlossen)', async () => {
     const p = await page();
     await flush();
-    // Info öffnen und per Button schließen.
+    // Open info and close via button.
     menuTitleOf(p, 'help').click();
     await flush();
     buttonIn(menuPanelOf(p, 'help'), 'Info').click();
@@ -2175,7 +2360,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     buttonIn(infoOf(p), 'Schließen').click();
     await flush();
     expect(infoOf(p).hidden).toBe(true);
-    // Info erneut öffnen und per Escape schließen.
+    // Open info again and close via Escape.
     menuTitleOf(p, 'help').click();
     await flush();
     buttonIn(menuPanelOf(p, 'help'), 'Info').click();
@@ -2188,75 +2373,74 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
 });
 
 /* ==================================================================== *
- * Task 27: Bibliotheks-Browser + Merge-Import + Bibliotheks-Export
+ * Task 27: library browser + merge import + library export
  * (docs „Bibliotheks-Fenster (Task 27, `.library-overlay` /
  * `[data-library]`)" + „Export (JSON-Bibliotheks-Archiv, Task 27)")
  * ==================================================================== *
  *
- * Eigenständiger Block: dieselbe Fake-IDB-/Picker-Shim-Infrastruktur
- * wie die Task-25-/Task-22-Blöcke (je ein `beforeAll`/`afterAll`, weil
- * die vorherigen Blöcke ihre Shim-Zustände in `afterAll` wieder
- * aufheben). jsdom hat kein `URL.createObjectURL`/`revokeObjectURL`
- * → für den ganzen Block installiert (die übrigen Blöcke nutzen es
- * nicht).
+ * Standalone block: the same fake-IDB/picker-shim infrastructure
+ * as the Task-25/Task-22 blocks (one `beforeAll`/`afterAll` each, because
+ * the previous blocks tear their shim states down again in `afterAll`).
+ * jsdom has no `URL.createObjectURL`/`revokeObjectURL`
+ * → installed for the whole block (the other blocks don't use it).
  */
 
-/** Bibliotheks-Fenster-Overlay (Task 27, `[data-library]`). */
+/** Library window overlay (Task 27, `[data-library]`). */
 function libWindowOf(p: SpecPage): HTMLElement {
   const el = shadowOf(p).querySelector<HTMLElement>('[data-library]');
   if (el === null) throw new Error('Bibliotheks-Fenster (`[data-library]`) nicht gefunden');
   return el;
 }
 
-/** Bibliotheks-Fenster-Karte (`.library-window`; nicht `.library`). */
+/** Library window card (`.library-window`; not `.library`). */
 function libCardOf(p: SpecPage): HTMLElement {
   const el = libWindowOf(p).querySelector<HTMLElement>('.library-window');
   if (el === null) throw new Error('`.library-window` nicht gefunden');
   return el;
 }
 
-/** Statuszeile des Bibliotheks-Fensters (Task 27, `[data-library-status]`). */
+/** Status line of the library window (Task 27, `[data-library-status]`). */
 function libStatusOf(p: SpecPage): HTMLElement {
   const el = shadowOf(p).querySelector<HTMLElement>('[data-library-status]');
   if (el === null) throw new Error('Bibliotheks-Statuszeile nicht gefunden');
   return el;
 }
 
-/** Suchfeld des Bibliotheks-Fensters (Task 27, `[data-library-search]`). */
+/** Search field of the library window (Task 27, `[data-library-search]`). */
 function libSearchOf(p: SpecPage): HTMLInputElement {
   const el = shadowOf(p).querySelector<HTMLInputElement>('input[data-library-search]');
   if (el === null) throw new Error('Suchfeld (`[data-library-search]`) nicht gefunden');
   return el;
 }
 
-/** Symbol-Liste des Bibliotheks-Fensters (Task 27, `[data-library-list]`). */
+/** Symbol list of the library window (Task 27, `[data-library-list]`). */
 function libListOf(p: SpecPage): HTMLElement {
   const el = shadowOf(p).querySelector<HTMLElement>('[data-library-list]');
   if (el === null) throw new Error('Symbol-Liste (`[data-library-list]`) nicht gefunden');
   return el;
 }
 
-/** Vorschau-SVG des Bibliotheks-Fensters (Task 27, `[data-library-preview]`). */
+/** Preview SVG of the library window (Task 27, `[data-library-preview]`). */
 function libPreviewOf(p: SpecPage): SVGSVGElement {
   const el = shadowOf(p).querySelector<SVGSVGElement>('svg[data-library-preview]');
   if (el === null) throw new Error('Vorschau-SVG (`[data-library-preview]`) nicht gefunden');
   return el;
 }
 
-/** „Export…" (Task 27, Task 29 umbenannt, `[data-library-export]`, Settings). */
+/** „Export…" (Task 27, renamed in Task 29, `[data-library-export]`, Settings). */
 function libExportBtnOf(p: SpecPage): HTMLButtonElement {
   const el = shadowOf(p).querySelector<HTMLButtonElement>('[data-library-export]');
   if (el === null) throw new Error('Export-Button (`[data-library-export]`) nicht gefunden');
   return el;
 }
 
-/** `loadFile` des Viewers (privat; simuliert den `.json`-Drop). */
+/** `loadFile` of the viewer (private; simulates the `.json` drop). */
 function loadFileOf(p: SpecPage): (file: File) => Promise<void> {
   const inst = p.rootInstance as unknown as { loadFile: (file: File) => Promise<void> };
   return (file: File) => inst.loadFile(file);
 }
 
-/** Symbol mit einer Geometrie: Rectangle (0,0)–(20,10) → BBox 20×10. */
+/** Symbol with one geometry: Rectangle (0,0)–(20,10) → BBox 20×10. */
 function geometrySymbol(): AsySymbol {
   return {
     version: '4',
@@ -2269,7 +2453,7 @@ function geometrySymbol(): AsySymbol {
   };
 }
 
-/** Bibliotheks-Eintrag mit beliebigem `symbol` (Fenster-Vorbestückung). */
+/** Library entry with arbitrary `symbol` (window preloading). */
 function entryWith(
   name: string,
   source: string,
@@ -2279,7 +2463,7 @@ function entryWith(
   return { name, raw: `// ${name}.asy (Raw)`, symbol, source, importedAt };
 }
 
-/** Gültiges Archiv-JSON mit genau einem Eintrag (Task 27, Format v1). */
+/** Valid archive JSON with exactly one entry (Task 27, format v1). */
 function archiveJson(name: string, source: string, symbol: AsySymbol = minimalSymbol()): string {
   return JSON.stringify({
     format: 'webspice-library',
@@ -2287,6 +2471,26 @@ function archiveJson(name: string, source: string, symbol: AsySymbol = minimalSy
     exportedAt: 1700000000000,
     symbols: [
       { name, raw: `// ${name}.asy (Raw)`, symbol, source, importedAt: 1700000000000 },
+    ],
+  });
+}
+
+/** Valid v2 archive JSON (Task 32): 1 symbol + 1 model. */
+function archiveJsonV2(
+  name: string,
+  source: string,
+  model: { name: string; raw: string },
+  symbol: AsySymbol = minimalSymbol(),
+): string {
+  return JSON.stringify({
+    format: 'webspice-library',
+    version: 2,
+    exportedAt: 1700000000000,
+    symbols: [
+      { name, raw: `// ${name}.asy (Raw)`, symbol, source, importedAt: 1700000000000 },
+    ],
+    models: [
+      { name: model.name, raw: model.raw, source, importedAt: 1700000000000 },
     ],
   });
 }
@@ -2299,9 +2503,9 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
   const winProto = Object.getPrototypeOf(win) as object as Record<string, unknown>;
   const prevProtoPick = winProto.showDirectoryPicker;
   const spies: Array<jest.SpyInstance> = [];
-  /** Vom `URL.createObjectURL`-Stub erfasster Export-Blob. */
+  /** Export blob captured by the `URL.createObjectURL` stub. */
   let lastBlob: Blob | null = null;
-  /** `URL.revokeObjectURL`-Aufrufe des Stubs. */
+  /** `URL.revokeObjectURL` calls from the stub. */
   let revokedUrls: string[] = [];
 
   beforeAll((): void => {
@@ -2317,7 +2521,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
         return Promise.resolve(currentPicker as unknown as FileSystemDirectoryHandle);
       },
     });
-    // jsdom hat keine `URL.createObjectURL`/`revokeObjectURL` (Export-Test).
+    // jsdom has no `URL.createObjectURL`/`revokeObjectURL` (export test).
     URL.createObjectURL = ((blob: Blob): string => {
       lastBlob = blob;
       return 'blob:mock';
@@ -2359,19 +2563,19 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(menuPanelOf(p, 'file').hidden).toBe(false);
     buttonIn(menuPanelOf(p, 'file'), 'Bibliothek…').click();
     await flush();
-    // Menü schließt, Fenster öffnet.
+    // Menu closes, window opens.
     expect(menuPanelOf(p, 'file').hidden).toBe(true);
     expect(libWindowOf(p).hidden).toBe(false);
-    // A11y-Muster wie Settings (docs „Bibliotheks-Fenster (Task 27)").
+    // A11y pattern like settings (docs „Bibliotheks-Fenster (Task 27)").
     expect(libCardOf(p).getAttribute('role')).toBe('dialog');
     expect(libCardOf(p).getAttribute('aria-modal')).toBe('true');
     expect(libCardOf(p).getAttribute('aria-labelledby')).toBe('library-title');
     expect(libCardOf(p).querySelector('.library-title')?.textContent?.trim()).toBe('Bibliothek');
-    // Leere Bibliothek: Statuszeile + Platzhalter-Zeile; Vorschau leer (100×100).
+    // Empty library: status line + placeholder row; preview empty (100×100).
     expect(libStatusOf(p).textContent).toBe('keine Symbol-Bibliothek');
     expect(libListOf(p).querySelector('li.library-row-empty')?.textContent).toBe('keine Symbole');
     expect(libPreviewOf(p).getAttribute('viewBox')).toBe('0 0 100 100');
-    // „Schließen" schließt das Fenster.
+    // „Schließen" closes the window.
     buttonIn(libWindowOf(p), 'Schließen').click();
     await flush();
     expect(libWindowOf(p).hidden).toBe(true);
@@ -2399,7 +2603,8 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
         entryWith('diode', 'mylib.zip', 200),
         entryWith('cap', 'korpus', 300),
       ],
-      metaFor('korpus', 300, 3, 3),
+      [],
+      metaFor('korpus', 300, 3, 3, 0),
     );
     const p = await page();
     await flush();
@@ -2407,15 +2612,15 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Bibliothek…').click();
     await flush();
-    // Statuszeile = Statusleisten-Wortlaut (Bibliotheks-Größe).
+    // Status line = status-bar wording (library size).
     expect(libStatusOf(p).textContent).toBe('Bibliothek: korpus · 3 Symbole');
     const rows = Array.from(libListOf(p).querySelectorAll<HTMLElement>('li[data-library-row]'));
     expect(rows).toHaveLength(3);
-    // Sortiert nach Name aufsteigend (Zugriff via `data-*`).
+    // Sorted by name ascending (access via `data-*`).
     expect(rows.map((r) => r.getAttribute('data-name'))).toEqual(['cap', 'diode', 'zener']);
     expect(rows.map((r) => r.getAttribute('data-source'))).toEqual(['korpus', 'mylib.zip', 'korpus']);
     expect(rows.map((r) => r.getAttribute('data-imported'))).toEqual(['300', '200', '100']);
-    // Zeileninhalt: Name, Source-Label, de-DE-Datum.
+    // Row content: name, source label, de-DE date.
     const diodeRow = rows.find((r) => r.getAttribute('data-name') === 'diode');
     expect(diodeRow !== undefined).toBe(true);
     expect(diodeRow?.querySelector('.library-row-name')?.textContent).toBe('diode');
@@ -2432,7 +2637,8 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
         entryWith('resistor', 'korpus', 200),
         entryWith('capacitor', 'korpus', 300),
       ],
-      metaFor('korpus', 300, 3, 3),
+      [],
+      metaFor('korpus', 300, 3, 3, 0),
     );
     const p = await page();
     await flush();
@@ -2441,19 +2647,19 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     buttonIn(menuPanelOf(p, 'file'), 'Bibliothek…').click();
     await flush();
     const search = libSearchOf(p);
-    // „RES" (Großbuchstaben) trifft „resistor" (case-insensitive).
+    // „RES" (uppercase) matches „resistor" (case-insensitive).
     search.value = 'RES';
     search.dispatchEvent(new Event('input', { bubbles: true }));
     await flush();
     let rows = Array.from(libListOf(p).querySelectorAll<HTMLElement>('li[data-library-row]'));
     expect(rows.map((r) => r.getAttribute('data-name'))).toEqual(['resistor']);
-    // Leeren → alle Zeilen zurück.
+    // Empty it → all rows back.
     search.value = '';
     search.dispatchEvent(new Event('input', { bubbles: true }));
     await flush();
     rows = Array.from(libListOf(p).querySelectorAll<HTMLElement>('li[data-library-row]'));
     expect(rows).toHaveLength(3);
-    // Kein Treffer → Platzhalter-Zeile.
+    // No match → placeholder row.
     search.value = 'kein-passendes-symbol';
     search.dispatchEvent(new Event('input', { bubbles: true }));
     await flush();
@@ -2467,7 +2673,8 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
         entryWith('diode', 'korpus', 100),
         entryWith('resistor', 'korpus', 200, geometrySymbol()),
       ],
-      metaFor('korpus', 200, 2, 2),
+      [],
+      metaFor('korpus', 200, 2, 2, 0),
     );
     const p = await page();
     await flush();
@@ -2485,7 +2692,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(svg.getAttribute('viewBox')).toBe('-10 -10 40 30');
     const viewport = svg.querySelector('g.viewport');
     expect(viewport !== null).toBe(true);
-    // Rectangle → `<rect>` ohne Rotations-Transform.
+    // Rectangle → `<rect>` without rotation transform.
     const rect = viewport?.querySelector('rect');
     expect(rect !== null).toBe(true);
     expect(rect?.getAttribute('transform')).toBeNull();
@@ -2493,13 +2700,13 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(rect?.getAttribute('y')).toBe('0');
     expect(rect?.getAttribute('width')).toBe('20');
     expect(rect?.getAttribute('height')).toBe('10');
-    // Ausgewählte Zeile ist hervorgehoben (Liste wird beim Klick neu
-    // gerendert → Zeilen-Referenzen neu abfragen).
+    // Selected row is highlighted (the list is re-rendered on click
+    // → re-query the row references).
     const liveResistorRow = Array.from(
       libListOf(p).querySelectorAll<HTMLElement>('li[data-library-row]')
     ).find((r) => r.getAttribute('data-name') === 'resistor');
     expect(liveResistorRow?.classList.contains('is-selected')).toBe(true);
-    // Umschalten auf „diode" (keine Geometrie) → 100×100, ohne Geometrie.
+    // Switch to „diode" (no geometry) → 100×100, without geometry.
     Array.from(libListOf(p).querySelectorAll<HTMLElement>('li[data-library-row]'))
       .find((r) => r.getAttribute('data-name') === 'diode')
       ?.click();
@@ -2513,33 +2720,62 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     ).toBe(true);
   });
 
-  it('„Export…“: disabled bei leerer Bibliothek; mit Symbolen JSON-Download `webspice-bibliothek-v1.json`', async () => {
-    // Leere Bibliothek → Button disabled.
+  it('„Export…“: disabled bei leerer Bibliothek; öffnet das Export-Fenster (Kategorie-Zeilen, default angekreuzt); „Exportieren“ lädt `webspice-bibliothek-v2.json` (Task 36)', async () => {
+    // Empty library → button disabled.
     let p = await page();
     await flush();
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
     expect(settingsOf(p).hidden).toBe(false);
     expect(libExportBtnOf(p).disabled).toBe(true);
     buttonIn(settingsOf(p), 'Schließen').click();
     await flush();
 
-    // Vorbestückung → Button enabled; Export-Download.
+    // Preloaded → button enabled; export window with categories.
     await mergeLibrary(
       [entryWith('diode', 'korpus', 100), entryWith('res', 'mylib.zip', 200)],
-      metaFor('mylib.zip', 200, 2, 2),
+      [],
+      metaFor('mylib.zip', 200, 2, 2, 0),
     );
     p = await page();
     await flush();
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
     const btn = libExportBtnOf(p);
     expect(btn.disabled).toBe(false);
-    // Anchor-Klick mocken (jsdom: Navigation nicht implementiert) + erfassen.
+    btn.click();
+    await flush();
+    // Task 36: no direct download — the export window opens
+    // **above** the settings window (title + Task-28 conventions).
+    const win = exportOf(p);
+    expect(win.hidden).toBe(false);
+    expect(settingsOf(p).hidden).toBe(false);
+    expect(win.querySelector('.export-title')?.textContent?.trim()).toBe('Bibliothek exportieren');
+    expect(win.querySelector('.export-window')?.getAttribute('role')).toBe('dialog');
+    expect(closeXOf(win)).toBeInstanceOf(HTMLButtonElement);
+    // Category rows (first three letters, displayed uppercase), checked
+    // by default, counter per group.
+    const rows = Array.from(exportListOf(p).querySelectorAll<HTMLElement>('[data-export-row]'));
+    expect(rows.map((r) => r.getAttribute('data-export-row'))).toEqual(['dio', 'res']);
+    expect(rows.map((r) => r.querySelector('.export-row-name')?.textContent)).toEqual([
+      'DIO',
+      'RES',
+    ]);
+    expect(rows.map((r) => r.querySelector('.export-row-count')?.textContent)).toEqual([
+      '1 Symbole',
+      '1 Symbole',
+    ]);
+    expect(exportCheckOf(p, 'dio').checked).toBe(true);
+    expect(exportCheckOf(p, 'res').checked).toBe(true);
+    // „Exportieren" active → download (v2 JSON, all symbols).
+    const run = exportRunBtnOf(p);
+    expect(run.disabled).toBe(false);
+    expect(run.textContent?.trim()).toBe('Exportieren');
+    // Mock the anchor click (jsdom: navigation not implemented) + capture.
     let clickedAnchor: HTMLAnchorElement | null = null;
     const clickSpy = jest
       .spyOn(HTMLAnchorElement.prototype, 'click')
@@ -2547,46 +2783,223 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
         clickedAnchor = this;
       });
     spies.push(clickSpy);
-    btn.click();
+    run.click();
     await flush();
     expect(clickSpy).toHaveBeenCalledTimes(1);
     expect(clickedAnchor).not.toBeNull();
-    expect(clickedAnchor?.download).toBe('webspice-bibliothek-v1.json');
+    expect(clickedAnchor?.download).toBe('webspice-bibliothek-v2.json');
     expect(clickedAnchor?.href).toBe('blob:mock');
     expect(revokedUrls).toEqual(['blob:mock']);
-    // Statuszeile: `Bibliothek exportiert (2 Symbole)`.
+    // Status line: `Bibliothek exportiert (2 Symbole)` (0 models → no model counter).
     expect(statusOf(p).textContent).toBe('Bibliothek exportiert (2 Symbole)');
-    // Archiv-Vertrag: format/version + beide Einträge (alle Felder).
+    // Archive contract v2: format/version + both entries (all fields) + `models`.
     expect(lastBlob).not.toBeNull();
     const parsed = JSON.parse(await lastBlob?.text() ?? '') as {
       format: string;
       version: number;
       symbols: Array<{ name: string; source: string; raw: string; importedAt: number }>;
+      models: Array<{ name: string; raw: string; source: string; importedAt: number }>;
     };
     expect(parsed.format).toBe('webspice-library');
-    expect(parsed.version).toBe(1);
+    expect(parsed.version).toBe(2);
     expect(parsed.symbols.map((s) => s.name).sort()).toEqual(['diode', 'res']);
     expect(parsed.symbols.every((s) => typeof s.raw === 'string' && s.raw.length > 0)).toBe(true);
     expect(parsed.symbols.find((s) => s.name === 'res')?.source).toBe('mylib.zip');
+    expect(parsed.models).toEqual([]);
   });
 
-  it('„Datei importieren…“ mit `.json` → Merge (Status = Union; Liste enthält beide Quellen; `meta` = letzter Lauf)', async () => {
+  it('„Export…“: unzugeordnete Modelle in der „Modelle“-Zeile; „Exportieren“ exportiert sie (Task 36)', async () => {
     await mergeLibrary(
       [entryWith('diode', 'korpus', 100)],
-      metaFor('korpus', 100, 1, 1),
+      [
+        { name: 'standard.dio', raw: '.model 1N4148 D (N=1)', source: 'korpus', importedAt: 100 },
+        { name: 'mylib.sub', raw: '.subckt M A B\n.ends', source: 'korpus', importedAt: 100 },
+      ],
+      metaFor('korpus', 100, 3, 1, 2),
     );
     const p = await page();
     await flush();
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
+    await flush();
+    const btn = libExportBtnOf(p);
+    expect(btn.disabled).toBe(false);
+    btn.click();
+    await flush();
+    // Rows: category DIO (1 symbol) + „Modelle" (both unassigned —
+    // the `diode` symbol references no `SpiceModel`).
+    const rows = Array.from(exportListOf(p).querySelectorAll<HTMLElement>('[data-export-row]'));
+    expect(rows.map((r) => r.getAttribute('data-export-row'))).toEqual(['dio', 'models']);
+    expect(rows.map((r) => r.querySelector('.export-row-name')?.textContent)).toEqual([
+      'DIO',
+      'Modelle',
+    ]);
+    expect(rows.map((r) => r.querySelector('.export-row-count')?.textContent)).toEqual([
+      '1 Symbole',
+      '0 Symbole · 2 Modelle',
+    ]);
+    expect(exportCheckOf(p, 'models').checked).toBe(true);
+    let clickedAnchor: HTMLAnchorElement | null = null;
+    const clickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement): void {
+        clickedAnchor = this;
+      });
+    spies.push(clickSpy);
+    exportRunBtnOf(p).click();
+    await flush();
+    expect(clickedAnchor?.download).toBe('webspice-bibliothek-v2.json');
+    // Model counter: `Bibliothek exportiert (1 Symbole · 2 Modelle)`.
+    expect(statusOf(p).textContent).toBe('Bibliothek exportiert (1 Symbole · 2 Modelle)');
+    // `models` contains both entries verbatim (all fields).
+    const parsed = JSON.parse(await lastBlob?.text() ?? '') as {
+      version: number;
+      symbols: Array<{ name: string }>;
+      models: Array<{ name: string; raw: string; source: string; importedAt: number }>;
+    };
+    expect(parsed.version).toBe(2);
+    expect(parsed.symbols.map((s) => s.name)).toEqual(['diode']);
+    expect(parsed.models.map((m) => m.name).sort()).toEqual(['mylib.sub', 'standard.dio']);
+    expect(parsed.models.find((m) => m.name === 'standard.dio')?.raw).toBe('.model 1N4148 D (N=1)');
+    expect(parsed.models.every((m) => m.source === 'korpus')).toBe(true);
+  });
+
+  it('„Export…“: nur Modelle (0 Symbole) → Button enabled, „Modelle“-Zeile, Download, Modell-Zähler (Task 36)', async () => {
+    await mergeLibrary(
+      [],
+      [
+        { name: 'standard.dio', raw: '.model 1N4148 D (N=1)', source: 'korpus', importedAt: 100 },
+        { name: 'mylib.sub', raw: '.subckt M A B\n.ends', source: 'korpus', importedAt: 100 },
+      ],
+      metaFor('korpus', 100, 2, 0, 2),
+    );
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
+    await flush();
+    const btn = libExportBtnOf(p);
+    expect(btn.disabled).toBe(false);
+    btn.click();
+    await flush();
+    // Only row: „Modelle" (0 symbols · 2 models), checked.
+    const rows = Array.from(exportListOf(p).querySelectorAll<HTMLElement>('[data-export-row]'));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].getAttribute('data-export-row')).toBe('models');
+    expect(rows[0].querySelector('.export-row-name')?.textContent).toBe('Modelle');
+    expect(rows[0].querySelector('.export-row-count')?.textContent).toBe('0 Symbole · 2 Modelle');
+    expect(exportCheckOf(p, 'models').checked).toBe(true);
+    let clickedAnchor: HTMLAnchorElement | null = null;
+    const clickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement): void {
+        clickedAnchor = this;
+      });
+    spies.push(clickSpy);
+    exportRunBtnOf(p).click();
+    await flush();
+    expect(clickedAnchor?.download).toBe('webspice-bibliothek-v2.json');
+    expect(statusOf(p).textContent).toBe('Bibliothek exportiert (0 Symbole · 2 Modelle)');
+    const parsed = JSON.parse(await lastBlob?.text() ?? '') as {
+      symbols: unknown[];
+      models: unknown[];
+    };
+    expect(parsed.symbols).toEqual([]);
+    expect(parsed.models).toHaveLength(2);
+  });
+
+  it('„Verzeichnis…“ nur Modelle (0 Symbole) → Wizard-Import (Task 36) + Status/Export mit Modell-Zähler', async () => {
+    currentPicker = dirHandle('mylib', [
+      dirHandle('lib', [
+        dirHandle('cmp', [fileHandle('STANDARD.DIO', '.model 1N4148 D (N=1)')]),
+        dirHandle('sub', [fileHandle('MYLIB.SUB', '.subckt M A B\n.ends')]),
+      ]),
+    ]);
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
     expect(settingsOf(p).hidden).toBe(false);
-    // Merge-Hinweis steht in der Settings-Sektion (Task 27).
+    buttonIn(settingsOf(p), 'Verzeichnis…').click();
+    await flush();
+    // Task 36: import runs in the wizard (step 2 → 3); settings stays open.
+    expect(wizardOf(p).hidden).toBe(false);
+    const start = wizardStepOf(p, 2).querySelector<HTMLButtonElement>('[data-wizard-start]');
+    expect(start !== null).toBe(true);
+    if (start !== null) expect(start.disabled).toBe(false);
+    start?.click();
+    await flush();
+    // Models-only import (0 symbols, 2 models) is valid (step 3).
+    const status = wizardStepOf(p, 3).querySelector<HTMLElement>('[data-wizard-status]');
+    expect(status !== null).toBe(true);
+    if (status !== null) {
+      expect(status.textContent).toBe('Erfolgreich: 0 Symbole · 2 Modelle aus mylib');
+    }
+    // „Fertig" closes **only** the wizard; Settings stays open.
+    const fertig = wizardFootOkOf(p).querySelector<HTMLButtonElement>('[data-wizard-cta]');
+    expect(fertig !== null).toBe(true);
+    if (fertig !== null) fertig.click();
+    await flush();
+    expect(wizardOf(p).hidden).toBe(true);
+    expect(settingsOf(p).hidden).toBe(false);
+    expect(statusOf(p).textContent).toBe('Bibliothek: mylib · 0 Symbole · 2 Modelle');
+    const load = await loadLibrary();
+    expect(load.symbols).toEqual([]);
+    expect(load.models.map((m) => m.name).sort()).toEqual(['mylib.sub', 'standard.dio']);
+    expect(load.models.every((m) => m.source === 'mylib')).toBe(true);
+    expect(load.meta).toEqual(
+      expect.objectContaining({ source: 'mylib', total: 2, parsed: 0, skipped: 2, models: 2 })
+    );
+    // Export: button enabled despite 0 symbols; „Modelle" row; download +
+    // export status with model counter.
+    const btn = libExportBtnOf(p);
+    expect(btn.disabled).toBe(false);
+    btn.click();
+    await flush();
+    expect(exportOf(p).hidden).toBe(false);
+    const rows = Array.from(exportListOf(p).querySelectorAll<HTMLElement>('[data-export-row]'));
+    expect(rows.map((r) => r.getAttribute('data-export-row'))).toEqual(['models']);
+    let clickedAnchor: HTMLAnchorElement | null = null;
+    const clickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement): void {
+        clickedAnchor = this;
+      });
+    spies.push(clickSpy);
+    exportRunBtnOf(p).click();
+    await flush();
+    expect(clickedAnchor?.download).toBe('webspice-bibliothek-v2.json');
+    expect(statusOf(p).textContent).toBe('Bibliothek exportiert (0 Symbole · 2 Modelle)');
+    const parsed = JSON.parse(await lastBlob?.text() ?? '') as {
+      symbols: unknown[];
+      models: unknown[];
+    };
+    expect(parsed.symbols).toEqual([]);
+    expect(parsed.models).toHaveLength(2);
+  });
+
+  it('„Datei importieren…" mit `.json` → Merge (Status = Union; Liste enthält beide Quellen; `meta` = letzter Lauf)', async () => {
+    await mergeLibrary(
+      [entryWith('diode', 'korpus', 100)],
+      [],
+      metaFor('korpus', 100, 1, 1, 0),
+    );
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(false);
+    // Merge notice is shown in the Settings section (Task 27).
     expect(settingsOf(p).querySelector('.settings-note')?.textContent).toContain(
       'ergänzt die Bibliothek'
     );
-    // Verstecktes Datei-Import-Input (`.json`) mit dem Archiv befüllen.
+    // Fill the hidden file-import input (`.json`) with the archive.
     const input = importFileInputOf(p);
     Object.defineProperty(input, 'files', {
       configurable: true,
@@ -2594,14 +3007,14 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     });
     input.dispatchEvent(new Event('change'));
     await flush();
-    // Erfolg: `Erfolgreich: N Symbole aus <Dateiname>` + neue Größe (Union = 2).
+    // Success: `Erfolgreich: N Symbole aus <Dateiname>` + new size (union = 2).
     expect(statusOf(p).textContent).toBe(
       'Erfolgreich: 1 Symbole aus archiv.json · Bibliothek: archiv.json · 2 Symbole'
     );
     expect(errorPanelOf(p).hidden).toBe(true);
-    // Settings schließt sich (nicht-Wizard-Import-Pfad).
+    // Settings closes itself (non-wizard import path).
     expect(settingsOf(p).hidden).toBe(true);
-    // IDB: beide Quellen; Einträge behalten ihre pro-Symbol-Labels.
+    // IDB: both sources; entries keep their per-symbol labels.
     const load = await loadLibrary();
     expect(load.symbols.map((s) => s.name).sort()).toEqual(['diode', 'transistor']);
     expect(load.symbols.find((s) => s.name === 'transistor')?.source).toBe('mylib.zip');
@@ -2609,7 +3022,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(load.meta).toEqual(
       expect.objectContaining({ source: 'archiv.json', total: 1, parsed: 1, skipped: 0 })
     );
-    // Bibliotheks-Fenster: Liste enthält Einträge beider Quellen.
+    // Library window: list contains entries from both sources.
     menuTitleOf(p, 'file').click();
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Bibliothek…').click();
@@ -2619,16 +3032,69 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(rows.map((r) => r.getAttribute('data-source'))).toEqual(['korpus', 'mylib.zip']);
   });
 
-  it('ungültiges Archiv (falsches `format`) → Fehler-Panel; IDB-Zustand unverändert', async () => {
+  it('`.json` (v2, mit Modell) → Merge (Task 32): Modell-Zähler in Erfolgs- und Statuszeile', async () => {
     await mergeLibrary(
       [entryWith('diode', 'korpus', 100)],
-      metaFor('korpus', 100, 1, 1),
+      [],
+      metaFor('korpus', 100, 1, 1, 0),
     );
     const p = await page();
     await flush();
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
+    await flush();
+    const input = importFileInputOf(p);
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [
+        fileLike(
+          'archiv.json',
+          archiveJsonV2('transistor', 'mylib.zip', {
+            name: 'standard.dio',
+            raw: '.model 1N4148 D (N=1)',
+          }),
+        ),
+      ],
+    });
+    input.dispatchEvent(new Event('change'));
+    await flush();
+    // Success line (`archiveSuccess`): model counter after the symbol counter,
+    // library part incl. model counter.
+    expect(statusOf(p).textContent).toBe(
+      'Erfolgreich: 1 Symbole · 1 Modelle aus archiv.json · Bibliothek: archiv.json · 2 Symbole · 1 Modelle'
+    );
+    expect(errorPanelOf(p).hidden).toBe(true);
+    // IDB: symbol merge + model in the `models` store.
+    const load = await loadLibrary();
+    expect(load.symbols.map((s) => s.name).sort()).toEqual(['diode', 'transistor']);
+    const model = load.models.find((m) => m.name === 'standard.dio');
+    expect(model?.raw).toBe('.model 1N4148 D (N=1)');
+    expect(model?.source).toBe('mylib.zip');
+    expect(load.meta).toEqual(
+      expect.objectContaining({ source: 'archiv.json', total: 2, parsed: 1, skipped: 1, models: 1 })
+    );
+    // Settings status: model counter before the `importiert:` date.
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
+    await flush();
+    expect(settingsStatusOf(p).textContent).toMatch(
+      /^Bibliothek: archiv\.json · 2 Symbole · 1 Modelle · importiert: .+$/
+    );
+  });
+
+  it('ungültiges Archiv (falsches `format`) → Fehler-Panel; IDB-Zustand unverändert', async () => {
+    await mergeLibrary(
+      [entryWith('diode', 'korpus', 100)],
+      [],
+      metaFor('korpus', 100, 1, 1, 0),
+    );
+    const p = await page();
+    await flush();
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
     const input = importFileInputOf(p);
     Object.defineProperty(input, 'files', {
@@ -2644,7 +3110,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     await flush();
     expect(errorPanelOf(p).hidden).toBe(false);
     expect(errorPanelOf(p).textContent).toContain('Bibliotheks-Archiv');
-    // IDB-Zustand unverändert (Merge war ein Single-Write; Fehler vor dem Commit).
+    // IDB state unchanged (merge was a single write; error before the commit).
     const load = await loadLibrary();
     expect(load.symbols.map((s) => s.name)).toEqual(['diode']);
     expect(load.meta).toEqual(expect.objectContaining({ source: 'korpus', parsed: 1 }));
@@ -2653,13 +3119,13 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
   it('Escape-Kette: erst Bibliothek, dann Settings (schließlich beide geschlossen; Zustand per DOM simuliert)', async () => {
     const p = await page();
     await flush();
-    // Task 29: „Bibliothek ansehen…" ist entfernt (UI-Pfad weg) — der
-    // Zustand „Bibliothek + Settings offen" wird per DOM simuliert:
-    // Settings öffnen, dann das Bibliotheks-Fenster imperativ zeigen
-    // (wie es der alte Settings-Button tat).
+    // Task 29: „Bibliothek ansehen…" is removed (UI path gone) — the
+    // state „Bibliothek + Settings offen" is simulated via DOM:
+    // open Settings, then show the library window imperatively
+    // (as the old Settings button did).
     menuTitleOf(p, 'file').click();
     await flush();
-    buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
     expect(settingsOf(p).hidden).toBe(false);
     libWindowOf(p).hidden = false;
@@ -2668,7 +3134,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(settingsOf(p).hidden).toBe(false);
     pressEscape();
     await flush();
-    // Zuerst die Bibliothek; Settings bleibt noch offen.
+    // Library first; Settings is still open.
     expect(libWindowOf(p).hidden).toBe(true);
     expect(settingsOf(p).hidden).toBe(false);
     pressEscape();
@@ -2679,18 +3145,19 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
   it('Drop `.json`: gültiges Archiv → Merge; Müll-JSON → Fehler-Panel, IDB-Zustand unverändert', async () => {
     await mergeLibrary(
       [entryWith('diode', 'korpus', 100)],
-      metaFor('korpus', 100, 1, 1),
+      [],
+      metaFor('korpus', 100, 1, 1, 0),
     );
     const p = await page();
     await flush();
-    // Gültiges Archiv → Merge (gleicher Erfolgs-Wortlaut wie der Settings-Pfad).
+    // Valid archive → merge (same success wording as the Settings path).
     await loadFileOf(p)(fileLike('drop.json', archiveJson('transistor', 'mylib.zip')));
     await flush();
     expect(errorPanelOf(p).hidden).toBe(true);
     expect(statusOf(p).textContent).toBe(
       'Erfolgreich: 1 Symbole aus drop.json · Bibliothek: drop.json · 2 Symbole'
     );
-    // Müll-JSON → Fehler-Panel; IDB-Zustand unverändert.
+    // Junk JSON → error panel; IDB state unchanged.
     const before = await loadLibrary();
     await loadFileOf(p)(fileLike('muell.json', '{ kein gültiges JSON'));
     await flush();
@@ -2702,37 +3169,37 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
 });
 
 /* ------------------------------------------------------------------ *
- * Task 28: Dialog-Header (Drag + ✕)
+ * Task 28: Dialog header (drag + ✕)
  * ------------------------------------------------------------------ */
 
-/** Dialog-Header-Row (Task 28) innerhalb eines Overlays. */
+/** Dialog header row (Task 28) inside an overlay. */
 function dialogHeaderOf(overlay: HTMLElement): HTMLElement {
   const header = overlay.querySelector<HTMLElement>('.dialog-header');
   if (header === null) throw new Error('Dialog-Header (`.dialog-header`) nicht gefunden');
   return header;
 }
 
-/** ✕-Button (Task 28) innerhalb eines Overlays. */
+/** ✕ button (Task 28) inside an overlay. */
 function closeXOf(overlay: HTMLElement): HTMLButtonElement {
   const btn = overlay.querySelector<HTMLButtonElement>('.dialog-close-x');
   if (btn === null) throw new Error('✕-Button (`.dialog-close-x`) nicht gefunden');
   return btn;
 }
 
-/** Dialog-Karte (Task 28) = Parent der Header-Row. */
+/** Dialog card (Task 28) = parent of the header row. */
 function dialogCardOf(overlay: HTMLElement): HTMLElement {
   const card = dialogHeaderOf(overlay).parentElement;
   if (card === null) throw new Error('Dialog-Karte (Parent der Header-Row) nicht gefunden');
   return card;
 }
 
-/** `clientWidth`/`clientHeight` fixieren (jsdom liefert 0). */
+/** Fix `clientWidth`/`clientHeight` (jsdom returns 0). */
 function fixSize(el: Element, width: number, height: number): void {
   Object.defineProperty(el, 'clientWidth', { configurable: true, value: width });
   Object.defineProperty(el, 'clientHeight', { configurable: true, value: height });
 }
 
-/** Pointer-Ereignis für `dispatchEvent` (jsdom: `Event` + eigene Properties). */
+/** Pointer event for `dispatchEvent` (jsdom: `Event` + custom properties). */
 function pointerEvent(type: string, opts: { clientX?: number; clientY?: number; button?: number } = {}): Event {
   return Object.assign(new Event(type, { bubbles: true }), {
     clientX: opts.clientX ?? 0,
@@ -2741,15 +3208,15 @@ function pointerEvent(type: string, opts: { clientX?: number; clientY?: number; 
   });
 }
 
-/** Settings-Fenster über das File-Menü öffnen. */
+/** Open the Settings window via the File menu. */
 async function openSettingsViaMenu(p: SpecPage): Promise<void> {
   menuTitleOf(p, 'file').click();
   await flush();
-  buttonIn(menuPanelOf(p, 'file'), 'Settings…').click();
+  buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
   await flush();
 }
 
-/** Bibliotheks-Fenster über das File-Menü öffnen. */
+/** Open the library window via the File menu. */
 async function openLibraryViaMenu(p: SpecPage): Promise<void> {
   menuTitleOf(p, 'file').click();
   await flush();
@@ -2757,7 +3224,7 @@ async function openLibraryViaMenu(p: SpecPage): Promise<void> {
   await flush();
 }
 
-/** Info-Fenster über das Help-Menü öffnen. */
+/** Open the Info window via the Help menu. */
 async function openInfoViaMenu(p: SpecPage): Promise<void> {
   menuTitleOf(p, 'help').click();
   await flush();
@@ -2787,7 +3254,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     await openSettingsViaMenu(p);
     let overlay = settingsOf(p);
     let header = dialogHeaderOf(overlay);
-    expect(header.querySelector('h2')?.textContent?.trim()).toBe('Settings');
+    expect(header.querySelector('h2')?.textContent?.trim()).toBe('Einstellungen');
     let x = closeXOf(overlay);
     expect(x.getAttribute('aria-label')).toBe('Schließen');
     expect(x.textContent?.trim()).toBe('✕');
@@ -2795,7 +3262,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     x.click();
     await flush();
     expect(overlay.hidden).toBe(true);
-    // Bibliothek
+    // Library
     p = await page();
     await flush();
     await openLibraryViaMenu(p);
@@ -2821,7 +3288,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     x.click();
     await flush();
     expect(overlay.hidden).toBe(true);
-    // Wizard (kein Footer-„Schließen" — dort „Später"/„Weiter" & Co.)
+    // Wizard (no footer „Schließen" — there are „Später"/„Weiter" & co.)
     p = await page();
     await flush();
     setupBtnOf(p).click();
@@ -2837,28 +3304,28 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
   });
 
   it('Footer-„Schließen" schließt weiterhin; Wizard-✕ schließt den Wizard, Splash bleibt offen', async () => {
-    // Settings: Footer-Button.
+    // Settings: footer button.
     let p = await page();
     await flush();
     await openSettingsViaMenu(p);
     buttonIn(settingsOf(p), 'Schließen').click();
     await flush();
     expect(settingsOf(p).hidden).toBe(true);
-    // Bibliothek: Footer-Button.
+    // Library: footer button.
     p = await page();
     await flush();
     await openLibraryViaMenu(p);
     buttonIn(libWindowOf(p), 'Schließen').click();
     await flush();
     expect(libWindowOf(p).hidden).toBe(true);
-    // Info: Footer-Button.
+    // Info: footer button.
     p = await page();
     await flush();
     await openInfoViaMenu(p);
     buttonIn(infoOf(p), 'Schließen').click();
     await flush();
     expect(infoOf(p).hidden).toBe(true);
-    // Wizard: ✕ schließt nur den Wizard — das Splash bleibt offen (Task 26).
+    // Wizard: ✕ closes only the wizard — the splash stays open (Task 26).
     p = await page();
     await flush();
     expect(splashOf(p).hidden).toBe(false);
@@ -2880,14 +3347,14 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     const header = dialogHeaderOf(overlay);
     fixSize(overlay, 800, 600);
     fixSize(card, 440, 300);
-    // Erster Drag: (400,300) → (430,280) ⇒ Offset (30, −20).
+    // First drag: (400,300) → (430,280) ⇒ offset (30, −20).
     header.dispatchEvent(pointerEvent('pointerdown', { clientX: 400, clientY: 300, button: 0 }));
     window.dispatchEvent(pointerEvent('pointermove', { clientX: 430, clientY: 280 }));
     expect(card.style.transform).toBe('translate3d(30px, -20px, 0)');
     expect(card.classList.contains('is-dragging')).toBe(true);
     window.dispatchEvent(new Event('pointerup'));
     expect(card.classList.contains('is-dragging')).toBe(false);
-    // Zweiter Drag setzt vom aktuellen Offset fort: (30,−20) + (10,−10).
+    // Second drag continues from the current offset: (30,−20) + (10,−10).
     header.dispatchEvent(pointerEvent('pointerdown', { clientX: 430, clientY: 280 }));
     window.dispatchEvent(pointerEvent('pointermove', { clientX: 440, clientY: 270 }));
     window.dispatchEvent(new Event('pointerup'));
@@ -2908,10 +3375,10 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     window.dispatchEvent(pointerEvent('pointermove', { clientX: 1000, clientY: 1000 }));
     expect(card.style.transform).toBe('translate3d(180px, 150px, 0)');
     window.dispatchEvent(new Event('pointerup'));
-    // Zweiter Drag in die Gegenrichtung, über die Grenze hinaus.
+    // Second drag in the opposite direction, beyond the limit.
     header.dispatchEvent(pointerEvent('pointerdown', { clientX: 10, clientY: 10 }));
     window.dispatchEvent(pointerEvent('pointermove', { clientX: -500, clientY: -500 }));
-    // Basis (180,150) + (−510,−510) = (−330,−360) → geklemmt (−180,−150).
+    // Base (180,150) + (−510,−510) = (−330,−360) → clamped (−180,−150).
     window.dispatchEvent(new Event('pointerup'));
     expect(card.style.transform).toBe('translate3d(-180px, -150px, 0)');
   });
@@ -2925,12 +3392,12 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     const header = dialogHeaderOf(overlay);
     fixSize(overlay, 800, 600);
     fixSize(card, 440, 300);
-    // ✕-Button: kein Drag-Start (auch wenn der Move danach käme).
+    // ✕ button: no drag start (even if the move came afterwards).
     closeXOf(overlay).dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100, button: 0 }));
     window.dispatchEvent(pointerEvent('pointermove', { clientX: 160, clientY: 160 }));
     expect(card.style.transform).toBe('');
     expect(card.classList.contains('is-dragging')).toBe(false);
-    // Nicht-primärer Button (1): kein Drag-Start.
+    // Non-primary button (1): no drag start.
     header.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100, button: 1 }));
     window.dispatchEvent(pointerEvent('pointermove', { clientX: 300, clientY: 300 }));
     expect(card.style.transform).toBe('');
@@ -2952,7 +3419,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     expect(during).toBe('translate3d(20px, 10px, 0)');
     window.dispatchEvent(new Event('pointercancel'));
     expect(card.classList.contains('is-dragging')).toBe(false);
-    // Weitere Moves werden ignoriert (Listener abgehängt).
+    // Further moves are ignored (listener detached).
     window.dispatchEvent(pointerEvent('pointermove', { clientX: 600, clientY: 500 }));
     expect(card.style.transform).toBe(during);
   });
@@ -2966,7 +3433,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     const header = dialogHeaderOf(overlay);
     fixSize(overlay, 800, 600);
     fixSize(card, 440, 300);
-    // Drag → Offset (30, −20), dann per Footer-Button schließen.
+    // Drag → offset (30, −20), then close via the footer button.
     header.dispatchEvent(pointerEvent('pointerdown', { clientX: 400, clientY: 300 }));
     window.dispatchEvent(pointerEvent('pointermove', { clientX: 430, clientY: 280 }));
     window.dispatchEvent(new Event('pointerup'));
@@ -2974,13 +3441,13 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     buttonIn(overlay, 'Schließen').click();
     await flush();
     expect(overlay.hidden).toBe(true);
-    // Reopen → kein Transform (zentriert).
+    // Reopen → no transform (centered).
     await openSettingsViaMenu(p);
     overlay = settingsOf(p);
     card = dialogCardOf(overlay);
     expect(overlay.hidden).toBe(false);
     expect(card.style.transform).toBe('');
-    // Zweiter Drag → Offset (10, −10), dann per ✕ schließen.
+    // Second drag → offset (10, −10), then close via ✕.
     const header2 = dialogHeaderOf(overlay);
     header2.dispatchEvent(pointerEvent('pointerdown', { clientX: 400, clientY: 300 }));
     window.dispatchEvent(pointerEvent('pointermove', { clientX: 410, clientY: 290 }));
@@ -2989,7 +3456,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     closeXOf(overlay).click();
     await flush();
     expect(overlay.hidden).toBe(true);
-    // Reopen → wieder zentriert.
+    // Reopen → centered again.
     await openSettingsViaMenu(p);
     expect(dialogCardOf(settingsOf(p)).style.transform).toBe('');
   });
@@ -3006,9 +3473,9 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
 
 describe('<schematic-viewer> Ab Task 30: Plan-Grid deckt die gesamte Canvas-Fläche (Letterbox)', () => {
   /**
-   * Frisches Viewport-`<g>` + Plan-Grid anlegen (die Komponente
-   * rendert kein `.asc` im Test; `viewportEl`/`gridRectEl` werden
-   * wie bei `renderSchematic()` gesetzt) — liefert das Grid-`<rect>`.
+   * Create a fresh viewport `<g>` + plan grid (the component
+   * renders no `.asc` in the test; `viewportEl`/`gridRectEl` are set
+   * as in `renderSchematic()`) — returns the grid `<rect>`.
    */
   function installGrid(p: SpecPage): SVGRectElement {
     const v = viewer(p);
@@ -3020,7 +3487,7 @@ describe('<schematic-viewer> Ab Task 30: Plan-Grid deckt die gesamte Canvas-Flä
     return v.gridRectEl;
   }
 
-  /** `getBoundingClientRect()` des Canvas-SVG stubben (jsdom = 0×0). */
+  /** Stub `getBoundingClientRect()` of the canvas SVG (jsdom = 0×0). */
   function stubElSize(p: SpecPage, w: number, h: number): void {
     (
       svgOf(p) as unknown as {
@@ -3048,8 +3515,8 @@ describe('<schematic-viewer> Ab Task 30: Plan-Grid deckt die gesamte Canvas-Flä
     const g = installGrid(p);
     v.applyGridRect();
     const a = gridAttrs(g);
-    // Sichtbar: s = min(3, 5) = 3 → {0, −33.33, 100, 166.67}
-    // → Grid {−25, −75, 150, 250} (altes Verhalten: 150×150 bei −25).
+    // Visible: s = min(3, 5) = 3 → {0, −33.33, 100, 166.67}
+    // → Grid {−25, −75, 150, 250} (old behaviour: 150×150 at −25).
     expect(a.w).toBeCloseTo(150);
     expect(a.h).toBeCloseTo(250);
     expect(a.x).toBeCloseTo(-25);
@@ -3083,11 +3550,1191 @@ describe('<schematic-viewer> Ab Task 30: Plan-Grid deckt die gesamte Canvas-Flä
     stubElSize(p, 500, 300);
     window.dispatchEvent(new Event('resize'));
     const a = gridAttrs(g);
-    // Sichtbar: s = min(5, 3) = 3 → {−33.33, 0, 166.67, 100}
-    // → Grid {−75, −25, 250, 150} (x0 = −33.33, Rand 41.67).
+    // Visible: s = min(5, 3) = 3 → {−33.33, 0, 166.67, 100}
+    // → Grid {−75, −25, 250, 150} (x0 = −33.33, edge 41.67).
     expect(a.w).toBeCloseTo(250);
     expect(a.h).toBeCloseTo(150);
     expect(a.x).toBeCloseTo(-75);
     expect(a.y).toBeCloseTo(-25);
+  });
+});
+
+describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
+  const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
+  const prevStorage = (globalThis as unknown as { localStorage?: unknown }).localStorage;
+
+  /**
+   * In-memory `localStorage` stub (the Jest Node environment has none). Install
+   * fresh per test, remove again in `afterEach` so other
+   * test blocks are not affected.
+   */
+  function installLocalStorage(): void {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (key: string): string | null =>
+        store.has(key) ? store.get(key) : null,
+      setItem: (key: string, value: string): void => {
+        store.set(key, value);
+      },
+      removeItem: (key: string): void => {
+        store.delete(key);
+      },
+      clear: (): void => {
+        store.clear();
+      },
+      key: (index: number): string | null => {
+        const keys = Array.from(store.keys());
+        return index < keys.length ? keys[index] : null;
+      },
+      get length(): number {
+        return store.size;
+      },
+    };
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value: storage,
+    });
+  }
+
+  /** Write / read language in localStorage (test access). */
+  function storageGet(key: string): string | null {
+    return (globalThis as unknown as { localStorage: Storage }).localStorage.getItem(key);
+  }
+  function storageSet(key: string, value: string): void {
+    (globalThis as unknown as { localStorage: Storage }).localStorage.setItem(key, value);
+  }
+
+  /** Language select of the Settings (`data-language-select`). */
+  function languageSelectOf(p: SpecPage): HTMLSelectElement {
+    const sel = shadowOf(p).querySelector<HTMLSelectElement>(
+      'select[data-language-select]'
+    );
+    if (sel === null) throw new Error('Sprache-Select nicht gefunden');
+    return sel;
+  }
+
+  /** Set the language via the select (`change` event, like a user click). */
+  async function setLanguageViaSelect(p: SpecPage, lang: 'de' | 'en'): Promise<void> {
+    const sel = languageSelectOf(p);
+    sel.value = lang;
+    sel.dispatchEvent(new Event('change'));
+    await flush();
+  }
+
+  /** Open the File menu and click the button with `label` (language-independent). */
+  async function clickFileMenuItem(p: SpecPage, label: string): Promise<void> {
+    menuTitleOf(p, 'file').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'file'), label).click();
+    await flush();
+  }
+
+  beforeAll((): void => {
+    (globalThis as unknown as { indexedDB: unknown }).indexedDB = idbFactory;
+  });
+
+  afterAll((): void => {
+    (globalThis as unknown as { indexedDB?: unknown }).indexedDB = prevIndexedDB;
+    if (prevStorage === undefined) {
+      delete (globalThis as unknown as { localStorage?: unknown }).localStorage;
+    } else {
+      (globalThis as unknown as { localStorage?: unknown }).localStorage = prevStorage;
+    }
+  });
+
+  beforeEach((): void => {
+    idbFactory.reset();
+    installLocalStorage();
+    Object.defineProperty(navigator, 'language', {
+      configurable: true,
+      value: 'de-DE',
+    });
+  });
+
+  afterEach((): void => {
+    if (prevStorage === undefined) {
+      delete (globalThis as unknown as { localStorage?: unknown }).localStorage;
+    } else {
+      (globalThis as unknown as { localStorage?: unknown }).localStorage = prevStorage;
+    }
+    Reflect.deleteProperty(navigator, 'language');
+  });
+
+  it('Auto-Detection: `navigator.language = "en-US"` + leeres localStorage → Englisch (Menü, Splash, Status)', async () => {
+    Object.defineProperty(navigator, 'language', {
+      configurable: true,
+      value: 'en-US',
+    });
+    const p = await page();
+    await flush();
+    const titles = Array.from(menubarOf(p).querySelectorAll('.menu-title')).map(
+      (b) => b.textContent?.trim()
+    );
+    // Task 33: „Simulate" between „View" and „Help".
+    expect(titles).toEqual(['File', 'Edit', 'View', 'Simulate', 'Help']);
+    menuTitleOf(p, 'file').click();
+    await flush();
+    const labels = Array.from(
+      menuPanelOf(p, 'file').querySelectorAll('button.menu-item')
+    ).map((b) => b.textContent?.trim());
+    expect(labels).toEqual(['Open…', 'Open Symbol…', 'Library…', 'Settings…']);
+    expect(buttonIn(splashOf(p), 'Open schematic')).toBeInstanceOf(HTMLButtonElement);
+    expect(statusOf(p).textContent).toBe('no symbol library');
+  });
+
+  it('Auto-Detection: `navigator.language = "de-DE"` + leeres localStorage → Deutsch (Menü, Splash, Status)', async () => {
+    const p = await page();
+    await flush();
+    const titles = Array.from(menubarOf(p).querySelectorAll('.menu-title')).map(
+      (b) => b.textContent?.trim()
+    );
+    // Task 33: „Simulation" between „Anzeige" and „Hilfe".
+    expect(titles).toEqual(['Datei', 'Bearbeiten', 'Anzeige', 'Simulation', 'Hilfe']);
+    menuTitleOf(p, 'file').click();
+    await flush();
+    const labels = Array.from(
+      menuPanelOf(p, 'file').querySelectorAll('button.menu-item')
+    ).map((b) => b.textContent?.trim());
+    expect(labels).toEqual(['Öffnen…', 'Symbol öffnen…', 'Bibliothek…', 'Einstellungen…']);
+    expect(buttonIn(splashOf(p), 'Schematic öffnen')).toBeInstanceOf(HTMLButtonElement);
+    expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
+  });
+
+  it('Persistenz: Select auf `en` → `localStorage` `webspice.language = "en"` (UI sofort Englisch)', async () => {
+    const p = await page();
+    await flush();
+    await clickFileMenuItem(p, 'Einstellungen…');
+    await setLanguageViaSelect(p, 'en');
+    expect(storageGet('webspice.language')).toBe('en');
+    expect(menuTitleOf(p, 'file').textContent?.trim()).toBe('File');
+  });
+
+  it('Persistenz: gespeicherter `en` + `navigator.language = "de-DE"` → Englisch (gespeicherter Wert hat Vorrang)', async () => {
+    storageSet('webspice.language', 'en');
+    const p = await page();
+    await flush();
+    expect(menuTitleOf(p, 'file').textContent?.trim()).toBe('File');
+    expect(statusOf(p).textContent).toBe('no symbol library');
+  });
+
+  it('Persistenz: gespeicherter `de` + `navigator.language = "en-US"` → Deutsch (gespeicherter Wert hat Vorrang)', async () => {
+    storageSet('webspice.language', 'de');
+    Object.defineProperty(navigator, 'language', {
+      configurable: true,
+      value: 'en-US',
+    });
+    const p = await page();
+    await flush();
+    expect(menuTitleOf(p, 'file').textContent?.trim()).toBe('Datei');
+    expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
+  });
+
+  it('Selector: `data-language-select` auf `en` → alle UI-Texte Englisch (Menü, Settings, Bibliotheks-Titel); zurück auf `de` → Deutsch; Select-Wert synchron', async () => {
+    await mergeLibrary(
+      [storedEntry('diode', 'korpus', 100)],
+      [],
+      metaFor('korpus', 100, 1, 1, 0),
+    );
+    const p = await page();
+    await flush();
+    // Open Settings (German).
+    await clickFileMenuItem(p, 'Einstellungen…');
+    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).querySelector('h2')?.textContent?.trim()).toBe('Einstellungen');
+    expect(languageSelectOf(p).value).toBe('de');
+    // Switch to English.
+    await setLanguageViaSelect(p, 'en');
+    expect(menuTitleOf(p, 'file').textContent?.trim()).toBe('File');
+    expect(settingsOf(p).querySelector('h2')?.textContent?.trim()).toBe('Settings');
+    expect(languageSelectOf(p).value).toBe('en');
+    expect(statusOf(p).textContent).toBe('Library: korpus · 1 symbol');
+    // Library window (English label) → title + status.
+    await clickFileMenuItem(p, 'Library…');
+    expect(libWindowOf(p).hidden).toBe(false);
+    expect(libWindowOf(p).querySelector('h2')?.textContent?.trim()).toBe('Library');
+    expect(libStatusOf(p).textContent).toBe('Library: korpus · 1 symbol');
+    // Back to German (menu is now labelled in English).
+    await clickFileMenuItem(p, 'Settings…');
+    await setLanguageViaSelect(p, 'de');
+    expect(menuTitleOf(p, 'file').textContent?.trim()).toBe('Datei');
+    expect(settingsOf(p).querySelector('h2')?.textContent?.trim()).toBe('Einstellungen');
+    expect(languageSelectOf(p).value).toBe('de');
+    expect(statusOf(p).textContent).toBe('Bibliothek: korpus · 1 Symbole');
+    // Library title follows the switch.
+    await clickFileMenuItem(p, 'Bibliothek…');
+    expect(libWindowOf(p).querySelector('h2')?.textContent?.trim()).toBe('Bibliothek');
+    expect(libStatusOf(p).textContent).toBe('Bibliothek: korpus · 1 Symbole');
+  });
+
+  it('Sprachwechsel behält bereits gerendertes SVG-Inhalt (kein Re-Render) erhalten', async () => {
+    const p = await page();
+    await flush();
+    const svg = svgOf(p);
+    // Create simulated imperative SVG content (as `renderSchematic()` does).
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.setAttribute('class', 'simulated-schematic');
+    svg.appendChild(g);
+    // Switch to English (while the SVG is in the tree).
+    await setLanguageViaSelect(p, 'en');
+    // Same SVG node (no re-render), content preserved.
+    expect(svgOf(p)).toBe(svg);
+    expect(svg.querySelector('g.simulated-schematic')).toBe(g);
+    // UI has become English.
+    expect(menuTitleOf(p, 'file').textContent?.trim()).toBe('File');
+  });
+
+  it('Plural (en): 1 Symbol → `1 symbol` (Bibliotheks-Status)', async () => {
+    Object.defineProperty(navigator, 'language', {
+      configurable: true,
+      value: 'en-US',
+    });
+    await mergeLibrary(
+      [storedEntry('diode', 'korpus', 100)],
+      [],
+      metaFor('korpus', 100, 1, 1, 0),
+    );
+    const p = await page();
+    await flush();
+    expect(statusOf(p).textContent).toBe('Library: korpus · 1 symbol');
+    await clickFileMenuItem(p, 'Library…');
+    expect(libStatusOf(p).textContent).toBe('Library: korpus · 1 symbol');
+  });
+
+  it('Plural (en): 2 Symbole → `2 symbols` (Bibliotheks-Status)', async () => {
+    Object.defineProperty(navigator, 'language', {
+      configurable: true,
+      value: 'en-US',
+    });
+    await mergeLibrary(
+      [storedEntry('diode', 'korpus', 100), storedEntry('cap', 'korpus', 200)],
+      [],
+      metaFor('korpus', 200, 2, 2, 0),
+    );
+    const p = await page();
+    await flush();
+    expect(statusOf(p).textContent).toBe('Library: korpus · 2 symbols');
+  });
+
+  it('Plural (de): 1 Symbol → `1 Symbole` (Bibliotheks-Status)', async () => {
+    await mergeLibrary(
+      [storedEntry('diode', 'korpus', 100)],
+      [],
+      metaFor('korpus', 100, 1, 1, 0),
+    );
+    const p = await page();
+    await flush();
+    expect(statusOf(p).textContent).toBe('Bibliothek: korpus · 1 Symbole');
+  });
+
+  it('Plural (de): 2 Symbole → `2 Symbole` (Bibliotheks-Status)', async () => {
+    await mergeLibrary(
+      [storedEntry('diode', 'korpus', 100), storedEntry('cap', 'korpus', 200)],
+      [],
+      metaFor('korpus', 200, 2, 2, 0),
+    );
+    const p = await page();
+    await flush();
+    expect(statusOf(p).textContent).toBe('Bibliothek: korpus · 2 Symbole');
+  });
+
+  it('Datumsformat (de): Settings-Status `importiert: <de-DE>` + Bibliotheks-Liste de-DE', async () => {
+    await mergeLibrary(
+      [storedEntry('diode', 'korpus', 200)],
+      [],
+      metaFor('korpus', 200, 1, 1, 0),
+    );
+    const p = await page();
+    await flush();
+    await clickFileMenuItem(p, 'Einstellungen…');
+    expect(settingsStatusOf(p).textContent).toBe(
+      `Bibliothek: korpus · 1 Symbole · importiert: ${new Date(200).toLocaleDateString('de-DE')}`
+    );
+    await clickFileMenuItem(p, 'Bibliothek…');
+    const rows = Array.from(
+      libListOf(p).querySelectorAll<HTMLElement>('li[data-library-row]')
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].querySelector('.library-row-date')?.textContent).toBe(
+      new Date(200).toLocaleDateString('de-DE')
+    );
+  });
+
+  it('Datumsformat (en): Settings-Status `imported: <en-US>` + Bibliotheks-Liste en-US', async () => {
+    Object.defineProperty(navigator, 'language', {
+      configurable: true,
+      value: 'en-US',
+    });
+    await mergeLibrary(
+      [storedEntry('diode', 'korpus', 200)],
+      [],
+      metaFor('korpus', 200, 1, 1, 0),
+    );
+    const p = await page();
+    await flush();
+    await clickFileMenuItem(p, 'Settings…');
+    expect(settingsStatusOf(p).textContent).toBe(
+      `Library: korpus · 1 symbol · imported: ${new Date(200).toLocaleDateString('en-US')}`
+    );
+    await clickFileMenuItem(p, 'Library…');
+    const rows = Array.from(
+      libListOf(p).querySelectorAll<HTMLElement>('li[data-library-row]')
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].querySelector('.library-row-date')?.textContent).toBe(
+      new Date(200).toLocaleDateString('en-US')
+    );
+  });
+
+  it('Modell-Zähler (de): 1 Symbol + 1 Modell → `Bibliothek: korpus · 1 Symbole · 1 Modelle` (Statuszeile + Bibliotheks-Fenster) (Task 32)', async () => {
+    await mergeLibrary(
+      [storedEntry('diode', 'korpus', 100)],
+      [
+        {
+          name: 'standard.dio',
+          raw: '.model 1N4148 D (N=1)',
+          source: 'korpus',
+          importedAt: 100,
+        },
+      ],
+      metaFor('korpus', 100, 2, 1, 1),
+    );
+    const p = await page();
+    await flush();
+    expect(statusOf(p).textContent).toBe('Bibliothek: korpus · 1 Symbole · 1 Modelle');
+    await clickFileMenuItem(p, 'Bibliothek…');
+    expect(libStatusOf(p).textContent).toBe('Bibliothek: korpus · 1 Symbole · 1 Modelle');
+  });
+
+  it('Modell-Zähler (de): 2 Modelle → `2 Modelle`; Settings-Status vor dem `importiert:`-Datum (Task 32)', async () => {
+    await mergeLibrary(
+      [storedEntry('diode', 'korpus', 100), storedEntry('cap', 'korpus', 200)],
+      [
+        {
+          name: 'standard.dio',
+          raw: '.model 1N4148 D (N=1)',
+          source: 'korpus',
+          importedAt: 100,
+        },
+        {
+          name: 'mylib.sub',
+          raw: '.subckt M A B\n.ends',
+          source: 'korpus',
+          importedAt: 100,
+        },
+      ],
+      metaFor('korpus', 200, 4, 2, 2),
+    );
+    const p = await page();
+    await flush();
+    expect(statusOf(p).textContent).toBe('Bibliothek: korpus · 2 Symbole · 2 Modelle');
+    await clickFileMenuItem(p, 'Einstellungen…');
+    expect(settingsStatusOf(p).textContent).toBe(
+      `Bibliothek: korpus · 2 Symbole · 2 Modelle · importiert: ${new Date(200).toLocaleDateString('de-DE')}`
+    );
+  });
+
+  it('Plural (en): 1 Modell → `1 model` (Bibliotheks-Status) (Task 32)', async () => {
+    Object.defineProperty(navigator, 'language', {
+      configurable: true,
+      value: 'en-US',
+    });
+    await mergeLibrary(
+      [storedEntry('diode', 'korpus', 100)],
+      [
+        {
+          name: 'standard.dio',
+          raw: '.model 1N4148 D (N=1)',
+          source: 'korpus',
+          importedAt: 100,
+        },
+      ],
+      metaFor('korpus', 100, 2, 1, 1),
+    );
+    const p = await page();
+    await flush();
+    expect(statusOf(p).textContent).toBe('Library: korpus · 1 symbol · 1 model');
+    await clickFileMenuItem(p, 'Library…');
+    expect(libStatusOf(p).textContent).toBe('Library: korpus · 1 symbol · 1 model');
+  });
+
+  it('Plural (en): 2 Modelle → `2 models` (Bibliotheks-Status) (Task 32)', async () => {
+    Object.defineProperty(navigator, 'language', {
+      configurable: true,
+      value: 'en-US',
+    });
+    await mergeLibrary(
+      [storedEntry('diode', 'korpus', 100)],
+      [
+        {
+          name: 'standard.dio',
+          raw: '.model 1N4148 D (N=1)',
+          source: 'korpus',
+          importedAt: 100,
+        },
+        {
+          name: 'mylib.sub',
+          raw: '.subckt M A B\n.ends',
+          source: 'korpus',
+          importedAt: 100,
+        },
+      ],
+      metaFor('korpus', 100, 3, 1, 2),
+    );
+    const p = await page();
+    await flush();
+    expect(statusOf(p).textContent).toBe('Library: korpus · 1 symbol · 2 models');
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * Task 33: Simulation (`.op` analysis via `rgspice`, WASM `simulateOp`)
+ * ------------------------------------------------------------------ */
+
+describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)', () => {
+  const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
+
+  /** Library entry with pins + optional `SpiceLine` (keys lowercased). */
+  function refSymbol(
+    name: string,
+    spiceLine: string | undefined,
+    pins: Array<[number, number]>,
+  ): StoredSymbol {
+    return {
+      name,
+      raw: `// ${name}.asy (Raw)`,
+      symbol: {
+        version: '4',
+        symbolType: 'CELL',
+        properties: spiceLine === undefined ? {} : { SpiceLine: spiceLine },
+        windows: [],
+        graphics: [],
+        texts: [],
+        pins: pins.map(([x, y]) => ({ x, y, justification: 'NONE', offset: 0, properties: {} })),
+      },
+      source: 'korpus',
+      importedAt: 100,
+    };
+  }
+
+  /** Pre-seed the reference library (`res`/`volt` with pins + SpiceLine). */
+  async function seedReferenceLibrary(): Promise<void> {
+    await mergeLibrary(
+      [
+        refSymbol('res', 'R? 0 0 1k', [
+          [0, 0],
+          [50, 0],
+        ]),
+        refSymbol('volt', 'V? 0 0 5', [
+          [0, 0],
+          [0, 50],
+        ]),
+      ],
+      [],
+      metaFor('korpus', 100, 2, 2, 0),
+    );
+  }
+
+  /**
+   * Generator error state (Task 34): `res` symbol **without**
+   * `SpiceLine` property + `res` instance **without** `InstName` →
+   * synthesis path → `SpiceLine requires an InstName …`.
+   */
+  async function setupGeneratorError(): Promise<void> {
+    await mergeLibrary(
+      [
+        refSymbol('res', undefined, [
+          [0, 0],
+          [50, 0],
+        ]),
+        refSymbol('volt', 'V? 0 0 5', [
+          [0, 0],
+          [0, 50],
+        ]),
+      ],
+      [],
+      metaFor('korpus', 100, 2, 2, 0),
+    );
+    simState.ast = {
+      ...REFERENCE_AST,
+      symbols: [
+        REFERENCE_AST.symbols[0],
+        { name: 'res', x: 100, y: 100, orientation: 'R0', attributes: {}, windows: [] },
+      ],
+    };
+  }
+
+  /** Load the current `simState.ast` as `.asc` (mock `parseAsc`). */
+  async function loadAst(p: SpecPage): Promise<void> {
+    await loadFileOf(p)(fileLike('referenz.asc', 'inhalts-irrelevant (Mock)'));
+    await flush();
+  }
+
+  /** Simulation window (Task 33, `data-sim`). */
+  function simOverlayOf(p: SpecPage): HTMLElement {
+    const overlay = shadowOf(p).querySelector<HTMLElement>('[data-sim]');
+    if (overlay === null) throw new Error('Simulations-Fenster (`data-sim`) nicht gefunden');
+    return overlay;
+  }
+
+  /** Simulation menu entry (the only `button.menu-item` in the panel). */
+  function simEntryOf(p: SpecPage): HTMLButtonElement {
+    const btn = menuPanelOf(p, 'simulate').querySelector<HTMLButtonElement>('button.menu-item');
+    if (btn === null) throw Error('Simulation-Menü-Eintrag nicht gefunden');
+    return btn;
+  }
+
+  /** Table rows `[data-sim-row]` as `{name, value}`. */
+  function simRowsOf(p: SpecPage): Array<{ name: string; value: string }> {
+    return Array.from(simOverlayOf(p).querySelectorAll<HTMLElement>('[data-sim-row]')).map((tr) => ({
+      name: tr.getAttribute('data-name') ?? '',
+      value: tr.getAttribute('data-value') ?? '',
+    }));
+  }
+
+  /** Start the simulation via the menu (title → entry). */
+  async function runSimulation(p: SpecPage): Promise<void> {
+    menuTitleOf(p, 'simulate').click();
+    await flush();
+    simEntryOf(p).click();
+    await flush(100);
+  }
+
+  beforeAll((): void => {
+    (globalThis as unknown as { indexedDB: unknown }).indexedDB = idbFactory;
+  });
+
+  afterAll((): void => {
+    (globalThis as unknown as { indexedDB?: unknown }).indexedDB = prevIndexedDB;
+  });
+
+  beforeEach((): void => {
+    idbFactory.reset();
+    simState.ast = REFERENCE_AST;
+    simState.result = REFERENCE_SIM_JSON;
+    simState.error = undefined;
+    simState.calls.length = 0;
+  });
+
+  afterEach((): void => {
+    Reflect.deleteProperty(navigator, 'language');
+  });
+
+  it('Menü: Titel „Simulation" zwischen „Anzeige" und „Hilfe"; Eintrag „`.op`-Analyse starten"', async () => {
+    const p = await page();
+    await flush();
+    const titles = Array.from(menubarOf(p).querySelectorAll('.menu-title')).map(
+      (b) => b.textContent?.trim()
+    );
+    expect(titles).toEqual(['Datei', 'Bearbeiten', 'Anzeige', 'Simulation', 'Hilfe']);
+    expect(simEntryOf(p).textContent?.trim()).toBe('`.op`-Analyse starten');
+  });
+
+  it('Menü-Eintrag initial `disabled` (kein Schematic); nach `.asc`-Laden aktiv', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    expect(simEntryOf(p).disabled).toBe(true);
+    await loadAst(p);
+    expect(simEntryOf(p).disabled).toBe(false);
+  });
+
+  it('Referenz-Ergebnis: Tabelle v(1)=5.00000, v(0)=0.00000, i(R1)=0.00500000, i(V1)=-0.00500000; Netlist `V1 1 0 5\nR1 1 0 1k\n.op` an rgspice', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const overlay = simOverlayOf(p);
+    expect(overlay.hidden).toBe(false);
+    expect(overlay.querySelector('.sim-title')?.textContent).toBe('.op-Analyse');
+    expect(simRowsOf(p)).toEqual([
+      { name: 'v(1)', value: '5.00000' },
+      { name: 'v(0)', value: '0.00000' },
+      { name: 'i(R1)', value: '0.00500000' },
+      { name: 'i(V1)', value: '-0.00500000' },
+    ]);
+    // `warnings` section: present, but hidden without entries.
+    const warnings = overlay.querySelector<HTMLElement>('[data-sim-warnings]');
+    expect(warnings).not.toBeNull();
+    expect(warnings!.hidden).toBe(true);
+    // Netlist contract: generator output passed exactly to `simulateOp`.
+    expect(simState.calls).toEqual(['V1 1 0 5\nR1 1 0 1k\n.op']);
+  });
+
+  it('Synthese (Task 34): `res` ohne SpiceLine (InstName + Value-Attribut) → Netlist `V1 1 0 5` + `R1 1 0 2k` an rgspice', async () => {
+    await mergeLibrary(
+      [
+        refSymbol('res', undefined, [
+          [0, 0],
+          [50, 0],
+        ]),
+        refSymbol('volt', 'V? 0 0 5', [
+          [0, 0],
+          [0, 50],
+        ]),
+      ],
+      [],
+      metaFor('korpus', 100, 2, 2, 0),
+    );
+    simState.ast = {
+      ...REFERENCE_AST,
+      symbols: [
+        REFERENCE_AST.symbols[0],
+        {
+          name: 'res',
+          x: 100,
+          y: 100,
+          orientation: 'R0',
+          attributes: { InstName: 'R1', Value: '2k' },
+          windows: [],
+        },
+      ],
+    };
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    // Netlist contract: synthesized line passed exactly to `simulateOp`.
+    expect(simState.calls).toEqual(['V1 1 0 5\nR1 1 0 2k\n.op']);
+    expect(simRowsOf(p)).toEqual([
+      { name: 'v(1)', value: '5.00000' },
+      { name: 'v(0)', value: '0.00000' },
+      { name: 'i(R1)', value: '0.00500000' },
+      { name: 'i(V1)', value: '-0.00500000' },
+    ]);
+  });
+
+  it('`warnings`-Sektion nur bei Einträgen (Überschrift „Warnungen", eine Zeile je Eintrag)', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    simState.result = JSON.stringify({
+      title: null,
+      waveforms: [{ name: 'v(1)', points: [5] }],
+      warnings: ['erste Warnung', 'zweite Warnung'],
+    });
+    await runSimulation(p);
+    const warnings = simOverlayOf(p).querySelector<HTMLElement>('[data-sim-warnings]')!;
+    expect(warnings.hidden).toBe(false);
+    expect(warnings.querySelector('h3')?.textContent).toBe('Warnungen');
+    const items = Array.from(warnings.querySelectorAll('li')).map((li) => li.textContent);
+    expect(items).toEqual(['erste Warnung', 'zweite Warnung']);
+  });
+
+  it('Generator-Fehler (fehlendes InstName bei Synthese) → Fehler-Block „Netlist-Fehler: …" im Fenster, keine Exception', async () => {
+    await setupGeneratorError();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const overlay = simOverlayOf(p);
+    expect(overlay.hidden).toBe(false);
+    expect(overlay.querySelector('[data-sim-error]')?.textContent).toBe(
+      'Netlist-Fehler: SpiceLine requires an InstName for instance (symbol "res")'
+    );
+    expect(overlay.querySelector('[data-sim-table]')).toBeNull();
+    expect(simState.calls).toHaveLength(0); // no WASM call on generator error
+  });
+
+  it('rgspice-Fehler: geworfener `Display`-String verbatim im Fehler-Block (beginnt mit `simulation: …`)', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    simState.error = "simulation: no analysis specified — stage S1 supports only '.op'";
+    await runSimulation(p);
+    const overlay = simOverlayOf(p);
+    expect(overlay.hidden).toBe(false);
+    expect(overlay.querySelector('[data-sim-error]')?.textContent).toBe(
+      "simulation: no analysis specified — stage S1 supports only '.op'"
+    );
+    expect(overlay.querySelector('[data-sim-table]')).toBeNull();
+  });
+
+  it('Schließen per ✕, per Footer „Schließen" und per Escape (Escape-Kette: oberstes Simulation-Fenster)', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    // ✕
+    await runSimulation(p);
+    expect(simOverlayOf(p).hidden).toBe(false);
+    closeXOf(simOverlayOf(p)).click();
+    await flush();
+    expect(simOverlayOf(p).hidden).toBe(true);
+    // Footer „Schließen"
+    await runSimulation(p);
+    buttonIn(simOverlayOf(p), 'Schließen').click();
+    await flush();
+    expect(simOverlayOf(p).hidden).toBe(true);
+    // Escape: simulation over library → Escape closes the simulation first.
+    await openLibraryViaMenu(p);
+    await runSimulation(p);
+    pressEscape();
+    await flush();
+    expect(simOverlayOf(p).hidden).toBe(true);
+    expect(libWindowOf(p).hidden).toBe(false);
+    // The second Escape then closes the library.
+    pressEscape();
+    await flush();
+    expect(libWindowOf(p).hidden).toBe(true);
+  });
+
+  it('i18n (en): Titel „Simulate"/„Run .op analysis", Fenstertitel „.op analysis", „Close", „Warnings", „Netlist error:"', async () => {
+    Object.defineProperty(navigator, 'language', {
+      configurable: true,
+      value: 'en-US',
+    });
+    await setupGeneratorError();
+    const p = await page();
+    await flush();
+    const titles = Array.from(menubarOf(p).querySelectorAll('.menu-title')).map(
+      (b) => b.textContent?.trim()
+    );
+    expect(titles).toEqual(['File', 'Edit', 'View', 'Simulate', 'Help']);
+    expect(simEntryOf(p).textContent?.trim()).toBe('Run .op analysis');
+    await loadAst(p);
+    await runSimulation(p);
+    const overlay = simOverlayOf(p);
+    expect(overlay.querySelector('.sim-title')?.textContent).toBe('.op analysis');
+    expect(overlay.querySelector('[data-sim-error]')?.textContent).toBe(
+      'Netlist error: SpiceLine requires an InstName for instance (symbol "res")'
+    );
+    expect(buttonIn(overlay, 'Close')).toBeInstanceOf(HTMLButtonElement);
+    closeXOf(overlay).click();
+    await flush();
+    expect(overlay.hidden).toBe(true);
+    // Success run: „Warnings" heading (en). The viewer caches `this.ast`
+    // from the first `loadAst` (generator-error AST) → reload after the swap.
+    simState.ast = REFERENCE_AST;
+    simState.result = JSON.stringify({
+      title: null,
+      waveforms: [{ name: 'v(1)', points: [5] }],
+      warnings: ['some warning'],
+    });
+    await loadAst(p);
+    await runSimulation(p);
+    expect(simOverlayOf(p).querySelector('[data-sim-warnings] h3')?.textContent).toBe('Warnings');
+  });
+});
+
+/* ==================================================================== *
+ * Task 36: Import/Export UX (progress bar during directory
+ * import, Settings „Verzeichnis…" → wizard, export window with
+ * categories; docs „Required test cases" → „Ab Task 36")
+ * ==================================================================== *
+ *
+ * Standalone block: same fake-IDB/picker-shim infrastructure
+ * as the Task-25/Task-27 blocks (one `beforeAll`/`afterAll` each, because
+ * the previous blocks tear down their shim states again in `afterAll`).
+ * jsdom has no `URL.createObjectURL`/`revokeObjectURL`
+ * → installed for the whole block (the other blocks do not use it).
+ */
+
+/** Export window overlay (Task 36, `[data-export]`). */
+function exportOf(p: SpecPage): HTMLElement {
+  const el = shadowOf(p).querySelector<HTMLElement>('[data-export]');
+  if (el === null) throw new Error('Export-Fenster (`[data-export]`) nicht gefunden');
+  return el;
+}
+
+/** Export category list (Task 36, `[data-export-list]`). */
+function exportListOf(p: SpecPage): HTMLElement {
+  const el = shadowOf(p).querySelector<HTMLElement>('[data-export-list]');
+  if (el === null) throw new Error('Export-Liste (`[data-export-list]`) nicht gefunden');
+  return el;
+}
+
+/** „Exportieren" (Task 36, `[data-export-run]`). */
+function exportRunBtnOf(p: SpecPage): HTMLButtonElement {
+  const el = shadowOf(p).querySelector<HTMLButtonElement>('[data-export-run]');
+  if (el === null) throw new Error('„Exportieren"-Button (`[data-export-run]`) nicht gefunden');
+  return el;
+}
+
+/** Checkbox of the export group `key` (Task 36, `[data-export-check]`). */
+function exportCheckOf(p: SpecPage, key: string): HTMLInputElement {
+  const el = exportListOf(p).querySelector<HTMLInputElement>(`[data-export-check="${key}"]`);
+  if (el === null) throw new Error(`Export-Checkbox der Gruppe „${key}" nicht gefunden`);
+  return el;
+}
+
+/** Wizard progress bar (Task 36, `[data-wizard-progress]`). */
+function wizardProgressBarOf(p: SpecPage): HTMLElement {
+  const el = wizardOf(p).querySelector<HTMLElement>('[data-wizard-progress]');
+  if (el === null) throw new Error('Fortschrittsbalken (`[data-wizard-progress]`) nicht gefunden');
+  return el;
+}
+
+/**
+ * File handle with a blockable `arrayBuffer()` (Task 36: hold a running
+ * directory import at one file); `release()` resolves the
+ * bytes (like a slow disk).
+ */
+function gatedFileHandle(
+  name: string,
+  content: string,
+): { handle: FileHandleFake; release: () => void } {
+  const bytes = new TextEncoder().encode(content);
+  let releaseBuf: (buf: ArrayBuffer) => void = (): void => {};
+  const pending = new Promise<ArrayBuffer>((resolve) => {
+    releaseBuf = resolve;
+  });
+  return {
+    handle: {
+      kind: 'file',
+      name,
+      getFile: async (): Promise<File> =>
+        ({
+          name,
+          arrayBuffer: (): Promise<ArrayBuffer> => pending,
+        } as unknown as File),
+    },
+    release: (): void => {
+      releaseBuf(bytes.slice().buffer);
+    },
+  };
+}
+
+/** Open Settings via the File menu. */
+async function openSettings(p: SpecPage): Promise<void> {
+  menuTitleOf(p, 'file').click();
+  await flush();
+  buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
+  await flush();
+}
+
+describe('<schematic-viewer> Ab Task 36: Import/Export UX (Fortschritt + Export-Fenster)', () => {
+  const win = window as Window & {
+    showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
+  };
+  const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
+  const winProto = Object.getPrototypeOf(win) as object as Record<string, unknown>;
+  const prevProtoPick = winProto.showDirectoryPicker;
+  const spies: Array<jest.SpyInstance> = [];
+  /** Export blob captured by the `URL.createObjectURL` stub. */
+  let lastBlob: Blob | null = null;
+  /** `URL.revokeObjectURL` calls from the stub. */
+  let revokedUrls: string[] = [];
+
+  beforeAll((): void => {
+    (globalThis as unknown as { indexedDB: unknown }).indexedDB = idbFactory;
+    Object.defineProperty(winProto, 'showDirectoryPicker', {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value: (): Promise<FileSystemDirectoryHandle> => {
+        if (currentPicker === null) {
+          return Promise.reject(new DOMException('Picker wurde abgebrochen', 'AbortError'));
+        }
+        return Promise.resolve(currentPicker as unknown as FileSystemDirectoryHandle);
+      },
+    });
+    // jsdom has no `URL.createObjectURL`/`revokeObjectURL` (export test).
+    URL.createObjectURL = ((blob: Blob): string => {
+      lastBlob = blob;
+      return 'blob:mock';
+    }) as unknown as typeof URL.createObjectURL;
+    URL.revokeObjectURL = ((url: string): void => {
+      revokedUrls.push(url);
+    }) as unknown as typeof URL.revokeObjectURL;
+  });
+
+  afterAll((): void => {
+    (globalThis as unknown as { indexedDB?: unknown }).indexedDB = prevIndexedDB;
+    if (prevProtoPick === undefined) {
+      delete winProto.showDirectoryPicker;
+    } else {
+      winProto.showDirectoryPicker = prevProtoPick;
+    }
+    delete (URL as unknown as { createObjectURL?: unknown }).createObjectURL;
+    delete (URL as unknown as { revokeObjectURL?: unknown }).revokeObjectURL;
+  });
+
+  beforeEach((): void => {
+    idbFactory.reset();
+    currentPicker = null;
+    lastBlob = null;
+    revokedUrls = [];
+  });
+
+  afterEach((): void => {
+    for (const spy of spies) spy.mockRestore();
+    spies.length = 0;
+  });
+
+  it('Settings „Verzeichnis…" → Wizard auf Schritt 2 (Quelle vorausgewählt) **über** Settings; `AbortError` → Wizard bleibt in Schritt 1, kein Fehler', async () => {
+    // Path 1: chosen directory → wizard step 2 with source.
+    currentPicker = dirHandle('mylib', [fileHandle('diode.asy', 'DIODE')]);
+    const p = await page();
+    await flush();
+    await openSettings(p);
+    expect(settingsOf(p).hidden).toBe(false);
+    buttonIn(settingsOf(p), 'Verzeichnis…').click();
+    await flush();
+    // The wizard sits on step 2 **above** the Settings window
+    // (both visible); source is preselected, „Import starten" enabled.
+    expect(settingsOf(p).hidden).toBe(false);
+    expect(wizardOf(p).hidden).toBe(false);
+    expect(wizardStepOf(p, 1).hidden).toBe(true);
+    expect(wizardStepOf(p, 2).hidden).toBe(false);
+    expect(wizardStepOf(p, 3).hidden).toBe(true);
+    expect(
+      wizardSourceLinesOf(p).every((el) => el.textContent === 'Quelle: mylib')
+    ).toBe(true);
+    const start = wizardStepOf(p, 2).querySelector<HTMLButtonElement>('[data-wizard-start]');
+    expect(start !== null).toBe(true);
+    if (start !== null) expect(start.disabled).toBe(false);
+
+    // Path 2: `AbortError` (picker aborted) → the wizard import path
+    // does **not** open: wizard (auto-opened, step 1) stays on
+    // step 1, source unselected, no error.
+    currentPicker = null;
+    const p2 = await page();
+    await flush();
+    await openSettings(p2);
+    expect(wizardStepOf(p2, 1).hidden).toBe(false);
+    buttonIn(settingsOf(p2), 'Verzeichnis…').click();
+    await flush();
+    expect(wizardOf(p2).hidden).toBe(false);
+    expect(wizardStepOf(p2, 1).hidden).toBe(false);
+    expect(wizardStepOf(p2, 2).hidden).toBe(true);
+    expect(
+      wizardSourceLinesOf(p2).every((el) => el.textContent === 'Noch keine Quelle gewählt')
+    ).toBe(true);
+    expect(errorPanelOf(p2).hidden).toBe(true);
+  });
+
+  it('Wizard-Abschluss aus Settings schließt nur den Wizard („Fertig" nach Erfolg, „Später" nach „Zurück"); Settings bleibt offen, Start-Erlebnis endet nicht', async () => {
+    currentPicker = dirHandle('mylib', [fileHandle('diode.asy', 'DIODE')]);
+
+    // „Später" (after „Zurück" to step 1): closes **only** the
+    // wizard — Settings **and** the splash (start experience) stay open;
+    // no import ran (IDB empty).
+    const p2 = await page();
+    await flush();
+    await openSettings(p2);
+    buttonIn(settingsOf(p2), 'Verzeichnis…').click();
+    await flush();
+    buttonIn(wizardStepOf(p2, 2), 'Zurück').click();
+    await flush();
+    expect(wizardStepOf(p2, 1).hidden).toBe(false);
+    buttonIn(wizardStepOf(p2, 1), 'Später').click();
+    await flush();
+    expect(wizardOf(p2).hidden).toBe(true);
+    expect(settingsOf(p2).hidden).toBe(false);
+    expect(splashOf(p2).hidden).toBe(false);
+    const load = await loadLibrary();
+    expect(load.meta).toBeNull();
+    expect(load.symbols).toEqual([]);
+
+    // „Fertig" (success): only the wizard closes, Settings stays open
+    // (status with date).
+    const p = await page();
+    await flush();
+    await openSettings(p);
+    buttonIn(settingsOf(p), 'Verzeichnis…').click();
+    await flush();
+    expect(wizardStepOf(p, 2).hidden).toBe(false);
+    const start = wizardStepOf(p, 2).querySelector<HTMLButtonElement>('[data-wizard-start]');
+    expect(start !== null).toBe(true);
+    if (start !== null) start.click();
+    await flush();
+    expect(wizardFootOkOf(p).hidden).toBe(false);
+    const fertig = wizardFootOkOf(p).querySelector<HTMLButtonElement>('[data-wizard-cta]');
+    expect(fertig !== null).toBe(true);
+    if (fertig !== null) fertig.click();
+    await flush();
+    expect(wizardOf(p).hidden).toBe(true);
+    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsStatusOf(p).textContent).toMatch(
+      /^Bibliothek: mylib · 1 Symbole · importiert: .+$/
+    );
+  });
+
+  it('„Export…" öffnet das Export-Fenster (Kategorie-Zeilen, default angekreuzt, Zähler); Escape schließt erst Export, dann Settings (Ketten-Reihenfolge)', async () => {
+    await mergeLibrary(
+      [entryWith('diode', 'korpus', 100), entryWith('res', 'mylib.zip', 200)],
+      [],
+      metaFor('mylib.zip', 200, 2, 2, 0),
+    );
+    const p = await page();
+    await flush();
+    await openSettings(p);
+    expect(settingsOf(p).hidden).toBe(false);
+    libExportBtnOf(p).click();
+    await flush();
+    // Window visible (above Settings); title + Task-28 conventions.
+    const winEl = exportOf(p);
+    expect(winEl.hidden).toBe(false);
+    expect(settingsOf(p).hidden).toBe(false);
+    expect(winEl.querySelector('.export-title')?.textContent?.trim()).toBe('Bibliothek exportieren');
+    expect(winEl.querySelector('.export-window')?.getAttribute('aria-modal')).toBe('true');
+    expect(closeXOf(winEl)).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonIn(winEl, 'Schließen')).toBeInstanceOf(HTMLButtonElement);
+    // Category rows (first three letters, displayed uppercase), checked
+    // by default, counter per group.
+    const rows = Array.from(exportListOf(p).querySelectorAll<HTMLElement>('[data-export-row]'));
+    expect(rows.map((r) => r.getAttribute('data-export-row'))).toEqual(['dio', 'res']);
+    expect(rows.map((r) => r.querySelector('.export-row-name')?.textContent)).toEqual([
+      'DIO',
+      'RES',
+    ]);
+    expect(rows.map((r) => r.querySelector('.export-row-count')?.textContent)).toEqual([
+      '1 Symbole',
+      '1 Symbole',
+    ]);
+    expect(exportCheckOf(p, 'dio').checked).toBe(true);
+    expect(exportCheckOf(p, 'res').checked).toBe(true);
+    expect(exportRunBtnOf(p).disabled).toBe(false);
+    // Escape chain (Task 36): export window first, then Settings.
+    pressEscape();
+    await flush();
+    expect(winEl.hidden).toBe(true);
+    expect(settingsOf(p).hidden).toBe(false);
+    pressEscape();
+    await flush();
+    expect(settingsOf(p).hidden).toBe(true);
+  });
+
+  it('„Exportieren" lädt nur die ausgewählten Kategorien (Symbol-/Modell-Mengen im Download-JSON); deaktiviert, wenn keine Kategorie angekreuzt ist', async () => {
+    await mergeLibrary(
+      [entryWith('diode', 'korpus', 100), entryWith('res', 'mylib.zip', 200)],
+      [{ name: 'standard.dio', raw: '.model 1N4148 D (N=1)', source: 'korpus', importedAt: 100 }],
+      metaFor('mylib.zip', 200, 3, 2, 1),
+    );
+    const p = await page();
+    await flush();
+    await openSettings(p);
+    libExportBtnOf(p).click();
+    await flush();
+    // Three rows: DIO, RES, „Modelle" (unassigned).
+    const rows = Array.from(exportListOf(p).querySelectorAll<HTMLElement>('[data-export-row]'));
+    expect(rows.map((r) => r.getAttribute('data-export-row'))).toEqual(['dio', 'res', 'models']);
+    // Keep only „dio" → only `diode` ends up in the download JSON.
+    for (const key of ['res', 'models']) {
+      const cb = exportCheckOf(p, key);
+      cb.checked = false;
+      cb.dispatchEvent(new Event('change'));
+    }
+    const run = exportRunBtnOf(p);
+    expect(run.disabled).toBe(false);
+    let clickedAnchor: HTMLAnchorElement | null = null;
+    const clickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement): void {
+        clickedAnchor = this;
+      });
+    spies.push(clickSpy);
+    run.click();
+    await flush();
+    expect(clickedAnchor?.download).toBe('webspice-bibliothek-v2.json');
+    expect(statusOf(p).textContent).toBe('Bibliothek exportiert (1 Symbole)');
+    const parsed = JSON.parse(await lastBlob?.text() ?? '') as {
+      symbols: Array<{ name: string }>;
+      models: Array<{ name: string }>;
+    };
+    expect(parsed.symbols.map((s) => s.name)).toEqual(['diode']);
+    expect(parsed.models).toEqual([]);
+    // Uncheck all groups → „Exportieren" `disabled`.
+    const cbDio = exportCheckOf(p, 'dio');
+    cbDio.checked = false;
+    cbDio.dispatchEvent(new Event('change'));
+    expect(run.disabled).toBe(true);
+  });
+
+  it('Fortschrittsbalken während des Verzeichnis-Imports: synchron hidden (kein Callback), nach erster Datei `1/2 (50 %)` + `width:50%`; nach Release Erfolg + Balken hidden (Throbber durchgängig inaktiv)', async () => {
+    const gated = gatedFileHandle('res.asy', 'RES');
+    currentPicker = dirHandle('mylib', [fileHandle('diode.asy', 'DIODE'), gated.handle]);
+    const p = await page();
+    await flush();
+    buttonIn(wizardStepOf(p, 1), 'Weiter').click();
+    await flush();
+    const step2 = wizardStepOf(p, 2);
+    buttonIn(step2, 'Verzeichnis wählen…').click();
+    await flush();
+    const start = step2.querySelector<HTMLButtonElement>('[data-wizard-start]');
+    expect(start !== null).toBe(true);
+    if (start !== null) expect(start.disabled).toBe(false);
+    start?.click();
+    // Pending **synchronously**: step 3 + „Import läuft…"; throbber
+    // **inactive** (directory import); bar hidden (no callback).
+    const step3 = wizardStepOf(p, 3);
+    expect(step3.hidden).toBe(false);
+    const status = step3.querySelector<HTMLElement>('[data-wizard-status]');
+    expect(status !== null).toBe(true);
+    if (status !== null) expect(status.textContent).toBe('Import läuft…');
+    expect(wizardThrobberOf(p).classList.contains('is-active')).toBe(false);
+    expect(wizardProgressBarOf(p).hidden).toBe(true);
+    // First file parsed → callback `(1, 2)`: bar visible,
+    // `1/2 (50 %)` (de), fill `width: 50%`; second file still running.
+    await flush();
+    const bar = wizardProgressBarOf(p);
+    expect(bar.hidden).toBe(false);
+    expect(bar.querySelector<HTMLElement>('.wizard-progress-fill')?.style.width).toBe('50%');
+    expect(bar.querySelector('.wizard-progress-text')?.textContent).toBe('1/2 (50 %)');
+    expect(wizardThrobberOf(p).classList.contains('is-active')).toBe(false);
+    if (status !== null) expect(status.textContent).toBe('Import läuft…');
+    // Release second file → success; bar hidden (result present).
+    gated.release();
+    await flush();
+    expect(bar.hidden).toBe(true);
+    if (status !== null) expect(status.textContent).toBe('Erfolgreich: 2 Symbole aus mylib');
+    expect(wizardFootOkOf(p).hidden).toBe(false);
+    // IDB: both symbols.
+    const load = await loadLibrary();
+    expect(load.symbols.map((s) => s.name).sort()).toEqual(['diode', 'res']);
+    expect(load.meta).toEqual(expect.objectContaining({ total: 2, parsed: 2, skipped: 0 }));
+  });
+});
+
+/* ==================================================================== *
+ * Bugfix 2026-12-04: Auflösungsstatus zählt Pfad-SYMBOL-Namen
+ * (docs „Required test cases" → „Ab Bugfix 2026-12-04")
+ * ==================================================================== */
+
+describe('Bugfix 2026-12-04: Auflösungsstatus (Pfad-SYMBOL-Namen)', () => {
+  const triodeAsy: AsySymbol = {
+    version: '4',
+    symbolType: 'CELL',
+    properties: {},
+    windows: [],
+    graphics: [],
+    texts: [],
+    pins: [{ x: 0, y: 0, justification: 'NONE', offset: 0, properties: {} }],
+  };
+
+  function astWithSymbol(name: string): Schematic {
+    return {
+      version: '4',
+      sheet: null,
+      wires: [],
+      flags: [],
+      bustaps: [],
+      symbols: [
+        { name, x: 0, y: 0, orientation: 'R0', attributes: {}, windows: [] },
+      ],
+      texts: [],
+      graphics: [],
+    };
+  }
+
+  it('`Misc\\triode` zählt gegen Bibliotheks-Basename `triode` als aufgelöst', async () => {
+    const p = await page();
+    const v = viewer(p);
+    v.ast = astWithSymbol('Misc\\\\triode');
+    v.symbols = new Map([['triode', triodeAsy]]);
+    expect(v.resolution()).toEqual({ resolved: 1, total: 1 });
+  });
+
+  it('unbekannter Pfad-Name → nicht aufgelöst', async () => {
+    const p = await page();
+    const v = viewer(p);
+    v.ast = astWithSymbol('Misc\\\\foo');
+    v.symbols = new Map([['triode', triodeAsy]]);
+    expect(v.resolution()).toEqual({ resolved: 0, total: 1 });
   });
 });

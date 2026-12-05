@@ -1,0 +1,1 @@
+import{r,h as e}from"./p-BAgu3gH4.js";const t=class{constructor(e){new.target===t&&r(this,e)}render(){return e("schematic-viewer",{key:"1b6aa77b566c64fc012aff97c12fb536e920fa2b"})}};export{t as app_root}

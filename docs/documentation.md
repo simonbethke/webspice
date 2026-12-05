@@ -4,7 +4,8 @@ Single Source of Truth für die `webspice`-Library (LTspice `.asc`-Parser).
 
 - Agenten-/Projektregeln: `AGENTS.md`
 - Format-Spezifikationen (Referenz): `docs/spec/ltspice_asc_format_specification.md`
-  (Sektionen 1–6), `docs/spec/ltspice_asy_specification.md`
+  (Sektionen 1–6), `docs/spec/ltspice_asy_specification.md`,
+  `docs/spec/ltspice_model_spcification.md` (LTspice-Modelldateien, Task 32)
 - Task-Queue: `tasks/tasklog.md`
 
 ## Purpose & Scope
@@ -12,8 +13,12 @@ Single Source of Truth für die `webspice`-Library (LTspice `.asc`-Parser).
 das strukturierte AST `Schematic` (siehe Abschnitt "Model / AST").
 
 - Im Scope: Zeilen-Parsing, AST, Fehler-Reporting (mit Zeilennummern);
-  Rendering läuft im Web-Frontend (siehe „Web-Frontend (MVP)")
-- **Nicht** im Scope: CLI, Netlist-Erzeugung, Simulation
+  Rendering läuft im Web-Frontend (siehe „Web-Frontend (MVP)");
+  `.op`-Simulation der geladenen Schaltung über `rgspice` im Browser
+  (Task 33, s. Abschnitt „Simulation (Task 33)")
+- **Nicht** im Scope: CLI, andere SPICE-Analysen als `.op`
+  (`.tran`/`.dc`/`.ac` — `rgspice` Stages S1–S2), Schaltplan-Editing,
+  Änderungen an der `rgspice`-Crate (read-only-Integration)
 - Aktueller Stand: **Tasks 01–12 + 14, 15 abgeschlossen** (Parsing, Robustheit,
   WASM, Web-Frontend MVP, `.asy`-Symbol-Rendering, LTspice-Optik,
   LTspice-Referenz-Korrekturen, LTspice-Abgleich 2, GitHub-Pages-Deployment,
@@ -43,6 +48,7 @@ das strukturierte AST `Schematic` (siehe Abschnitt "Model / AST").
 | `schematic_to_json(&Schematic) -> Result<String, Error>` | serialisiert das AST als JSON-String (Web-Export, siehe „WASM / Web-Export") |
 | `parse_asy_bytes(data: &[u8]) -> Result<AsySymbol, Error>` | parst eine LTspice-Symboldefinition (`.asy`; siehe „Symbol-Rendering (.asy)") |
 | `asy_to_json(&AsySymbol) -> Result<String, Error>` | serialisiert `AsySymbol` als JSON-String (Web-Export) |
+| `simulate_op(netlist: &str) -> Result<String, Error>` | `.op`-Simulation eines SPICE-Netlists über `rgspice_sim::simulate`, liefert das JSON-serialisierte `SimulationResult` (Task 33; s. „Simulation (Task 33)") |
 
 - Zeilen-Nummern in Fehlern sind **1-basiert**
 - Leere Zeilen werden übersprungen; unbekannte Tokens (z. B. `IOPIN`, `DATAFLAG`)
@@ -154,6 +160,12 @@ Keyword = erster Token der Zeile, groß geschrieben, case-sensitive:
 | `MissingVersion { line }` | `.asy`: die erste nicht-leere Zeile ist keine `Version`-Zeile |
 | `OrphanedPinAttr { line }` | `.asy`: `PINATTR` ohne vorhergehendes `PIN` |
 | `Io(std::io::Error)` | Datei-/Stream-Fehler |
+| `Simulation(String)` | Task 33: `rgspice`-Simulationsfehler, Message verbatim (stabile englische Sätze, ggf. inkl. ` (line N)`); kein eigenes Zeilen-Feld |
+
+`Simulation`-Beispiel: rgspice `Error { message: "no analysis specified —
+stage S1 supports only '.op'", line: None }`
+→ `Error::Simulation("no analysis specified — stage S1 supports only '.op'".into())`
+→ Display: `simulation: no analysis specified — stage S1 supports only '.op'`
 
 Beispiel: `Error::InvalidNumber { line: 3, field: "y1", found: "abc" }`
 → `line 3: invalid number "abc" for field "y1"`
@@ -225,6 +237,17 @@ gilt das in dieser Sektion Beschriebene.
 
 - **Schlüssel:** Name des `.asc`-`SYMBOL` ↔ **Dateiname (Basename, ohne
   Endung, case-insensiv)** der `.asy`.
+- **Basename-Lookup bei Pfad-`SYMBOL`-Namen** (Ab Bugfix 2026-12-04):
+  `SYMBOL`-Argumente sind in LTspice-Dateien oft pfad-qualifiziert
+  (z. B. `SYMBOL Misc\\triode`; auch Einzel-Backslash oder `/` möglich),
+  während Bibliotheks-Lookups nach Basename (`triode`) zeigen. Alle
+  Lookups — Grid-Points/Unconnected-Pins/Schematic-Body (`render.ts`),
+  Viewer-Auflösungsstatus (`schematic-viewer.tsx`), Netlist (`netlist.ts`) —
+  suchen deshalb nach dem **letzten Pfadsegment** (nach `\` oder `/`),
+  case-insensitive (Helper `symbolLookupKey` in `render.ts`); bleibt das
+  letzte Segment leer, greift der volle getrimmte Name. Die **Anzeige**
+  (`symbol.name`) behält den vollen Namen bei, der Netlist-Fehlertext für
+  unauflösbare Symbole nennt ebenfalls den vollen Namen.
 - **Priorität:** (1) einzelnes vom Nutzer hochgeladenes `.asy`
   (Filepicker/Drop, Session — höchste), (2) Nutzer-Symbolbibliothek in
   IndexedDB (Abschnitt „Nutzer-Symbolbibliothek (Web)"; Task 15),
@@ -243,10 +266,7 @@ gilt das in dieser Sektion Beschriebene.
   Gegenrotation; lokale Koordinaten: `M0` `(x,y)→(−x,y)`,
   `M90` `(x,y)→(y,x)`, `M180` `(x,y)→(x,−y)`, `M270` `(x,y)→(−y,−x)`.
   `viewBox` = Bounding-Box des Contents (Task 10): FLAG `0`
-   (Erd-Symbol) erweitert unten um +18 LE (Stangenlänge); der
-   Blatt-Rahmen (Sheet) bleibt bewusst **außerhalb** der viewBox
-   (die SHEET-Größe würde sonst den Content überlagern —
-   dokumentierte Ausnahme).
+   (Erd-Symbol) erweitert unten um +18 LE (Stangenlänge).
 - **ARC (Task 18, Redo 2026-11-27):** `.asy`-`ARC`
   (`<style> x1 y1 x2 y2 x3 y3 x4 y4`) ist ein **Bogen einer Ellipse**
   (LTspice-Spezifikation): `(x1,y1)/(x2,y2)` = Bounding-Box-Rechteck der
@@ -291,7 +311,7 @@ gilt das in dieser Sektion Beschriebene.
   optionaler letzter Parameter, Default = JSON-Import (dafür
   `resolveJsonModule: true` in `web/tsconfig.json`); `render.ts`
   bleibt pure; Tests dürfen Ad-hoc-Configs übergeben. Mapping:
-  Wires + Blatt-Rahmen → `wireColor`; `.asy`-Grafik, `.asc`-Grafik,
+  Wires → `wireColor`; `.asy`-Grafik, `.asc`-Grafik,
   Fallback-Box-Rahmen, Erd-Symbol → `symbolColor`;
   `Value`/`InstName`, `.asy`-`TEXT`, `.asc`-`TEXT` → `textColor`
   (Default `#ECE5DA` seit Task 26 — heller Text auf dunkler Canvas,
@@ -419,10 +439,6 @@ gilt das in dieser Sektion Beschriebene.
   aufgelösten `.asy`-Symbols, an dem kein Wire-Endpunkt innerhalb
   von ≤ 1 LE liegt (Pin-Koordinate über das Orientation-Mapping
   aus dem Geometrie-Punkt in Weltkoordinaten).
-- **Blatt-Rahmen (Task 10):** Toggle `showTitleBlocks` +
-  vorhandenem SHEET → `<rect>` (SHEET-Breite × -Höhe) bei (0,0)
-  in `wireColor`, hinten gezeichnet, **nicht** in der viewBox
-  (Ausnahme, s. Geometrie-Punkt).
 - **Out of Scope** (aufgabe-spezifisch): `SYMKEY`, Parameter-Bindung,
   Window-Slots außerhalb {0,3,39} — die werden **geparst**, aber
   nicht gerendert (Verteilung s. „Symbol-Korpora"),
@@ -497,13 +513,20 @@ Browser-Export der Library (wasm32), vom Web-Frontend (Abschnitt
 - `[lib] crate-type = ["cdylib", "rlib"]` (wasm-Export benötigt `cdylib`;
   `rlib` bleibt für Rust-Konsumenten)
 - Dependencies: `serde` (derive) + `serde_json` (host & wasm);
-  `wasm-bindgen` **nur** im
+  `rgspice-sim` = Cargo-**Path-Dependency**
+  `{ path = "D:/rust/rgspice/rgspice-sim" }` (Task 33, expliziter
+  User-Request; read-only, keine transitiven Dependencies,
+  s. „Simulation (Task 33)"); `wasm-bindgen` **nur** im
   `[target.'cfg(target_arch = "wasm32")'.dependencies]`
 - WASM-Export: `parse(bytes: &[u8]) -> Result<String, Error>` (`src/wasm.rs`)
   = `parse_bytes` + `schematic_to_json`
 - WASM-Export: `parse_asy(bytes: &[u8]) -> Result<String, Error>`
   (`src/wasm.rs`) = `parse_asy_bytes` + `asy_to_json`
   (JSON-Vertrag: Abschnitt „Symbol-Rendering (.asy)")
+- WASM-Export: `simulate_op(netlist: &str) -> Result<String, JsValue>`
+  (`src/wasm.rs`) = Kernfunktion `simulate_op` in `src/lib.rs`
+  (`rgspice_sim::simulate` + `serde_json::to_string`);
+  JSON-Vertrag: Abschnitt „Simulation (Task 33)"
 - **JSON-Vertrag** (Single Source of Truth; `web/wasm/wasm.d.ts` trägt nur die
   Funktion-Signatur, die AST-Typen spiegelt `web/src/types/ast.ts`):
   - Tasten = exakte Rust-Feldnamen, snake_case;
@@ -518,6 +541,320 @@ Browser-Export der Library (wasm32), vom Web-Frontend (Abschnitt
 - **Fehler-Vertrag**: `Err` wird als `Display`-String als JS-Wert geworfen
   (z. B. `line 3: invalid number …`); Frontend fängt in `catch (e) {
   message = String(e) }`. `parse_file` bleibt host-only.
+
+## Simulation (Task 33): `.op`-Analyse über `rgspice`
+Die `.op`-Simulation der geladenen Schaltung läuft **im Browser**:
+das Web-Frontend erzeugt aus AST + aufgelösten `.asy`-Symbolen ein
+SPICE-Netlist (pure TS-Funktion, s. „Netlist-Generator" unten) und ruft
+den WASM-Export auf, der die lokale Crate `rgspice` ausführt.
+
+- **Anbindung**: Cargo-**Path-Dependency** (expliziter Teil des
+  User-Request trotz „keine neuen Dependencies"-Regel; lokal, **kein**
+  crates.io-/Git-Pin) — nur von der Fassade:
+  `rgspice-sim = { path = "D:/rust/rgspice/rgspice-sim" }`. `rgspice`
+  selbst bleibt unverändert (read-only-Integration), hat **keine**
+  externen Dependencies und kompiliert für `wasm32-unknown-unknown`.
+- **Unterstützt: nur `.op`** (rgspice Stages S1–S2 + T1a/T1b: lineare
+  R/C/L/V/I, nichtlineare D/Q/S mit `.model`, gesteuerte Quellen H/E/G/F
+  und `.param` (T1a), Subcircuits `.subckt`/`.ends` + `X`-Instanzen mit
+  namhafter Parameter-Bindung und Parse-Zeit-Expansion (T1b)). Nicht
+  unterstützt: alle anderen Analysen (`.tran`, `.dc`, …) → klarer
+  englischer rgspice-Fehler (stabile Strings, Spec:
+  `D:/rust/rgspice/docs/spec.md`) — das UI kennzeichnet die
+  `.op`-Beschränkung.
+- **Datei-Einbindung (`.include`/`.inc`/`.lib`)**: Der Netlist-Generator
+  ersetzt Include-Direktiven **inline** durch den Inhalt der passenden
+  Modelldatei aus dem IDB-`models`-Store (Key = lowercased Basename mit
+  Endung; s. „Nutzer-Symbolbibliothek (Web)"); verschachtelte Includes
+  im Modelldatei-Inhalt werden rekursiv expandiert, jede Datei höchstens
+  einmal pro Lauf (Zyklus- **und** Duplikat-Schutz: ein zweiter Aufruf
+  einer bereits expandierten Datei verwirft die Direktive). Dateiname
+  ohne Endung → Fallback-Endungen `.lib`/`.sub`/`.mod`/`.cir`. Kein
+  Treffer (oder keine Modelle übergeben) → die Direktive bleibt
+  unverändert stehen → rgspice-Fehler `include file not found '<name>'`
+  downstream, **kein** Generator-Fehler. Enthält der eingebettete Inhalt
+  mehrere `.subckt`-Definitionen mit gleichem Namen, verwirft der
+  Generator alle bis auf die erste (s. „Netlist-Generator" →
+  **Subckt-Deduplizierung**). Jede Zeile des eingebetteten Inhalts
+  durchläuft dieselbe **Kommentar-Stripping** wie Schematic-Direktiven
+  (s. „Netlist-Generator" → **Kommentar-Stripping**).
+- **Subckt-Auflösung aus dem Modell-Store** (Bugfix 2026-12-04):
+  X-Zeilen-Subckt-Namen (z. B. `pot`, `pot_log` aus Block-Symbolen,
+  deren `.subckt`-Körper in keiner Quelle steckt) werden
+  **automatisch** aus den importierten Modellen aufgelöst — auch ohne
+  `.lib`-Direktive im Plan (die Nutzer-Pläne `Lumex.asc` etc. haben
+  nur `!.inc MaxTubes.lib`-Kommentare): fehlt eine `.subckt`-
+  Definition in den Direktiven, sucht der Generator die **erste**
+  Modelldatei aus dem `models`-Store (Map-Insertionsreihenfolge =
+  Import-Reihenfolge), die den Namen definiert, und bindet ihren
+  Inhalt inline ein (wie bei der Datei-Einbindung: verschachtelte
+  Includes, Kommentar-Stripping, `expandedFiles`-Schutz). Kein Treffer
+  (oder keine Modelle übergeben) → der Name bleibt undefiniert →
+  rgspice-Fehler `unknown subcircuit '<name>'` downstream, **kein**
+  Generator-Fehler. Mechanik: s. „Netlist-Generator" →
+  **Subckt-Auflösung aus Modellen**.
+- **Block-Symbol-Extraktion** (Bugfix 2026-12-05): Der `.subckt`-Körper
+  von Block-Symbolen (asy-`SpiceLine` parameter-only, s.
+  „Netlist-Generator") kann als LTspice-**Plan** im Modell-Store stehen
+  (`lib/sim/`, z. B. `pot_log.asc`). `onSimulateOp` läuft vor der
+  Netlist-Erzeugung ein **asynchroner Pre-Pass**
+  `extractBlockSubckts(models, symbols)` (`web/src/sim/block-extract.ts`,
+  purer Kern): solche `.asc`-Modelle werden geparst (WASM `parse`), ihr
+  Körper als `.subckt`-Text extrahiert und der passende `models`-
+  Eintrag **ersetzt** (IDB bleibt unverändert; die Extraktion passiert
+  pro Simulations-Lauf). `generateNetlist` bleibt pure/synchron und
+  bekommt die vorbereitete Map. Mechanik: s. „Hierarchie (Block-Symbole)".
+- **WASM-Export** (`src/wasm.rs`): `simulate_op(netlist: &str)
+  -> Result<String, JsValue>` = Kernfunktion `simulate_op` in
+  `src/lib.rs` (`rgspice_sim::simulate` + `serde_json::to_string`);
+  `Err` wird wie bei `parse`/`parse_asy` als `Display`-String nach JS
+  geworfen (Fehler-Vertrag s. „WASM / Web-Export").
+- **JSON-Vertrag `SimulationResult`** (TS-Spiegel:
+  `web/src/types/sim.ts`, kein `any`):
+  `{"title": string | null, "waveforms": [{"name": string,
+  "points": number[]}], "warnings": string[]}`. Bei `.op` je genau **ein**
+  Sample pro Welle. Reihenfolge: zuerst alle `v(<node>)`
+  (Erscheinungsreihenfolge, inkl. `v(0)` = 0), dann alle `i(<name>)`
+  (Netlist-Reihenfolge).
+- **Fehler**: rgspice-Fehler laufen als neue webspice-`Error`-Variante
+  `Simulation(String)` durch (Display = `simulation: <message>` bzw.
+  `simulation: <message> (line N)`; s. „Errors") und erreichen das
+  Frontend als geworfener String (wie alle WASM-`Err`).
+
+### Netlist-Generator (`web/src/sim/netlist.ts`, PURE)
+`generateNetlist(ast: Schematic, symbols: Map<string, AsySymbol>,
+models?: ReadonlyMap<string, string>) → NetlistResult` mit
+`NetlistResult = { ok: true; netlist: string } | { ok: false; error:
+string }` — keine Browser-Globals (Muster wie `render.ts`/`viewport.ts`).
+`models` = IDB-`models`-Store als Map (Key = lowercased Basename **mit**
+Endung → Dateiinhalt verbatim; s. „Datei-Einbindung" oben); weggelassen
+bleiben Include-Direktiven unverändert stehen. Fehler-`error` = **stabile
+englische Meldungen** (i18n-frei, wie rgspice-Fehler); das UI rahmt sie
+in die Übersetzung ein. Regeln:
+
+- **Bauteil-Zeilen** (Symbol-Reihenfolge = AST-Reihenfolge):
+  `SpiceLine` = `s.attributes['SpiceLine'] ?? asy.properties['SpiceLine']`
+  (gleiche Fallback-Kette wie das Slot-39-Rendering, s. „Auflösung &
+  Rendering (Web)"). Fehlt das Ergebnis der Kette oder ist es leer,
+  wird die Bauteil-Zeile **synthetisiert** (s. **Synthese** unten).
+  Das erste Token der gewählten Zeile bestimmt den Pfad: enthält es
+  ein `?` → Substitution (s. **InstName**); enthält es ein `=` →
+  **parameter-only** (s. **Parameter-only SpiceLines**); sonst
+  explizit-namhafte Zeile (s. **Pin↔Token-Mapping**).
+- **InstName** (explizite Zeile): aus `attributes['InstName']`.
+  Enthält das erste `SpiceLine`-Token (Namenseintrag, z. B. `R?`) ein
+  `?`, wird das **gesamte** Token durch den Instanzenamen ersetzt
+  (LTspice-Semantik: `R?` + InstName `R1` → `R1`, nicht `RR1`). `?`
+  vorhanden, aber kein `InstName`-Attribut → Fehler
+  `SpiceLine requires an InstName for instance (symbol "<name>")`.
+  Kein `?` → Zeile unverändert.
+- **Pin↔Token-Mapping** (explizite Zeile): der k-te Pin (Reihenfolge
+  des `.asy`-`pins`-Arrays) ↔ das k-te Token **nach** dem Namenseintrag
+  der Bauteil-Zeile (bei `V? 1 0 5` also `1`→Pin 1, `0`→Pin 2; `5`
+  bleibt Parameter). Fewer node tokens als Pins → Fehler
+  `SpiceLine has fewer node references than pins for instance "<…>"`.
+  (Keine Bus-Pins im Korpus — alle `PIN`-Zeilen zählen; s.
+  „Symbol-Rendering (.asy)" → Parsing.)
+- **Synthese** (Task 34; fehlende/leere `SpiceLine`, LTspice-artig):
+  Zeile = `InstName` + Knotenreferenzen (Pin-Reihenfolge) + `Value`:
+  - **InstName** aus `attributes['InstName']`; fehlt/leer → Fehler
+    `SpiceLine requires an InstName for instance (symbol "<name>")`
+    (gleiche Meldung wie der `?`-Fall expliziter Zeilen).
+  - **Pin-Reihenfolge**: stabiles Sortieren der Pins nach numerischem
+    `SpiceOrder` (Pin-`properties['SpiceOrder']`); hat ein Pin keinen
+    gültigen numerischen Wert (fehlend/leer/nicht-numerisch) →
+    Fallback auf die Reihenfolge des `.asy`-`pins`-Arrays. (Korpus:
+    alle Pins mit Pins tragen `SpiceOrder`.)
+  - **Knoten**: Pin-Weltkoordinate → Net-Name (dasselbe `toWorld`-
+    Mapping + Union-Find wie das Pin↔Token-Mapping expliziter Zeilen).
+  - **Value**: erstes Nicht-Leere (getrimmt) von
+    `attributes['Value']`, `asy.properties['Value']`, verbatim als
+    letztes Token (kein Prefix, kein Quoting); in **beiden** Quellen
+    leer/fehlend → Zeile **ohne** Wert-Token — SPICE-Fehler
+    downstream (z. B. in rgspice), **kein** Generator-Fehler.
+- **Parameter-only SpiceLines (Task 35)**: erstes Token der gewählten
+  `SpiceLine` enthält ein `=` (kein `?`) → reine Parameterliste, kein
+  Namenseintrag. Pfad nach Symboltyp:
+  - **Block-Symbol** (asy-`SpiceLine` nicht leer und dessen erstes
+    Token enthält `=`; z. B. `pot`, `spst`, `capmeter`) → **X-Zeile**:
+    `X<InstName>` (Präfix **immer** `X`, auch ohne `Prefix`-Attribut)
+    + Knoten in `pinOrder()`-Reihenfolge (wie Synthese) +
+    - `Prefix` = `X`: Subcircuit-Name = `Value` (erstes Nicht-Leere
+      von Instanz-`Value`-Attribut, `.asy`-`Value`-Eigenschaft,
+      getrimmt); fehlt → **kein** Name-Token (SPICE-Fehler
+      downstream, **kein** Generator-Fehler). Dann die `SpiceLine`-
+      Tokens verbatim (kein `params:`).
+    - sonst: Subcircuit-Name = **Symbolname** (`s.name`) +
+      `params:`-Klausel = `Value` (falls nicht leer, zuerst) +
+      `SpiceLine`-Tokens.
+  - **kein Block-Symbol** (asy ohne `SpiceLine` bzw. asy-`SpiceLine`
+    namhaft; Parameter nur auf Instanz-Ebene) → **Append**: Synthese
+    (`InstName` + Knoten in `pinOrder()`-Reihenfolge + `Value`) +
+    `SpiceLine`-Tokens verbatim angehängt (Value nicht dupliziert).
+  - `InstName` ist in **beiden** Pfaden Pflicht; fehlt/leer → Fehler
+    `SpiceLine requires an InstName for instance (symbol "<name>")`
+    (LTspice liefert ohne InstName ein leeres Netlist). webspice
+    emittiert **keinen** `.subckt`-Block für Block-Symbole im Generator
+    selbst — der Körper kommt aus dem Modell-Store: als `.asc`-
+    Simulations-Modelldatei (`lib/sim/`) wird er vorab als `.subckt`
+    extrahiert (s. „Hierarchie (Block-Symbole)"), sonst muss eine
+    `.subckt`-Definition in den Direktiven/Modellen stehen (fehlt sie,
+    scheitert die Simulation downstream `simulation: …`, **kein**
+    Generator-Fehler).
+  - Beispiele (LTspice-Ground-Truth, `XVIIx64.exe -netlist`):
+    `XR9 1 2 3 pot params: R=1Meg Val=50`, `XP10 4 5 6 pot params:
+    R=2Meg R=1Meg Val=50` (Instanz-`Value` zuerst in `params:`),
+    `XC41 9 10 11 12 13 capometer current=1m freq=3Meg C=.5µ Q=.25`
+    (`Prefix X`, Name = `Value`), `L4 OUT 0 1m Rser=100` (Append).
+- **Konnektivität**: Union-Find über Weltkoordinaten — Wire-Endpunkte,
+  FLAG-Positionen, BUSTAP-Positionen und Pin-Weltkoordinaten (Pin lokal
+  `(px, py)` → Welt via demselben Orientation-Mapping wie `render.ts`,
+  `toWorld` wird aus `render.ts` exportiert; alle Eingaben ganzzahlig ⇒
+  **exakte** Koordinaten-Gleichheit, keine Toleranz).
+- **Net-Namen**: FLAG-Name (getrimmt): `0` → Referenzknoten `0`;
+  sonst auf `[A-Za-z0-9_.]` beschränkt (alle anderen Zeichen entfernt);
+  bleibt nichts übrig → unbeschriftet. Namens-Konflikt (zwei
+  unverbundene Nets gleichen Namens) → der **erste** FLAG in
+  AST-Reihenfolge gewinnt, spätere werden auto-numeriert.
+  Unbeschriftete Nets erhalten fortlaufend `1`, `2`, … in der Reihenfolge,
+  in der sie beim Ausspielen der Bauteil-Zeilen **zuerst** gebraucht
+  werden (genommene Namen: `0` und alle FLAG-Namen).
+- **`.op`-Synthese**: alle `TEXT` mit `is_command` werden in
+  AST-Reihenfolge als SPICE-Anweisungen übernommen (das führende `!`
+  wird entfernt). Ist darunter keine `.op`-Anweisung
+  (case-insensitiv, erster Token), wird `.op` **angehängt** (der
+  Menüpunkt startet explizit eine `.op`-Analyse). Eine `!.tran …`
+  durchläuft unverändert den Generator → rgspice-Fehler
+  `unsupported statement '.tran' (not yet implemented)`. Mehrere
+  `.op` → rgspice-Fehler (`.op` höchstens einmal).
+- **Include-Einbindung** (Bugfix 2026-12-04): Direktiven mit
+  `.include`/`.inc`/`.lib` als erstem Token (case-insensitiv) werden
+  ersetzt durch den Modelldatei-Inhalt aus `models` (Lookup:
+  Dateiname lowercased; ohne Endung → Fallback `.lib`/`.sub`/`.mod`/
+  `.cir`; umschließende Anführungszeichen `"`/`'` werden für den
+  Lookup entfernt). Der eingebettete Inhalt wird zeilenweise
+  weiterverarbeitet (verschachtelte Includes werden rekursiv
+  expandiert; jede Datei höchstens **einmal** pro `generateNetlist()`-
+  Lauf — ein zweiter Aufruf einer bereits expandierten Datei
+  (Zyklus/Duplikat) verwirft die Direktive; leere Zeilen entfallen,
+  `*`-Kommentare bleiben verbatim). Kein Treffer oder `models`
+  weggelassen → Direktive unverändert ins Netlist (rgspice-Fehler
+  `include file not found` downstream, kein Generator-Fehler). Ohne
+  `models`-Parameter bleibt das Verhalten vollständig
+  rückwärtskompatibel.
+- **Subckt-Auflösung aus Modellen** (Bugfix 2026-12-04): Während der
+  Bauteil-Zeilen-Erzeugung sammelt der Generator die Subckt-Namen aller
+  X-Zeilen: `Prefix X`-Pfad → erstes `Value`-Token (fehlt der Wert,
+  gibt es keinen Namen → nichtauflösbar); ohne `Prefix X` → der
+  Symbolname, wie geschrieben (X-Zeile nutzt `s.name` wortwörtlich).
+  Nach der Direktiven-Phase (Include-Expansion + Kommentar-Stripping)
+  werden die in den Direktiven definierten `.subckt`-Namen gesammelt
+  (Keyword-Zuordnung case-insensitiv, Name case-sensitiv wortwörtlich —
+  gleiche Semantik wie rgspice/Deduplizierung) und je **fehlendem**
+  Namen die **erste** Modelldatei aus `models` (Map-Insertions-
+  reihenfolge = Import-Reihenfolge) gesucht, deren Inhalt den Namen per
+  `.subckt`-Zeile definiert (`*`-/`;`-Kommentarzeilen werden
+  übersprungen); der **gesamte** Dateiinhalt wird inline eingebunden
+  (jede Zeile durchläuft `emitDirective`: verschachtelte Includes,
+  Kommentar-Stripping; `expandedFiles`-Schutz — eine bereits
+  eingebundene Datei wird nicht erneut eingebunden). Die Auflösung
+  wiederholt sich bis zur Stabilität (neu eingebundene Dateien können
+  weitere fehlende Namen definieren). Danach laufen Deduplizierung und
+  `.op`-Synthese wie bisher. Kein Treffer oder `models` weggelassen →
+  der Name bleibt undefiniert (rgspice-Fehler `unknown subcircuit
+  '<name>'` downstream, kein Generator-Fehler, rückwärtskompatibel).
+  Hintergrund: die Nutzer-Pläne enthalten keine `.lib`-Direktive (nur
+  `!.inc MaxTubes.lib`-Kommentare) — ohne diese Auflösung erreicht die
+  importierte Modell-Bibliothek das Netlist nie.
+- **Kommentar-Stripping (`;`)** (Bugfix 2026-12-04): Jede
+  Direktiven-Zeile verliert alles ab dem ersten `;` **außerhalb** eines
+  `"`-Strings — LTspice-Semantik („das Semikolon `;` kann mitten in einer
+  Zeile einen Kommentar starten"). Hintergrund: rgspice kennt nur
+  `*`-Kommentarzeilen und teilt `;` in `.param`-Zeilen als
+  Paare-Separator auf (T1a) — Inline-Kommentare (z. B.
+  `.param PRIML=392.5 ; TOTAL PRIMARY L (FROM SPECS).`) führen sonst zu
+  `invalid .param line`. Das stripping gilt für Schematic-`TEXT`-Direktiven
+  **und** rekursiv für jede Zeile des eingebetteten Modelldatei-Inhalts
+  (Bugfix-Präzedenz Include-Einbindung: Fix im Generator, kein
+  rgspice-Change). Ein `;` innerhalb Anführungszeichen bleibt erhalten
+  (nicht terminiertes `"` schützt den Rest der Zeile); wird die Zeile
+  nach dem Stripping leer (reiner Kommentar), entfällt sie. Nebeneffekt:
+  `;`-Kommentare auf anderen Direktiven (z. B. `.op ; Hinweis`) werden
+  ebenfalls sauber entfernt.
+- **Subckt-Deduplizierung** (Bugfix 2026-12-04): Nach dem Einbinden
+  verwirft der Generator `.subckt`-Blöcke, deren Name bereits in der
+  finalen Direktiven-Liste gesehen wurde — **erste Definition gewinnt**
+  — und zwar den kompletten Block von der `.subckt`-Zeile bis zum
+  passenden `.ends` (inklusive; verschachtelte Blöcke via Tiefenzähler).
+  Keyword-Zuordnung (`.subckt`/`.ends`) ist case-insensitiv (rgspice
+  nutzt `eq_ignore_ascii_case`); der Subckt-**Name** selbst wird
+  **case-sensitiv** verglichen (rgspice `HashMap` über wortwörtliche
+  Namen) und unverändert belassen. Hintergrund: Röhren-Bibliotheken
+  (Koren-Tubes-Familie) definieren manchen Subckt (z. B. `ECL802T`)
+  doppelt; rgspice lehnt Dubletten ab (`duplicate subcircuit name
+  '<name>' (line N)`), altes LTspice (XVII) tolerierte sie
+  stillschweigend, neues LTspice (24.x) wirft einen Fehler (umgehbar
+  über `.options allow_ambiguous_models`). Das Deduplizieren macht das
+  Netlist für rgspice akzeptabel, ohne die zuerst definierte Variante zu
+  verlieren.
+- **Unauflösbare Symbole** (Name nicht in `symbols` — Lookup exakt,
+  dann lowercased mit **Basename-Fallback** (letztes Pfadsegment nach `\`
+  oder `/`, Ab Bugfix 2026-12-04; z. B. findet `Misc\\triode` den
+  Eintrag `triode`), da die Bibliothekstasten lowercased sind, s.
+  „Nutzer-Symbolbibliothek (Web)" —, also Platzhalter-Box):
+  Pin-Anzahl unbekannt → Konnektivität nicht
+  bestimmbar → Fehler
+  `unresolved symbol "<name>" (instance "<InstName>")` (erste
+  Instanz in AST-Reihenfolge). **Auflösbare** Symbole **ohne Pins**
+  werden ohne Bauteil-Zeile übersprungen.
+
+### Hierarchie (Block-Symbole) (`web/src/sim/block-extract.ts`, purer Kern)
+Block-Symbole (asy-`SpiceLine` parameter-only, s. „Netlist-Generator")
+referenzieren Subcircuits, deren Körper **nicht** im `.asy` steckt,
+sondern als LTspice-**Plan** (`lib/sim/`, z. B. `pot_log.asc`: zwei
+Resistoren `{Ra}`/`{Rb}` + drei `!.param`-Direktiven). Der Import
+sammelt solche Dateien verbatim (s. „Modelldateien (Task 32)"). Zur
+`.op`-Simulation läuft in `onSimulateOp` **vor** der
+Netlist-Erzeugung `extractBlockSubckts(models, symbols)` (asynchron;
+purer Kern, WASM-`parse` vom Caller injiziert):
+
+- **Kandidaten-Erkennung**: jeder `models`-Eintrag (Map-Insertions-
+  reihenfolge = Import-Reihenfolge) wird als `.asc`-Plan geparst;
+  erste Nicht-Leere-Zeile des Rohtexts ist `Version 4` → Plan, sonst
+  (Parse-Fehler, fremder Inhalt) → Eintrag bleibt unverändert.
+- **Symbol-Lookup**: Basename des Eintrags **ohne** Endung
+  (lowercased) wird in der vollständigen Bibliotheks-Symbol-Karte
+  (`symbols`) gesucht — z. B. `pot_log.asc` → `pot_log` (das
+  `.asy`); kein Treffer → Eintrag bleibt unverändert.
+- **Ports**: die Pins des Symbols in `pinOrder()`-Reihenfolge (dasselbe
+  stabile `SpiceOrder`-Sortieren wie die Synthese); je Pin wird der
+  Name über `properties['PinName']` (Korpus-Key; Fallback: das
+  optionale `name`-Feld des `PIN`-Tokens) gelesen und **case-insensitiv
+  gegen die Net-Labels des Kind-Plans** (FLAG-Namen via
+  `netsFromAst`) gematcht. Pin ohne Namen oder ohne passendes Label →
+  stabiler englischer Fehler `block subcircuit '<name>' pin <k> has no
+  net label '<PinName>'` bzw. `… pin <k> has no name` (das UI rahmt
+  ihn ein). Die Ports des `.subckt`-Kopfs = Pin-Namen in
+  `pinOrder()`-Reihenfolge (die X-Zeile nutzt dieselbe Reihenfolge →
+  positionelle Bindung).
+- **Körper**: `.subckt <name> <ports…>` + alle Bauteil-Zeilen des
+  Kind-Plans (dieselben Regeln wie „Netlist-Generator":
+  Synthese/explizit/parameter-only; Netze via der geteilten
+  Net-Maschine `netsFromAst`) + die Kind-Direktiven (TEXT
+  `is_command`, führendes `!` entfernt, `;`-Stripping wie im
+  Generator) + `.ends`. Eine `.op`-Direktive des Kind-Plans wird aus
+  dem Körper **entfernt** (der äußere Plan hat schon eine);
+  `!.param`-Zeilen bleiben als Körper-Formeln **erhalten** (LTspice-
+  `!` = Direktive; Bindung über die `params:`-Klausel der X-Zeile).
+- **Rekursion**: enthält der Kind-Plan selbst Block-Symbole, werden
+  diese mit demselben Mechanismus expandiert; Zyklus → Fehler
+  `recursive block '<name>'`.
+- **Ergebnis**: der `models`-Map-Eintrag (Key = lowercased Basename
+  **mit** `.asc`-Endung) wird durch den extrahierten `.subckt`-Text
+  **ersetzt** — die IDB bleibt unberührt (Extraktion pro
+  Simulations-Lauf). `generateNetlist` löst den X-Zeilen-Subckt-Namen
+  danach wie üblich aus dem Modell-Store auf (s. „Netlist-Generator"
+  → **Subckt-Auflösung aus Modellen**).
 
 ## Web-Frontend (MVP)
 Stencil v4 + TypeScript in `web/`; Build-Output `web/www/`
@@ -539,30 +876,42 @@ web/
 ├── webspice-symbols/                   # lokale Import-Quelle (untracked, gitignored; s. „Nutzer-Symbolbibliothek (Web)")
 └── src/
     ├── app.tsx                         # <app-root> → <schematic-viewer>
-    ├── wasm.ts                         # lazy WASM-Loader (einmalig, gecacht)
+    ├── wasm.ts                         # lazy WASM-Loader (einmalig, gecacht; Task 33: + `simulateOp()`)
+    ├── i18n.ts                         # Task 31: i18n (de/en) — Übersetzungs-Diktat, `resolveLanguage()`/`setLanguage()`, Locale-Mapping, Plural-Hilfe, `{key}`-Formatter
     ├── types/ast.ts                    # TS-Interfaces = JSON-Vertrag (Abschnitt „WASM / Web-Export")
+    ├── types/sim.ts                    # Task 33: TS-Interfaces `SimulationResult`/`Waveform` = JSON-Vertrag (Abschnitt „Simulation (Task 33)")
+    ├── sim/
+    │   ├── netlist.ts                  # Task 33: PURE Netlist-Generator (AST + Symbole → SPICE-`.op`-Netlist; Regeln s. „Simulation (Task 33)" → „Netlist-Generator"; geteilte Net-Maschine `netsFromAst`/`emitComponentLines`)
+    │   ├── netlist.spec.ts             # Task 33: Unit-Tests (Konnektivität, Net-Benennung, SpiceLine/`?`, `.op`-Synthese, Fehlerfälle; Task 34: SpiceLine-Synthese)
+    │   ├── block-extract.ts            # Bugfix 2026-12-05: Block-Symbol-Extraktion (PURE; Plan → `.subckt`-Text; s. „Hierarchie (Block-Symbole)")
+    │   └── block-extract.spec.ts       # Bugfix 2026-12-05: Unit-Tests (geparster AST injiziert; s. „Required test cases")
     ├── symbol-library/                 # Task 15: Nutzer-Symbolbibliothek (Verzeichnis/Zip/Archiv → IndexedDB, Task 27: Merge)
-    │   ├── idb.ts                      # IndexedDB-Wrapper (DB `webspice-symbols` v1, Stores `symbols`/`meta`; Task 27: `mergeLibrary()`)
+    │   ├── idb.ts                      # IndexedDB-Wrapper (DB `webspice-symbols` v2, Stores `symbols`/`models`/`meta`; Task 27: `mergeLibrary()`; Task 32: `models`-Store + v1→v2-Migration)
     │   ├── zip.ts                      # reiner Zip-Reader (EOCD + Central Directory; store + deflate-raw)
-    │   ├── symbol-library.ts           # Import-Orchestrierung (Verzeichnis/Zip/Archiv → IDB-Merge; Parse beim Import)
-    │   ├── archive.ts                  # Task 27: JSON-Bibliotheks-Archiv, PURE (Export/Import, Round-trip)
-    │   ├── symbol-library.spec.ts      # Unit-Tests (synth. Zip-Fixtures, in-memory IDB-Fake, Priorität, Merge)
-    │   └── archive.spec.ts             # Task 27: Unit-Tests (Round-trip, ungültige Einträge, Format/Version)
+    │   ├── symbol-library.ts           # Import-Orchestrierung (Verzeichnis/Zip/Archiv → IDB-Merge; Parse beim Import; Task 32: Modell-Erfassung)
+    │   ├── archive.ts                  # JSON-Bibliotheks-Archiv, PURE (Export/Import, Round-trip; Task 32: v2 = Symbole + Modelle, v1-Kompatibel)
+    │   ├── symbol-library.spec.ts      # Unit-Tests (synth. Zip-Fixtures, in-memory IDB-Fake, Priorität, Merge; Task 36: `onProgress`)
+    │   ├── archive.spec.ts             # Task 27: Unit-Tests (Round-trip, ungültige Einträge, Format/Version)
+    │   ├── pin-direction.ts            # Task 36: PURE Pin-Richtung just in time (`pinDirection`/`pinDirections`; keine Speicherung)
+    │   ├── pin-direction.spec.ts       # Task 36: Unit-Tests (Richtungen, Diagonalen, keine Linie)
+    │   ├── export.ts                   # Task 36: PURE Export-Gruppierung (`symbolCategory`, `groupLibraryForExport` inkl. Modelle-Mapping)
+    │   └── export.spec.ts              # Task 36: Unit-Tests (Kategorien, Modelle-Mapping)
     ├── render/
     │   ├── render-config.json          # LTspice-Theme/-Toggles (JSON, Task 10; Default-Config für render.ts)
     │   ├── render.ts                   # PURE: AST → SVG-DOM (Task 27: + `renderSymbolPreview()`)
     │   └── render.spec.ts              # jsdom-Unit-Tests (inkl. `renderSymbolPreview`, Task 27)
     └── components/core/schematic-viewer/
-        ├── schematic-viewer.tsx        # Start-Erfahrung: Splash (Hero-Strip, Task 25) + Setup-Wizard (Verzeichnis/Zip) + No-File-Hinweis (löst Task 23/20 ab) + Menüleiste File/Edit/View/Help + Settings-Fenster (Bibliothek, Task 22) + Bibliotheks-Fenster (Task 27), DropZone, Status, Error-Panel, Pan/Zoom (freies Drag, Task 19; 2-Finger-Pinch, Task 21)
+        ├── schematic-viewer.tsx        # Start-Erfahrung: Splash (Hero-Strip, Task 25) + Setup-Wizard (Verzeichnis/Zip) + No-File-Hinweis (löst Task 23/20 ab) + Menüleiste File/Edit/View/Simulation/Help + Simulation-Ergebnisfenster (Task 33) + Settings-Fenster (Bibliothek, Task 22) + Bibliotheks-Fenster (Task 27), DropZone, Status, Error-Panel, Pan/Zoom (freies Drag, Task 19; 2-Finger-Pinch, Task 21)
         ├── schematic-viewer.css
-        ├── schematic-viewer.spec.ts    # Spec-Tests: freies Pan-Start/Ende, 1:1-Pan-Mathematik (Task 17, 19), Pinch (Task 21), Start-Erfahrung: Splash + Wizard + No-File (Task 25, löst 23/20 ab), Menü + Settings (Task 22), Bibliotheks-Fenster + Merge + Archiv (Task 27)
+        ├── schematic-viewer.spec.ts    # Spec-Tests: freies Pan-Start/Ende, 1:1-Pan-Mathematik (Task 17, 19), Pinch (Task 21), Start-Erfahrung: Splash + Wizard + No-File (Task 25, löst 23/20 ab), Menü + Settings (Task 22), Bibliotheks-Fenster + Merge + Archiv (Task 27), Simulation-Menü + Ergebnisfenster + Fehler (Task 33)
         ├── viewport.ts                 # PURE: Pan/Zoom-Viewport-Mathmetik (Task 17, + pinchStep Task 21, + gridRect 2026-11-29, + visibleViewBox Task 30)
         └── viewport.spec.ts            # Unit-Tests: Pan-Delta, Zoom-Anker, Fit (Task 17), pinchStep (Task 21), gridRect (User-Request 2026-11-29), visibleViewBox (Task 30)
 ```
 
 ### Verhalten `<schematic-viewer>`
-- **Menüleiste (Task 22)** statt Toolbar: `File · Edit · View · Help`
-  über der Canvas. Die Dropzone (Canvas als Drop-Ziel) bleibt, die
+- **Menüleiste (Task 22, Task 33)** statt Toolbar:
+  `File · Edit · View · Simulation · Help`
+  über der Canvas (Simulation de „Simulation" / en „Simulate"). Die Dropzone (Canvas als Drop-Ziel) bleibt, die
   sichtbare Dropzone-Hinweiszeile ist entfernt (User-Request 2026-11-28).
   Menütitel und -Einträge erhalten ein **Hover-Highlight** (User-Request);
   die Texte sind **rein weiß** (`#FFFFFF`) — die Titel bereits, seit
@@ -578,7 +927,39 @@ web/
   - **Edit**: Platzhalter (öffnet leer, noch keine Einträge, Task 23+).
   - **View**: „Hinein zoomen", „Heraus zoomen", „1:1",
     „An Fenster anpassen" (ersetzt die alten Zoom-Buttons `+`/`−`/`1:1`/`Fit`).
+  - **Simulation** (Task 33): „`.op`-Analyse starten" / en „Run .op
+    analysis" — nur **aktiv**, wenn ein Schematic geladen ist
+    (sonst `disabled`, Klick ohne Schematic tut nichts); startet
+    `generateNetlist()` (s. „Simulation (Task 33)" → „Netlist-Generator")
+    → WASM `simulateOp()` → Simulations-Ergebnisfenster (unten).
   - **Help**: „Info" → kleines Modal-Fenster (Projekt-Info).
+  - Alle Menüs-Texte (Titel + Einträge) sind i18n-übergreifbar (Task 31).
+- **Sprache / i18n (Task 31)**: Die gesamte UI unterstützt **Deutsch** und
+  **Englisch**.
+  - **Ermittlung** (`resolveLanguage()` in `i18n.ts`): localStorage
+    (`webspice.language`) hat Vorrang, sonst `navigator.language`
+    (`en*` → Englisch, sonst Deutsch).
+  - **Auswahl**: Neue Settings-Sektion **„Sprache"** mit `<select
+    data-language-select>` (Optionen `de`/`en`, Labels „Deutsch"/"English")
+    — Auswahl ruft imperatives `applyLanguage()` auf, das alle UI-Texte
+    (Menü, Status, Splash, Wizard, Settings, Bibliotheks- & Info-Fenster,
+    No-File-Hinweis) auf die neue Sprache setzt und den Wert in
+    localStorage persistiert (`setLanguage()`).
+  - **Kein `@State`**: Sprache ist ein Feld-Initialisierer
+    (`private language = resolveLanguage()`, gesetzt vor dem ersten Render);
+    der Wechsel ist imperativ (`applyLanguage()`), da das Re-Render das
+    imperativ gerenderte SVG entfernen würde.
+  - **Plural**: Englisch `1 symbol` / `n symbols`; Deutsch immer Plural
+    `n Symbole` (Hilfsfunktion `pluralSymbol(lang, n)`); Task 32
+    analog für Modelle: `pluralModel(lang, n)` — en `1 model`/
+    `n models`, de immer `n Modelle`.
+  - **Datumsformat**: `toLocaleDateString(localeOf(lang))` mit
+    `de-DE` bzw. `en-US` (statt harter `de-DE`), betroffen: Settings-Status
+    (`importiert: …`) und Importdaten der Bibliotheks-Liste.
+  - **Statuszeile**: zentrale `renderStatus()` bildet den Status aus dem
+    aktuellen Zustand (Schematic geladen → vollständiger Parse-Status aus
+    gespeichertem `lastFile`, sonst `libraryTail() + resolutionTail()`);
+    bei Sprachwechsel wird sie neu gebildet.
 - **Dialog-Header (Task 28, geteilt)**: Die Settings-, Bibliotheks-,
   Info- und Wizard-Fenster tragen eine gemeinsame Header-Row
   (`.dialog-header`): Titel links, ✕-Button
@@ -600,20 +981,29 @@ web/
 - **Settings-Fenster (Task 22, Task 27, Task 28, Task 29)**: Modal-Overlay (`.settings-overlay`)
   mit einer Sektion **„Bibliothek"** — Statuszeile
   (`Bibliothek: <source> · <n> Symbole` inkl. Importdatum bzw.
-  `keine Symbol-Bibliothek` + Importdatum, wenn vorhanden), Hinweis-Zeile
-  `.settings-note` (Task 27): „Der Import ergänzt die Bibliothek;
-  Symbole mit gleichem Namen werden überschrieben" (gleicher Wortlaut
-  wie Wizard Schritt 1), Aktionen (Task 29: **ausschließlich**)
+  `keine Symbol-Bibliothek` + Importdatum, wenn vorhanden; Task 32:
+  bei importierten Modellen zusätzlich ` · <m> Modelle`), Hinweis-Zeile
+  `.settings-note` (Task 27, Task 32): „Der Import ergänzt die
+  Bibliothek; Symbole und Modelle mit gleichem Namen werden
+  überschrieben" (gleicher Wortlaut wie Wizard Schritt 1), Aktionen (Task 29: **ausschließlich**)
   „Datei importieren…" (klickt das versteckte `<input>` mit
   `accept=".zip,.json"`, `data-import-file-input`; `onImportFileChange`
   routet per Dateiendung: `.zip` → `importFromZip`, `.json` →
   `importFromArchive` (Merge, `archiveSuccess`-Zeile), andere Endungen
   → ignoriert (kein Import, kein Fehler)), „Verzeichnis…" (nur wenn
-  `canPickDirectory`) und „Export…" (JSON-Archiv-Download, **disabled**
-  bei leerer Bibliothek, Task 27, Task 29 umbenannt); „Bibliothek
+  `canPickDirectory`; Task 36: wählt das Verzeichnis und öffnet den
+  Import-Wizard auf Schritt 2 mit der Quelle — Import +
+  Fortschrittsbalken laufen im Wizard, s. „Start-Erfahrung (Task 25)")
+  und „Export…" (Task 36: öffnet das **Export-Fenster** mit
+  Kategorien, s. „Nutzer-Symbolbibliothek (Web)" → Export;
+  **disabled** bei leerer Bibliothek, Task 27, Task 29 umbenannt);
+  „Bibliothek
   entfernen" (einziger Full-Reset) steht **abgesetzt** in eigener Row
-  `.settings-actions-remove` (Trennlinie + Abstand, Task 29).
-  Schließen über
+  `.settings-actions-remove` (Trennlinie + Abstand, Task 29). Daneben eine
+  zweite Sektion **„Sprache"** (Task 31): `<select data-language-select>`
+  mit den Optionen `de`/`en` (Labels „Deutsch"/"English") — Auswahl ruft
+  imperatives `applyLanguage()` auf (alle UI-Texte + localStorage, s.
+  „Sprache / i18n (Task 31)"). Schließen über
   ✕ (Header, Task 28), Button **oder** Escape; **Backdrop-Klick schließt nicht**
   (Task-20-Entscheidung).
 - **Bibliotheks-Fenster (Task 27, `.library-overlay` /
@@ -629,7 +1019,7 @@ web/
   live-Filter bei `input`), Liste `[data-library-list]` — je Symbol
   eine Zeile `[data-library-row]` (Daten per `data-*`: `name`,
   `source`, `imported`), sortiert nach Name aufsteigend; Zeileninhalt
-  = **name**, Source-Label, Importdatum (de-DE, gleiches Format wie
+  = **name**, Source-Label, Importdatum (per `localeOf(lang)`, `de-DE`/`en-US`, gleiches Format wie
   Settings); leere Bibliothek → Platzhalter-Zeile „keine Symbole".
   Zeilen-Klick → Vorschau `[data-library-preview]`: SVG des
   ausgewählten Symbols (neue **pure** Funktion `renderSymbolPreview()`
@@ -641,8 +1031,33 @@ web/
   File → „Bibliothek…" und per Settings-Button „Bibliothek
   ansehen…"; im zweiten Fall liegt es **über** dem geöffneten
   Settings-Fenster (`z-index` über `z-30`, wie Settings über dem
-  Splash), Settings bleibt darunter geöffnet; Escape-Kette:
-  Bibliothek → Settings → Info → Menüs.
+  Splash), Settings bleibt darunter geöffnet; Escape-Kette (Task 33
+  ergänzt das Simulations-Ergebnisfenster als oberstes Fenster,
+  Task 36 ergänzt das Export-Fenster über Settings):
+  Simulation → Export → Bibliothek → Settings → Info → Menüs.
+- **Simulations-Ergebnisfenster (Task 33, `.sim-overlay` /
+  `data-sim`)**: modales Dialog-Fenster nach den Task-28-
+  Konventionen (`.dialog-header` + Drag + ✕, Footer „Schließen" /
+  en „Close", Escape, Theme Task 26; `role="dialog"`, A11y-Muster wie
+  Settings; **Backdrop-Klick schließt nicht**). Wird vom
+  Simulation-Menü-Punkt geöffnet (jeweils nur ein Fenster; erneut
+  starten ersetzt den Inhalt). Inhalt (oben nach unten): Titel
+  „.op-Analyse" (en „.op analysis"); bei Erfolg: Tabelle
+  `[data-sim-table]` mit je einer Zeile `[data-sim-row]` (Attribute
+  `data-name`/`data-value`) pro Welle — Name (`v(<node>)` bzw.
+  `i(<name>)`) und Wert (das eine `.op`-Sample) in der
+  `rgspice`-Reihenfolge (alle `v(…)` zuerst, dann alle `i(…)`);
+  Zahlenformat `toPrecision(6)` (z. B. `5` → `5.00000`,
+  `0.005` → `0.00500000`, `-0.005` → `-0.00500000`); bei
+  `warnings.length > 0` zusätzlich Sektion „Warnungen" / en
+  "Warnings" (`[data-sim-warnings]`, eine Zeile je Eintrag). Bei
+  **Fehlern** (Netlist-Generator oder rgspice) zeigt das Fenster
+  einen Fehler-Block `[data-sim-error]` (rot, Theme-Fehlerfarbe):
+  Generator-Fehler = i18n-Rahmen + stabile englische Meldung
+  (de „Netlist-Fehler:" / en "Netlist error:"), rgspice-Fehler =
+  der geworfene `Display`-String verbatim (beginnt mit
+  `simulation: …`); keine Uncaught-Exception, kein separates
+  Fehler-Panel.
 - `.asc` laden per „Open…" (File-Menü) + DropZone; Laden:
   `file.arrayBuffer()` → `Uint8Array` → WASM `parse()` → `JSON.parse`
 - `.asy`-Symbolauflösung (Abschnitte „Symbol-Rendering (.asy)" und
@@ -658,7 +1073,8 @@ web/
 - Statuszeile: Dateiname, Bytes, Parse-Dauer (ms),
   Zählungen wires/flags/bustaps/symbols/texts/graphics, zusätzlich
   Symbol-Auflösung: `<aufgelöst>/<gesamt>`, und am Ende das
-  Bibliotheks-Label (`Bibliothek: <source> · <n> Symbole`, bzw.
+  Bibliotheks-Label (`Bibliothek: <source> · <n> Symbole`; Task 32:
+  bei importierten Modellen ` · <m> Modelle` zusätzlich, bzw.
   `keine Symbol-Bibliothek`, wenn keine importiert; `<n>` =
   Bibliotheks-Größe, d. h. **alle** gespeicherten Symbole —
   Union aller Importe, Task 27) — als
@@ -671,9 +1087,10 @@ web/
   „Export…" (Task 27, JSON-Archiv, Task 29 umbenannt) sowie
   „Bibliothek entfernen" (einziger Full-Reset, abgesetzte Row
   `.settings-actions-remove`, Task 29); **alle** Importe mergen
-  (Upsert, Task 27);
+  (Upsert, Task 27; Task 32: auch Modelle);
   Status nach Import: `Bibliothek: <source> · <n> Symbole`
-  (`<n>` = Bibliotheks-Größe); App-Start: leere DB →
+  (`<n>` = Bibliotheks-Größe; Task 32: ` · <m> Modelle` zusätzlich);
+  App-Start: leere DB →
   `keine Symbol-Bibliothek`, sonst das Bibliotheks-Label; Details
   s. Abschnitt „Nutzer-Symbolbibliothek (Web)"
 - Fehler-Panel: roter Block mit `String(e)` (geworfener String enthält
@@ -681,7 +1098,7 @@ web/
   das zuletzt erfolgreiche Rendering bleibt sichtbar
 - `viewBox` = BoundingBox aller Elemente ± 10 px; ohne Elemente =
   SHEET-Größe; ohne SHEET = 100×100; dazu FLAG `0` (Erd-Symbol) +18
-  LE unten, Sheet-Rahmen ausgenommen (Task 10, s. „Geometrie")
+  LE unten (Task 10, s. „Geometrie")
 - Pan/Zoom: **freies Drag-Pan** mit Maus/Stift/Touch (primäre Button,
   Space-Taste **nicht** nötig — Space-Gating aus Task 17 rückgebaut,
   Task 19): Drag mit Button 0 beginnt einen Pan (Cursor `grab`),
@@ -722,7 +1139,11 @@ web/
   App-Start (unabhängig davon, ob IndexedDB eine Bibliothek enthält).
   Der **Wizard** öffnet zusätzlich und genau dann, wenn
   `libraryMeta === null` (keine Bibliothek importiert) — liegt **über**
-  dem Splash (`z-index:20` zwischen Splash `z-10` und Settings `z-30`).
+  dem Splash; Task 36: der Wizard ist **zusätzlich auf Abruf** über
+  Settings → „Verzeichnis…" erreichbar (Schritt 2, Quelle
+  vorausgewählt, s. „Schließen / Reopen" unten) und liegt dann
+  **über** dem Einstellungen-Fenster — `z-index:40` (Splash `z-10`,
+  Settings `z-30`, Wizard `z-40`).
   Das Task-22-Settings-Fenster wird für den Setup-Pfad **nicht**
   verwendet (bleibt über File → „Settings…" erreichbar; das Splash deckt
   die Menüleiste, Settings ist im Start-Zustand also nicht erreichbar).
@@ -766,8 +1187,9 @@ web/
    Header-Row, s. „Verhalten" → „Dialog-Header"):
   - **Schritt 1 — Begrüßung/Erklärung:** kurze Beschreibung (welche
     Dateien: `.asy`-Katalog; Verzeichnis oder Zip-Datei; der Import
-    **ergänzt** die bestehende Bibliothek (Merge) — Symbole mit
-    gleichem Namen werden überschrieben, Task 27). Footer:
+    **ergänzt** die bestehende Bibliothek (Merge) — Symbole und
+    Modelle mit gleichem Namen werden überschrieben, Task 27/32).
+    Footer:
     „Später" als **leiser Link**
     (kein Button, wie die Splash-Fußzeile „Später") + primäre CTA
     „Weiter"; linksgruppiert.
@@ -776,9 +1198,11 @@ web/
     Wizard bleibt in Schritt 2) **oder** „Zip-Datei wählen…" (eigener
     versteckter Zip-`<input>` im Wizard, separat vom Settings-Zip-Input;
     `importFromZip(file)`). Auswahl → `wizardSource`
-    (`{kind:'dir',handle}` bzw. `{kind:'zip',file}`) **sowie** das
-    display-only-Label `wizardSourceLabel` (`dir.name` bzw. Zip-
-    `file.name`). Sichtbar als Zeile „Quelle: `<name>`"
+    (`{kind:'dir',handle}`; der Zip-Pfad setzt `wizardSource`
+    **nicht** — er räumt eine zuvor gewählte Verzeichnis-Quelle
+    wieder auf, damit der Zip-Import den Throbber statt des
+    Fortschrittsbalkens zeigt) **sowie** das display-only-Label
+    `wizardSourceLabel` (`dir.name` bzw. Zip-`file.name`). Sichtbar als Zeile „Quelle: `<name>`"
     (`data-wizard-source`): **unter den Auswahl-Buttons** (vor der Wahl:
     Platzhalter „Noch keine Quelle gewählt") und als **erste Zeile**
     von Schritt 3 (deckt den Zip-Sofortpfad ab) — Task 26: die
@@ -787,19 +1211,26 @@ web/
     `[Zurück | Import starten]` — „Zurück" als **sekundärer**
     Button (dunkle Fläche + Rand, keine UA-Weißfläche), links
     direkt neben „Import starten" gruppiert.
-  - **Schritt 3 — Fortschritt + Ergebnis (Task 26):** „Import läuft…"
-    + sichtbarer Fortschritt: Throbber `.wizard-throbber`
-    (`data-wizard-throbber`, drei pulsierende Punkte, `.is-active`)
-    aktiv genau solange `wizardStep === 3` **und** noch kein Ergebnis
+  - **Schritt 3 — Fortschritt + Ergebnis (Task 26, Task 36:
+    Fortschrittsbalken):** „Import läuft…"
+    + sichtbarer Fortschritt: **Verzeichnis-Import** → Balken
+    `[data-wizard-progress]` mit `done/total` + Prozent (Füllung
+    `width: %`; `total` = Anzahl der gefundenen `.asy`-Dateien;
+    Callback `onProgress` aus `importFromDirectory()`); **Zip-Import**
+    → Throbber `.wizard-throbber` (`data-wizard-throbber`, drei
+    pulsierende Punkte, `.is-active`). Beides genau solange
+    `wizardStep === 3` **und** noch kein Ergebnis
     (`wizardResult === null`); die erste Zeile ist zugleich die
     Quell-Zeile „Quelle: `<source>`" (deckt auch den Zip-Sofort-
     pfad ab).
-    **Erfolg**: „Erfolgreich: `<n>` Symbole aus `<source>`" +
-    Fußzeile `data-wizard-foot-ok` mit primärem „Fertig"-Button
+    **Erfolg**: „Erfolgreich: `<n>` Symbole aus `<source>`"
+    (Task 32: bei importierten Modellen ` · <m> Modelle` zusätzlich)
+    + Fußzeile `data-wizard-foot-ok` mit primärem „Fertig"-Button
     (`data-wizard-cta`) — `onWizardDone` schließt **nur den Wizard**
     (`closeWizard()`); das Splash bleibt offen; **kein Auto-Close**
     (die Task-25-`setTimeout` 1,2 s ist entfernt). Statuszeile
-    `Bibliothek: <source> · <n> Symbole`, IDB besetzt,
+    `Bibliothek: <source> · <n> Symbole` (Task 32: ` · <m> Modelle`
+    zusätzlich), IDB besetzt,
     „Bibliothek einrichten" ist nun ausgeblendet
     (`syncSetupButton`, `libraryMeta !== null`).
     **Fehler**: rote Zeile `String(err)` im Schritt 3, Footer
@@ -825,8 +1256,14 @@ web/
 - **Schließen / Reopen (Task 26):** „Fertig" (Wizard-Schritt 3)
   schließt **nur den Wizard**, das Splash bleibt offen (gilt
    identisch für den Header-✕, Task 28). Der
-  **Settings**-Import-Pfad schließt bei Erfolg weiterhin **alle**
-  Overlays (Splash + Settings). Kein automatisches Reöffnen nach
+  **Settings**-Import-Pfad (Datei: Zip/JSON) schließt bei Erfolg
+  weiterhin **alle** Overlays (Splash + Settings). Task 36: wurde der
+  Wizard aus Settings → „Verzeichnis…" geöffnet, schließt der
+  Abschluss („Fertig"/„Später"/✕) **nur den Wizard** — die
+  Einstellungen bleiben **offen** (Statuszeile wird nach dem Import
+  aktualisiert); „Später" beendet hier **keine** Start-Erfahrung
+  (internes Flag `wizardFromSettings`), der First-Run-Flow bleibt
+  unverändert. Kein automatisches Reöffnen nach
   „Bibliothek entfernen" — der Splash wird nicht neu geöffnet;
   „Bibliothek einrichten" ist aber wieder sichtbar/aktiv (d.h.
   `libraryMeta === null` → Button gerendert), da der App-Start der
@@ -837,7 +1274,8 @@ web/
   den Fokus.
 - Umsetzung: statische Overlays `.splash-overlay` (`[data-splash]`,
   `[hidden]`, `z-index:10`) und `.wizard-overlay` (`[data-wizard]`,
-  `[hidden]`, `z-index:20`), beide über `.viewer` (`.viewer`
+  `[hidden]`, `z-index:40` (Task 36; zuvor 20 — der Wizard liegt auch
+  über dem Settings-Fenster `z-30`)), beide über `.viewer` (`.viewer`
   `position:relative`); imperativ per Refs aus `componentDidLoad`
   umgeschaltet (kein `@State` — ein Re-Render würde imperativ
   gerenderte Inhalte überschreiben). `web/splash/splash.png` wird
@@ -880,11 +1318,15 @@ web/
   Flächen/Buttons/Overlays) — keine neuen Abhängigkeiten, kein
   `any`; `render.ts` bleibt pure.
 
-### Nutzer-Symbolbibliothek (Web, Task 15)
+### Nutzer-Symbolbibliothek (Web, Task 15; Modelle: Task 32)
 
 Die statische Kurzbibliothek ist entfernt (Task 15): Symbole kommen
 ausschließlich aus der Nutzer-Symbolbibliothek (IndexedDB) oder einem
-Einzel-Upload (Session). Code-Layout: `web/src/symbol-library/`
+Einzel-Upload (Session). Task 32: die Bibliothek hält zusätzlich
+**LTspice-Modelldateien** (verbatim, kein SPICE-Parsing; Aufbau s.
+`docs/spec/ltspice_model_spcification.md`) — Modell-Import/-Export
+nur über Verzeichnis-, Zip- und Archiv-Import, **kein** Einzel-
+Model-Upload. Code-Layout: `web/src/symbol-library/`
 (s. „Struktur"). Originale LTspice-Symbole (`sym/`) und die lokale
 Korpus-Kopie (`web/webspice-symbols/`) werden **nie** im Web-Build
 gebündelt (s. „Symbol-Korpora") — Import läuft immer zur Laufzeit.
@@ -893,11 +1335,17 @@ gebündelt (s. „Symbol-Korpora") — Import läuft immer zur Laufzeit.
 1. **Lokales Verzeichnis** — File System Access API
    `window.showDirectoryPicker()` (Chromium, Secure Context). Nicht
    verfügbar → Settings-Aktion „Verzeichnis…" ausgeblendet (die
-   Datei-Import-Aktion ist immer verfügbar). Alle Einträge rekursiv;
-   aufgenommen werden nur Dateien mit Endung `.asy` (case-insensitive).
+   Datei-Import-Aktion ist immer verfügbar). Task 36: die
+   Settings-Aktion „Verzeichnis…" startet nicht mehr direkt den Import,
+   sondern öffnet den Import-Wizard auf Schritt 2 mit der gewählten
+   Quelle (s. „Start-Erfahrung (Task 25)") — der Import läuft dort mit
+   Fortschrittsbalken. Alle Einträge rekursiv;
+   aufgenommen werden `.asy`-Dateien (Symbole) **sowie**
+   Modelldateien (Task 32, s. „Modelldateien (Task 32)").
 2. **Zip-Archiv** (`.zip`, Settings „Datei importieren…", Task 29) —
-   gleicher Inhalt wie beim Verzeichnis (verschachtelte Ordner erlaubt,
-   z. B. ein kompletter LTspice-`sym`-Baum). Entpacken **im Browser,
+   gleicher Inhalt wie beim Verzeichnis (Symbole **und** Modelle,
+   verschachtelte Ordner erlaubt, z. B. ein kompletter LTspice-
+   `sym`-Baum). Entpacken **im Browser,
    ohne neue npm-Abhängigkeit** (`zip.ts`): manuelles Parsing von
    `EOCD` + `Central Directory`; Methoden 0 (store) und 8 (deflate)
    via `DecompressionStream('deflate-raw')`.
@@ -907,8 +1355,8 @@ gebündelt (s. „Symbol-Korpora") — Import läuft immer zur Laufzeit.
    „Datei importieren…" (gemeinsamer Zip/JSON-Picker mit
    `accept=".zip,.json"`, Routing per Dateiendung) oder DropZone
    (Canvas, nur die erste Datei); Format s. „Export (JSON-
-   Bibliotheks-Archiv)" unten; Import = Merge (Upsert, s.
-   „Import-Semantik").
+   Bibliotheks-Archiv)" unten (v2: Symbole + Modelle, v1: nur
+   Symbole); Import = Merge (Upsert, s. „Import-Semantik").
 
 **Zip-Grenzen (v1):** klassisches Zip — **kein zip64, keine
 Verschlüsselung, keine Data Descriptors**; Einträge mit anderen
@@ -916,8 +1364,39 @@ Methoden (z. B. BZIP2) werden übersprungen und in `skipped` gezählt.
 Fehlendes/ungültiges EOCD → klarer Fehler (Fehler-Panel), keine
 Uncaught-Exception.
 
+**Modelldateien (Task 32)**
+- LTspice-Modelldateien werden **verbatim** importiert (kein
+  SPICE-Parsing; Aufbau/Endungen s. `docs/spec/
+  ltspice_model_spcification.md`):
+  - `lib/cmp/`-Ordner: `*.dio, *.bjt, *.jft, *.mos, *.res, *.cap,
+    *.ind, *.bead`
+  - `lib/sub/`-Ordner: `*.sub, *.lib, *.mod, *.cir`
+  - **Top-Level** (direkt in der Import-Root, projektlokal neben dem
+    `.asc`): die **Union** aus den `lib/cmp/`- und `lib/sub/`-Endungen
+    (Modell- **und** Subcircuit-Dateien).
+  - `lib/sim/`-Ordner: `*.asc` (**Simulations-Modelldateien**:
+    LTspice-Pläne von Block-Symbolen wie `pot_log`; s.
+    „Hierarchie (Block-Symbole)"). Verbatim wie die anderen
+    Modelldateien erfasst; geparst/expandiert erst zur `.op`-
+    Simulation. Top-Level-`.asc` bleibt Plan (kein Modell).
+  Endungs-Matching ist case-insensitiv; **nur** diese vier Orte
+  zählen — Modelldateien in anderen Ordnern (z. B. `lib/dio/`,
+  beliebige Sub-Ordner) werden ignoriert, wie auch alles außerhalb
+  des Walks.
+- Bibliotheks-Key (`StoredModel.name`) = **Basename mit Endung,
+  lowercased** (SPICE referenziert Modelldateien per Dateiname,
+  z. B. `.include standard.dio`). Kollision (gleicher Key aus
+  `lib/cmp/`, `lib/sub/`, Top-Level oder `lib/sim/`): Walk-Reihenfolge
+  entscheidet — `lib/cmp` (alphabetisch) → `lib/sub` (alphabetisch)
+  → Top-Level (alphabetisch) → `lib/sim` (alphabetisch), **späterer
+  Eintrag gewinnt** (wie bei Symbolen).
+- `raw` = roher Dateiinhalt unverändert; `source`/`importedAt`
+  wie bei Symbolen; Modelle werden **nicht** geparst und nicht
+  gerendert (kein eigener UI-Auftritt außer den Zählern).
+
 **Cache (IndexedDB, `idb.ts`)**
-- DB `webspice-symbols` (Version 1)
+- DB `webspice-symbols` (Version 2, Task 32; Upgrade v1 → v2 legt
+  den `models`-Store an, vorhandene Symbole bleiben erhalten)
 - ObjectStore `symbols`, keyPath `name`; Key = Basename der `.asy`
   (ohne Endung, lowercased):
   `{ name: string, raw: string (`.asy`-Quelltext), symbol: AsySymbol
@@ -925,34 +1404,54 @@ Uncaught-Exception.
     importedAt: number (epoch ms) }` — beim Laden wird das
     geparste `symbol` direkt verwendet (kein Parse nötig); `raw`
     bleibt für spätere Nutzung;
+- ObjectStore `models`, keyPath `name` (Task 32); Key = Basename
+  **mit Endung**, lowercased (s. „Modelldateien (Task 32)"):
+  `{ name: string, raw: string (Modell-Dateiinhalt, verbatim),
+    source: string (Import-Label), importedAt: number (epoch ms) }`
+  — kein Parse, `raw` wird beim Export weitergereicht;
 - ObjectStore `meta`, Key `meta`:
-  `{ source, importedAt, total, parsed, skipped, schemaVersion: 1 }`
-  — Statistik des **letzten Import-Laufs** (Task 27); `total`/
-  `parsed`/`skipped` sind **keine** Bibliotheks-Größen (die
-  Bibliotheks-Größe = Anzahl der Einträge im `symbols`-Store).
+  `{ source, importedAt, total, parsed, skipped, models,
+    schemaVersion: 1 }` — Statistik des **letzten Import-Laufs**
+  (Task 27; Task 32: `models` = Anzahl der in dem Lauf
+  importierten Modell-Dateien); `total`/`parsed`/`skipped`/`models`
+  sind **keine** Bibliotheks-Größen (die Bibliotheks-Größe = Anzahl
+  der Einträge im jeweiligen Store).
 
-**Import-Semantik (`symbol-library.ts`, Task 27: Merge)**
+**Import-Semantik (`symbol-library.ts`, Task 27: Merge, Task 32: Modelle)**
 - Import = **Merge (Upsert nach Name)**: eine `readwrite`-Transaction
-  über beide ObjectStores — `mergeLibrary()` in `idb.ts` schreibt
-  alle neuen Einträge (gleiche Namen überschreiben den
-  Bestands-Eintrag **als Ganzes**: `symbol`, `raw`, `source`,
-  `importedAt`), alle übrigen bleiben erhalten, `meta` wird gesetzt;
-  kein `clear()` (Task 15 war „kompletter Ersatz").
+  über alle ObjectStores — `mergeLibrary(symbols, models, meta)` in
+  `idb.ts` schreibt alle neuen Einträge (gleiche Namen überschreiben
+  den Bestands-Eintrag **als Ganzes**: Symbole `symbol`/`raw`/
+  `source`/`importedAt`, Modelle `raw`/`source`/`importedAt`), alle
+  übrigen bleiben erhalten, `meta` wird gesetzt; kein `clear()`
+  (Task 15 war „kompletter Ersatz").
 - `meta` = Statistik des **letzten Import-Laufs** (`source`,
-  `importedAt`, `total`/`parsed`/`skipped` von genau diesem Lauf);
-  `schemaVersion` bleibt `1`. Statusleiste, Settings-Fenster und
-  Wizard zeigen `<n> Symbole` = **Bibliotheks-Größe** (Union aller
-  gespeicherten Symbole) — bei frischem Import in die leere
-  Bibliothek identisch zu `meta.parsed`.
-- „Bibliothek entfernen" = **einziger Full-Reset** (leert beide
-  ObjectStores).
+  `importedAt`, `total`/`parsed`/`skipped`/`models` von genau diesem
+  Lauf); `schemaVersion` bleibt `1`. Statusleiste, Settings-Fenster
+  und Wizard zeigen `<n> Symbole` = **Bibliotheks-Größe** (Union
+  aller gespeicherten Symbole) — bei frischem Import in die leere
+  Bibliothek identisch zu `meta.parsed`; **zusätzlich** (Task 32)
+  ` · <m> Modelle` (Plural via `pluralModel`, s. „Sprache / i18n
+  (Task 31)"), wenn die Bibliothek Modelle hält — betroffen:
+  Statuszeile, Settings-Status, Wizard-Erfolgszeile,
+  `archiveSuccess`-Zeile, Bibliotheks-Fenster-Statuszeile und
+  Export-Status.
+- Task 36: `importFromDirectory()` akzeptiert optional
+  `onProgress(done, total)` — wird nach jeder geparsten `.asy`
+  gerufen (`total` = Anzahl der im Walk gefundenen `.asy`-Dateien);
+  der Wizard Schritt 3 zeigt daraus den Fortschrittsbalken (s.
+  „Start-Erfahrung (Task 25)").
+- „Bibliothek entfernen" = **einziger Full-Reset** (leert **alle**
+  ObjectStores: `symbols`, `models`, `meta`).
 - Nicht parsebare Dateien/Einträge werden übersprungen und in
   `skipped` gezählt (kein harter Fehler — reale Korpora können
   defekte Dateien enthalten).
 - Nach Import: `navigator.storage?.persist?.()` (best-effort).
 - App-Start: DB öffnen; `meta` vorhanden → alle `symbols` in die
-  `symbols`-Map des Viewers laden (vor erstem Render) + Statuszeile
-  `Bibliothek: <source> · <n> Symbole`; kein `meta` → Statuszeile
+  `symbols`-Map des Viewers laden (vor erstem Render) + alle
+  `models` in den Viewer laden (nur Zähler/Export, kein Rendering)
+  + Statuszeile `Bibliothek: <source> · <n> Symbole` (Task 32:
+  ` · <m> Modelle` zusätzlich); kein `meta` → Statuszeile
   `keine Symbol-Bibliothek` (eine geladene Schematic zeigt
   Platzhalter-Boxen), kein Fehlerzustand. Zusätzlich das
   Start-Erlebnis (Splash **immer**; Wizard + „Bibliothek einrichten"
@@ -962,40 +1461,79 @@ Uncaught-Exception.
   (`String(err)`); der vorherige Zustand (Bibliothek, letztes
   Rendering) bleibt sichtbar.
 
-**Export (JSON-Bibliotheks-Archiv, Task 27)**
+**Export (JSON-Bibliotheks-Archiv, Task 27, Task 32: v2 + Modelle)**
 - **Format** (selbstbeschreibend, bewusst kein re-paketiertes
   `.asy`; Round-trip-Eigenschaft — das Exportierte lässt sich wieder
   importieren):
   ```json
   { "format": "webspice-library",
-    "version": 1,
+    "version": 2,
     "exportedAt": <epoch ms>,
-    "symbols": [ { "name", "raw", "symbol", "source", "importedAt" } ] }
+    "symbols": [ { "name", "raw", "symbol", "source", "importedAt" } ],
+    "models":  [ { "name", "raw", "source", "importedAt" } ] }
   ```
-  `name` = Bibliotheks-Key (lowercase), `raw` = `.asy`-Quelltext,
-  `source`/`importedAt` = pro-Symbol-Labels, `symbol` = `AsySymbol`-
-  JSON laut bestehendem WASM-Vertrag (dort **keine** Änderung).
+  `name` = Bibliotheks-Key (lowercase), `raw` = `.asy`-Quelltext
+  bzw. Modell-Inhalt (verbatim), `source`/`importedAt` =
+  pro-Eintrag-Labels, `symbol` = `AsySymbol`-JSON laut bestehendem
+  WASM-Vertrag (dort **keine** Änderung). **Version 2** (Task 32):
+  neue `models`-Liste (fehlende/leere Liste = keine Modelle).
+  **Version 1** (Task 27, ohne `models`) bleibt beim Import lesbar
+  — wird als modell-leere Bibliothek importiert (Rückwärts-
+  kompatibilität).
 - **Implementierung**: pure Funktionen in `archive.ts` (s.
-  „Struktur"): `libraryToArchive(symbols, exportedAt)` → JSON-String;
-  `archiveToSymbols(json)` → `{symbols, skipped}` — validiert
-  `format`/`version`/Einträge; ungültige **Einträge** (z. B.
-  `symbol` kein Objekt, `name` leer) werden übersprungen und in
-  `skipped` gezählt (kein Wurf); falsches `format`/`version` oder
-  0 gültige Einträge → klarer, abfängbarer `Error` (bestehendes
-  Fehler-Panel, Bibliothek unverändert).
-- **Export**: Settings-Button „Export…" (Task 27, Task 29 umbenannt) →
-  `libraryToArchive()` → `Blob` + `URL.createObjectURL` +
-  `a[download]`; Dateiname-Vorschlag `webspice-bibliothek-v1.json`;
-  bei leerer Bibliothek **disabled**.
+  „Struktur"): `libraryToArchive(symbols, models, exportedAt)` →
+  JSON-String (Version 2); `archiveToLibrary(json)` →
+  `{symbols, models, skipped}` — validiert `format`/`version`
+  (akzeptiert **1 und 2**)/Einträge; ungültige **Einträge** (z. B.
+  `symbol` kein Objekt, `name` leer; bei Modellen `name`/`raw`
+  ungültig) werden übersprungen und in `skipped` gezählt (kein
+  Wurf); falsches `format`, `version` ≠ 1/2 oder 0 gültige Einträge
+  insgesamt (Symbole **und** Modelle) → klarer, abfängbarer `Error`
+  (bestehendes Fehler-Panel, Bibliothek unverändert). Ein Archiv mit
+  0 Symbolen aber ≥ 1 gültigem Modell ist ein **gültiger** Import.
+- **Export (Task 36: Export-Fenster mit Kategorien)**:
+  Settings-Button „Export…" (Task 27, Task 29 umbenannt; **disabled**
+  nur bei 0 Symbolen **und** 0 Modellen, Task 32) öffnet statt des
+  direkten Downloads das **Export-Fenster** `.export-overlay` /
+  `[data-export]` (Task-28-Konventionen: `.dialog-header` + ✕ +
+  Drag, Footer, Escape, Theme; **Backdrop-Klick schließt nicht**;
+  `role="dialog"`-A11y-Muster wie Settings; liegt **über** dem
+  Einstellungen-Fenster, `z-index:40`; Escape-Kette s. „Verhalten" →
+  Bibliotheks-Fenster). Inhalt: je **Kategorie** eine Zeile
+  (Checkbox, **default angekreuzt** + Label + Zähler `N Symbole ·
+  M Modelle`):
+  - **Kategorie** = die ersten **drei Buchstaben** (a–z) des
+    **kleingeschriebenen** Symbolnamens; Ziffern und Sonderzeichen
+    werden **übersprungen** (nicht gezählt): `resistor` → `res`
+    (Anzeige `RES`), `1n4148` → `n`, `ad823` → `ad`, `x` → `x`;
+    0 Buchstaben → eigene Gruppe mit Fallback-Label „Sonstige".
+  - **Modelle-Mapping**: ein Modell gehört in die Kategorie des
+    Symbols, dessen `properties['SpiceModel']` (kleingeschrieben,
+    bei Pfad nur Basisname) dem Modellnamen entspricht (Match auf
+    den Modell-Key, mit oder ohne Endung); referenzieren mehrere
+    Kategorien dasselbe Modell → **alphabetisch erste** Kategorie;
+    unzugeordnete Modelle → eigene Gruppe „Modelle".
+  Footer: **„Exportieren"** (deaktiviert, wenn keine Kategorie
+  angekreuzt) + „Schließen". „Exportieren" → `libraryToArchive()`
+  (nur ausgewählte Kategorien: deren Symbole + Modelle) → `Blob` +
+  `URL.createObjectURL` + `a[download]`; Dateiname-Vorschlag
+  `webspice-bibliothek-v2.json`; Export-Status
+  `Bibliothek exportiert (N Symbole · M Modelle)` (Modell-Zähler nur
+  bei M > 0). Das **Archivformat ändert sich nicht** — Kategorien
+  sind reine UI-Auswahl. Pure Logik in `export.ts`
+  (`symbolCategory(name)`, `groupLibraryForExport(symbols, models)`);
+  i18n de/en (Titel, Buttons, „Modelle"/„Sonstige", Fortschritt).
 - **Import**: Settings-Button „Datei importieren…" (verstecktes
   `<input accept=".zip,.json">`, Task 29; `.json`-Zweig via
   `onImportFileChange`) oder DropZone (`.json`-Zweig, nur die erste
   Datei) → Merge-Import (Upsert, s. „Import-Semantik"); Erfolgs-Status
-  `Erfolgreich: N Symbole aus <Dateiname>` (N = gültige Einträge des
-  Archivs), Statuszeile zeigt die neue Bibliotheks-Größe.
-- **Round-trip**: exportiertes Archiv lässt sich nach „Bibliothek
-  entfernen" wieder importieren (identische Bibliothek) — getestet
-  (s. „Required test cases") + GUI-Evidenz (s. „Evidence").
+  `Erfolgreich: N Symbole aus <Dateiname>` (N = gültige
+  Symbol-Einträge des Archivs; Task 32: ` · M Modelle` zusätzlich
+  bei M > 0), Statuszeile zeigt die neue Bibliotheks-Größe.
+- **Round-trip**: exportiertes v2-Archiv lässt sich nach „Bibliothek
+  entfernen" wieder importieren (identische Bibliothek inkl.
+  Modelle); v1-Archiv-Import bleibt möglich (ohne Modelle) —
+  getestet (s. „Required test cases") + GUI-Evidenz (s. „Evidence").
 
 ### AST → SVG-Mapping
 | AST-Element | SVG |
@@ -1012,7 +1550,6 @@ Uncaught-Exception.
 | `symbol` (Fallback) | Placeholder: `<g translate(x,y) [Orientation-Transform]>` mit `<rect 32×14>` zentriert, Rahmen `symbolColor`; Label = `InstName` (aus `attributes`), sonst `Value`, sonst `?` — **upright**; Orientation-Transform laut „Geometrie"-Punkt — nur wenn keine `.asy` auflösbar |
 | `grid-points` (Task 11) | gefüllte `gridPointSize`×`gridPointSize`-Quadrate (Default 6) in `gridPointColor` **nur an echten Junctions** (> 2 Verbindungsenden am exakten Punkt: Wire-Enden + aufgelöste Pin-World-Enden) — wenn `showGridPoints` |
 | `unconnected-pins` (Task 11) | gefüllte Kreise (Radius 2) `unconnectedPinColor` an Pin-Endpunkten (Weltkoordinaten) ohne Wire-Endpunkt ≤ 1 LE — wenn `markUnconnectedPins` |
-| `sheet-frame` (Task 10) | `<rect>` SHEET-Breite × -Höhe bei (0,0), stroke `wireColor`, `penThickness`, hinten, **nicht** in der viewBox — wenn `showTitleBlocks` + SHEET |
 
 ### Build / Run (npm, aus `web/`)
 | Script | Wirkung |
@@ -1356,17 +1893,107 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
   Letterbox-Bereiche oben/unten; programmatisch verifiziert:
   Screen-BBox der `.plan-grid`-Rect ⊇ Canvas-Element-BBox)
 
+- `web/screenshots/task31-01-german.png` — Task 31: deutsche UI (Auto-Detect
+  `de-DE`): Menüleiste `Datei · Bearbeiten · Anzeige · Hilfe`, Splash
+  („Schematic öffnen", „Bibliothek einrichten", „Später"), Status
+  `keine Symbol-Bibliothek`.
+- `web/screenshots/task31-02-english.png` — Task 31: englische UI (Selector
+  `en`): Menüleiste `File · Edit · View · Help`, Splash („Open schematic",
+  „Set up library", „Later"), Status `no symbol library`.
+- `web/screenshots/task31-03-settings-language.png` — Task 31: Settings-Fenster
+  mit neuer Sektion „Sprache" (`data-language-select`, Optionen „Deutsch"/
+  „English") und Bibliotheks-Sektion.
+- `web/screenshots/task32-01-import-models.png` — Task 32: Drop eines
+  v2-JSON-Archivs (1 Symbol `diode` + 2 Modelle `standard.dio`/`opamp.sub`,
+  verbatim `raw`) auf die Canvas — Statuszeile
+  `Erfolgreich: 1 Symbole · 2 Modelle aus task32-evidence-archive.json ·
+  Bibliothek: task32-evidence-archive.json · 1 Symbole · 2 Modelle`
+- `web/screenshots/task32-02-library-window.png` — Task 32:
+  Bibliotheks-Fenster (File → „Bibliothek…"): Status
+  `Bibliothek: task32-evidence-archive.json · 1 Symbole · 2 Modelle`,
+  `diode`-Eintrag (Quelle `gui-evidence`)
+- `web/screenshots/task32-03-export.png` — Task 32: Settings „Export…" —
+  Status `Bibliothek exportiert (1 Symbole · 2 Modelle)`, Download
+  `webspice-bibliothek-v2.json` (Inhalt geprüft: `version: 2`, Symbol inkl.
+  `raw` + AST, beide Modelle verbatim)
+- `web/screenshots/task32-04-reimport.png` — Task 32: Re-Import der
+  exportierten Datei (Round-trip) — Status `Erfolgreich: 1 Symbole ·
+  2 Modelle aus webspice-bibliothek-v2.json · Bibliothek:
+  webspice-bibliothek-v2.json · 1 Symbole · 2 Modelle`
+- `web/screenshots/task33-01-simulation-menu.png` — Task 33:
+  geöffnetes Simulation-Menü (de) mit Eintrag „`.op`-Analyse starten"
+  (geladene Referenz-Schaltung V1/R1 im Hintergrund)
+- `web/screenshots/task33-02-sim-results.png` — Task 33:
+  Simulations-Ergebnisfenster (`.op`-Analyse) der Referenz-Schaltung
+  (`V1 1 0 5`, `R1 1 0 1k`): Tabelle mit `v(1)=5.00000`,
+  `i(R1)=0.00500000`, `i(V1)=-0.00500000` (rgspice-Referenzwerte;
+  `v(0)` = 0)
+- `web/screenshots/task33-03-sim-error.png` — Task 33: Fehlerfall im
+  Ergebnisfenster — Schaltung **ohne Referenzknoten** (kein FLAG `0`),
+  rgspice-Fehler-Block `simulation: circuit has no reference node '0'
+  (or 'gnd')` (rot, keine Exception; Generator-Fehler erscheinen
+  analog als `Netlist error: …`)
+- `web/screenshots/task34-01-sim-synthesized.png` — Task 34:
+  Simulations-Ergebnisfenster (`.op`-Analyse) einer Schaltung aus
+  Standard-Symbolen **ohne** `SpiceLine` (`voltage` + `res` aus dem
+  `sym/`-Korpus, als `task34-lib.zip` importiert; `.asc` mit `V1`
+  (`SYMATTR Value DC 5`) und `R1` (`SYMATTR Value 2k`)) — die
+  Bauteil-Zeilen (`V1 1 0 DC 5`, `R1 1 0 2k`) werden synthetisiert
+  (InstName + Knoten in SpiceOrder-Reihenfolge + Value); Tabelle mit
+  `v(1)=5.00000`, `v(0)=0.00000`, `i(V1)=-0.00250000`,
+  `i(R1)=0.00250000` (rgspice; 5 V / 2 kΩ = 2,5 mA)
+ - `web/screenshots/task35-01-simulation-pot.png` — Task 35:
+   Simulations-Ergebnisfenster (`.op`-Analyse) eines pot-Plans
+   (Block-Symbol `pot` ohne `Prefix`/`Value`, Instanzen `R9` und `P10`
+   mit `Value R=2Meg`; `pot.asy` aus `sym/` als Session-Symbol
+   importiert) — **kein** `Netlist-Fehler` (vorher: `SpiceLine has
+   fewer node references than pins for instance "…"`); die X-Zeilen
+   (`XR9 1 2 3 pot params: R=1Meg Val=50`, `XP10 4 5 6 pot params:
+   R=2Meg R=1Meg Val=50`) werden generiert; rgspice-Fehler-Block
+   `simulation: unrecognized device 'XR9' (line 1)` (S1-Grenze:
+   keine Subcircuits)
+  - `web/screenshots/task36-01-wizard-progress-bar.png` — Task 36:
+    Wizard Schritt 3 während eines Verzeichnis-Imports (großes
+    `sym/`-Korpus) — Fortschrittsbalken mit `done/total` + Prozent
+    (Throbber ausgeblendet)
+  - `web/screenshots/task36-02-settings-opens-wizard.png` — Task 36:
+    Einstellungen → „Verzeichnis…" → Wizard (Schritt 2, Quelle
+    vorausgewählt) **über** dem geöffneten Einstellungen-Fenster
+  - `web/screenshots/task36-03-export-categories.png` — Task 36:
+    Export-Fenster mit Kategorie-Zeilen (Checkboxen default
+    angekreuzt, Zähler `N Symbole · M Modelle`) über den
+    Einstellungen
+  - `web/screenshots/task36-04-export-selected.png` — Task 36:
+    Auswahl eingeschränkt (nur eine Kategorie angekreuzt)
+- `web/screenshots/no-sheet-frame.png` — 2026-12-04 Bugfix
+  (SHEET-Blatt-Rahmen entfernt): `Lumex.asc` geladen — Plan ohne
+  überlagerndes Rahmen-Rechteck (vorher: `<rect>` (0,0, 2872×1160)
+  in `wireColor` mitten im Plan); DOM-verifiziert: kein
+  2872×1160-Rahmen mehr, verbleibende `<rect>` = 102× 32×14-Fallback-
+  Boxen + 1 Plan-Grid-`<rect>` (Pattern-Füllung, Task 30) + 89
+  Junction-Quadrate (6×6); Hinweis: Screenshot war nicht visuell
+  prüfbar (kein Bild-Input), Verifikation über DOM-Geometrie
+- `web/screenshots/lumex-basename-fix.png` — 2026-12-04 Bugfix
+  (Basename-Lookup für pfad-qualifizierte `SYMBOL`-Namen): `Lumex.asc`
+  mit importierter Bibliothek `webspice-symbols` (65 Symbole) — Status-
+  zeile `Symbole: 102/102` (vorher: 12× `Misc\triode` als
+  Platzhalter-Boxen); DOM-verifiziert: 0× 32×14-Fallback-Boxen, 873
+  `<line>` + 19 `<path>` (echte `.asy`-Geometrie); Hinweis: Screenshot
+  nicht visuell prüfbar (kein Bild-Input), Verifikation über
+  Statuszeile + DOM-Audit
 ### Grenzen
 - `.asy`: keine `SYMKEY`-/Parameter-Bindung (Window-Slots werden alle
   **geparst**, gerendert werden nur {0,3,39} — s. „Symbol-Korpora"),
   keine `DRAW`-Varianten, keine `.lib`/`.inc`
-- keine Multi-Page (SHEET > 1), keine Hover-/Klick-Interaktion, kein Netlist-Export
+- keine Multi-Page (SHEET > 1), keine Hover-/Klick-Interaktion, kein
+  Netlist-**Export** (die Netlist-Erzeugung von Task 33 ist nur
+  interner Schritt der `.op`-Simulation, kein Nutzernahes Feature)
 - Web-Symbolbibliothek (Task 15): kein Zip64, keine verschlüsselten Zips, keine
   Data-Descriptor-Besonderheiten (nicht unterstützte Einträge = übersprungen + gezählt);
 - Verzeichnis-Import nur, wo `window.showDirectoryPicker` existiert
 - Bibliotheks-Fenster (Task 27): v1 = nur Liste + Suche + Vorschau —
   kein Pro-Symbol-Export/-Löschung (Verwaltung bleibt im
-  Settings-Fenster); Archiv: kein `version ≥ 2`, kein Zip-Export
+  Settings-Fenster); Archiv: kein Zip-Export
   (Re-Paketieren der `raw`-Texte), Mehrfach-Archiv-Drop = nur die
   erste Datei
 
@@ -1501,8 +2128,9 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
 - Unverdrahteter Pin → Kreis-Marker (Radius 2, `unconnectedPinColor`),
   verdrahteter Pin (Wire-Endpunkt ≤ 1 LE) → kein Marker;
   bei `markUnconnectedPins: false` → keine
-- Blatt-Rahmen (SHEET) bei `showTitleBlocks: true` (stroke
-  `wireColor`, hinten), **nicht** in der viewBox
+- Kein SHEET-Blatt-Rahmen im SVG, auch wenn ein SHEET vorhanden ist
+  (Bugfix 2026-12-04 — LTspice zeichnet keinen Blatt-Rahmen;
+  `showTitleBlocks` entfernt)
 - Default-Config = JSON-Import (`render-config.json`): Tahoma/10/
   bold; Labels `textColor` `#ECE5DA` (Task 26; zuvor `#000000`),
   Wires/Symbole/Netlabels/BUSTAP `#FFA12E` (User-Request 2026-11-29,
@@ -1729,7 +2357,9 @@ Semantik bleibt, Trigger/Darstellung/Fehlermodell neu):
   (2) **Throbber**: `.wizard-throbber`/`data-wizard-throbber`
   `.is-active` genau bei `wizardStep === 3` **und**
   `wizardResult === null` (import läuft), danach (Erfolg/Fehler)
-  inaktiv; Basis-CSS `display:none`, `.is-active` → `display:flex`.
+  inaktiv; Basis-CSS `display:none`, `.is-active` → `display:flex`
+  (Task 36: nur bei **Zip**-Import, d. h. `wizardSource === null`;
+  Verzeichnis-Import → Fortschrittsbalken, Throbber inaktiv).
   (3) **„Fertig"**: `data-wizard-foot-ok` sichtbar nur bei Erfolg;
   Klick → `onWizardDone` schließt **nur** den Wizard (Splash bleibt
   sichtbar, „Bibliothek einrichten" ausgeblendet); bei Fehler ist
@@ -1897,8 +2527,393 @@ Toleranz + Korpus-Abdeckung:
   schließt, Status/IDB wie Zip-Import), `.json` → `importFromArchive`
   (Merge, `archiveSuccess`-Zeile), fremde Endung (`.txt`) → ignoriert
   (kein Import, kein Fehler, Settings bleibt offen).
+- **Ab Task 31 (i18n: Deutsch + Englisch, `schematic-viewer.spec.ts`)**:
+  - Auto-Detection: `navigator.language = 'en-US'` + leeres localStorage →
+    UI ist Englisch (Menü-Titel `File`, `Settings…`, `Open schematic`,
+    `no symbol library` im Status); `navigator.language = 'de-DE'` + leeres
+    localStorage → UI ist Deutsch (Menü-Titel `Datei`, `Einstellungen…`,
+    `Schematic öffnen`, `keine Symbol-Bibliothek` im Status).
+  - Persistenz: `setLanguage('en')` →
+    `localStorage.getItem('webspice.language') === 'en'`; neue Page mit
+    gespeichertem `en` + `navigator.language = 'de-DE'` → Englisch (gespeicherter
+    Wert hat Vorrang vor `navigator.language`); umgekehrt für `de`.
+  - Selector: Settings öffnen, `data-language-select` auf `en` setzen →
+    `applyLanguage()` → alle UI-Texte Englisch (Menü, Buttons, Status,
+    Wizard, Settings-Titel `Settings`, Bibliotheks-Titel `Library`); zurück
+    auf `de` → Deutsch; Select-Wert bleibt synchron zur aktiven Sprache.
+  - Sprachwechsel: bereits gerendertes SVG/Canvas-Inhalt bleibt erhalten
+    (keiner Re-Render, kein Verlust imperativer SVG-Content).
+  - Plural: Englisch `1 symbol` / `n symbols` (Bibliotheks-Status), Deutsch
+    immer `n Symbole`.
+  - Datumsformat: Englisch `en-US`-Format vs. Deutsch `de-DE`-Format in
+    Settings-Status (`importiert: …`) und Bibliotheks-Liste-Importdaten.
+
+**Ab Task 32 (Modell-Import + Archiv v2, `archive.spec.ts` /
+`symbol-library.spec.ts` / `schematic-viewer.spec.ts`):**
+- `archive.spec.ts`: `ARCHIVE_VERSION === 2`; Round-trip
+  `archiveToLibrary(libraryToArchive(X, M, t))` == X + M (alle Felder
+  inkl. `raw`, `version: 2`); **v1-Archiv** (ohne `models`) →
+  Import mit leerer Modellmenge, keine Fehler; ungültige
+  Modell-Einträge (`name` leer, `raw` kein String) → `skipped`
+  gezählt, gültige Einträge verloren; `version: 3` → `Error`;
+  0 gültige Einträge (leere `symbols` **und** `models`) → `Error`,
+  aber leere `symbols` + ≥ 1 gültiges Modell → **kein** Fehler.
+- `symbol-library.spec.ts`: Verzeichnis mit `.asy` + `lib/cmp/
+  standard.dio` + `lib/sub/mylib.sub` + Top-Level `extra.cir` →
+  Symbole **und** Modelle (Key = Basename **mit Endung**,
+  lowercased; `raw` verbatim; `meta.models` gezählt); Modell-
+  Endungen in anderen Ordnern (z. B. `lib/dio/x.dio`,
+  `foo/x.dio`) **und** fremde Endungen an Top-Level
+  **ignoriert**; Kollision `lib/cmp`/`lib/sub`/
+  Top-Level → Walk-Reihenfolge (cmp → sub → Top-Level, jeweils
+  alphabetisch), späterer Eintrag gewinnt; Zip mit gleicher
+  Struktur → gleiche Modelle (Entry-Pfad); Re-Import (Verzeichnis/
+  Zip/Archiv) → Merge nach Name (gleicher Modell-Name überschreibt
+  als Ganzes, andere bleiben); IDB-Migration v1 → v2: v1-DB mit
+  Symbolen + `meta` → `loadLibrary()` öffnet Version 2, Symbole
+  erhalten, `models`-Store existiert (leer); `clearLibrary()`
+  leert auch `models`.
+- `schematic-viewer.spec.ts`: Import mit Symbolen + Modellen →
+  Statuszeile `Bibliothek: mylib · 1 Symbole · 1 Modelle`,
+  Wizard-Erfolg `Erfolgreich: 1 Symbole · 1 Modelle aus mylib`,
+  `archiveSuccess`-Zeile mit Modell-Zähler; Modell-only-Import
+  (0 Symbole, ≥ 1 Modell) → Status `Bibliothek: mylib ·
+  0 Symbole · 2 Modelle`, Export-Button **enabled**,
+  Download-Name `webspice-bibliothek-v2.json`, Export-Status
+  `Bibliothek exportiert (0 Symbole · 2 Modelle)`; Bibliothek ohne
+  Modelle → bestehende Strings unverändert (Regression); i18n:
+  en `1 model`/`n models`, de immer `n Modelle`.
+
+**Ab Task 33 (`.op`-Simulation über `rgspice`, `src/lib.rs`-Tests /
+`netlist.spec.ts` / `schematic-viewer.spec.ts`):**
+- Rust `src/lib.rs`-Unit-Tests für `simulate_op`: Referenzfall
+  `V1 1 0 5` + `R1 1 0 1k` → JSON mit `title: null`, `warnings: []`,
+  Wellen in der rgspice-Reihenfolge: `v(1)` = 5, `v(0)` = 0, dann
+  `i(R1)` ≈ +5e-3, `i(V1)` ≈ −5e-3 (je 1 Sample); Fehler-Durchreichung:
+  rgspice-Message verbatim in `Error::Simulation`
+  (z. B. `no analysis specified — stage S1 supports only '.op'`),
+  `Display` = `simulation: <message>`; rgspice-`line`-Info bleibt in
+  der Message enthalten (`… (line N)`).
+- `netlist.spec.ts` (pure, synthetische ASTs + `AsySymbol`s):
+  - Referenzschaltung (V/R, FLAG `0` + FLAG/Nummern-Net) → Netlist
+    enthält die Bauteil-Zeilen (AST-Reihenfolge) mit korrekten
+    Knotennamen, `0` als Referenzknoten und `.op`; unbeschriftete
+    Nets auto-numeriert in Erstverwendungsreihenfolge.
+  - `.op`-Synthese: kein `!`-TEXT → `.op` wird angehängt;
+    vorhandenes `!.op` → **nicht** dupliziert; `!.tran 0 1m` →
+    unverändert übernommen (Generator-Fehler **nicht** — scheitert
+    später sauber in rgspice).
+  - SpiceLine (explizit): `?` + `InstName` → Substitution; `?` ohne
+    `InstName` → Fehler; kein `?` → Zeile unverändert; weniger
+    Knoten-Tokens (nach Namenseintrag) als Pins → Fehler.
+  - Konnektivität: Wire-Ende ↔ Pin-Weltkoordinate (Orientation-
+    Mapping inkl. R90/M0, exakte Koordinaten); FLAG auf
+    Wire-Strecke benennt das Net; FLAG `0` → Referenzknoten;
+    Name-Konflikt → erster FLAG (AST-Reihenfolge) gewinnt;
+    BUSTAP als Verbindungspunkt; unauflösbare Symbole (nicht in
+    `symbols`) → Fehler; aufgelöstes Symbol ohne Pins →
+    übersprungen (keine Bauteil-Zeile).
+- `schematic-viewer.spec.ts`:
+  - Menü: Titel „Simulation" (de) / „Simulate" (en) zwischen View
+    und Help; Eintrag „`.op`-Analyse starten" / „Run .op analysis";
+    ohne geladenes Schematic `disabled`, nach Laden aktiv.
+  - Ergebnisfenster: referenz-Schematic + gecachte
+    `simulateOp()` (Stub, wie die WASM-Mocks der bestehenden
+    Tests) → Fenster mit Tabelle `v(1)=5.00000`,
+    `i(R1)=0.00500000`, `i(V1)=-0.00500000`; `warnings`-Sektion
+    nur bei Einträgen; Generator-Fehler (z. B. fehlender
+    `InstName` bei Synthese, s. „Ab Task 34") und rgspice-Fehler
+    (`simulation: …`) → Fehler-Block im Fenster, keine Exception;
+    Schließen per ✕ / Footer / Escape (Task-28-Konventionen).
+  - i18n: alle neuen Strings für `de` **und** `en` in `i18n.ts`
+    (Menü-Titel/-Eintrag, Fenster-Titel, Footer, Fehler-Rahmen,
+    Warnungen).
+
+**Ab Task 34 (SpiceLine-Synthese, `netlist.spec.ts` /
+`schematic-viewer.spec.ts`):**
+- `netlist.spec.ts` (pure, synthetische ASTs + `AsySymbol`s):
+  fehlende **oder leere** `SpiceLine` (beide Quellen) →
+  synthetische Zeile: `InstName` + Knotenreferenzen in
+  **`SpiceOrder`-Reihenfolge** (stabiles Sortieren nach numerischem
+  Pin-`SpiceOrder`; Fallback auf die Pin-Array-Ordnung, wenn ein Pin
+  keinen gültigen numerischen Wert hat) + `Value` (Instanz-`Value`-
+  Attribut vor `.asy`-`Value`-Eigenschaft, jeweils getrimmt; in
+  beiden Quellen leer/fehlend → Zeile **ohne** Wert-Token, **kein**
+  Generator-Fehler); fehlendes/leeres `InstName` im Synthese-Pfad →
+  Fehler `SpiceLine requires an InstName for instance (symbol
+  "<name>")`; explizite `SpiceLine`-Zeilen bleiben unverändert
+  (es gibt keinen `missing SpiceLine`-Fehler mehr).
+- `schematic-viewer.spec.ts`: Generator-Fehler-Fixtures = `res` ohne
+  `SpiceLine` + Instanz **ohne** `InstName` → Fehler-Block
+  `Netlist-Fehler: SpiceLine requires an InstName for instance (symbol
+  "res")` (de) bzw. `Netlist error: …` (en); Synthese-Erfolg:
+  `res`-Instanz ohne `SpiceLine` (mit `InstName` + `Value`) →
+  Netlist `V1 1 0 5` + `R1 1 0 2k` an `simulateOp`.
+
+**Ab Task 35 (parameter-only SpiceLines, `netlist.spec.ts`):**
+- `netlist.spec.ts` (pure, synthetische ASTs + `AsySymbol`s):
+  - Block-Symbol (asy `SpiceLine R=1Meg Val=50`, ohne `Prefix`, ohne
+    `Value`) → `XR9 1 2 3 pot params: R=1Meg Val=50` (X-Präfix,
+    Subcircuit-Name = Symbolname, `params:`-Klausel).
+  - Block-Symbol + Instanz-`Value R=2Meg` →
+    `XP10 1 2 3 pot params: R=2Meg R=1Meg Val=50` (Value zuerst).
+  - Block-Symbol + Instanz-`SpiceLine`-Override (`R=2Meg`) →
+    `XR9 1 2 3 pot params: R=2Meg` (Tokens der gewählten Zeile).
+  - Block-Symbol mit `Prefix X` + `Value` (capmeter, 5 Pins) →
+    `XC41 9 10 11 12 13 capometer current=1m freq=3Meg C=.5µ Q=.25`
+    (Name = `Value`, Tokens verbatim, kein `params:`, `µ` verbatim).
+  - Block-Symbol mit `Prefix X` **ohne** `Value` → `XX1 1 0 R=1k`
+    (kein Name-Token, **kein** Generator-Fehler).
+  - kein Block-Symbol, asy ohne `SpiceLine`, Instanz `SpiceLine
+    Rser=100` + `Value 1m` → `L4 1 0 1m Rser=100` (Append); ohne
+    `Value` → `L4 1 0 Rser=100`.
+  - Block-Symbol ohne `InstName` → Fehler `SpiceLine requires an
+    InstName for instance (symbol "pot")`.
+
+**Ab Task 36 (Import/Export UX, `pin-direction.spec.ts`,
+`export.spec.ts`, `symbol-library.spec.ts`, `schematic-viewer.spec.ts`):**
+- `pin-direction.spec.ts` (pure, synthetische `AsySymbol`s):
+  - Achsenparallele Linie je Richtung: `right`/`left`/`up`/`down`
+    (Richtung = Vektor vom anderen Endpunkt zur Pin-Position;
+    `up` = dy < 0 im Bildschirm-System).
+  - Diagonale Linie (dx ≠ 0 und dy ≠ 0) → `null` (ignoriert).
+  - Keine Linie an der Pin-Position → `null`.
+  - Mehrere passende Linien → erste in `graphics`-Reihenfolge
+    gewinnt.
+  - Epsilon: Endpunkt in ~1e-7-Abstand zählt als Treffer.
+  - `pinDirections()` liefert ein Array über alle Pins.
+- `export.spec.ts` (pure):
+  - `symbolCategory`: `resistor` → `res`, `voltage` → `vol`,
+    `1n4148` → `n`, `ad823` → `ad`, `my-sym` → `mys`, `x` → `x`,
+    `123` → `""`, Uppercase-Input (`AD4130`) → `ad`.
+  - `groupLibraryForExport`: Gruppe pro Kategorie (Sortierung,
+    Zähler), Modell-Mapping via `SpiceModel` (mit und ohne Endung,
+    mit Pfad), Modell in mehreren Kategorien → alphabetisch erste,
+    unzugeordnetes Modell → Gruppe „Modelle", leere Eingaben.
+- `symbol-library.spec.ts`: `importFromDirectory(..., onProgress)` —
+  Callback wird pro `.asy` mit steigendem `done` und konstantem
+  `total` (= Anzahl der gefundenen `.asy`) gerufen; ohne Callback
+  unverändertes Verhalten.
+- `schematic-viewer.spec.ts`:
+  - Settings „Verzeichnis…" → Wizard öffnet sich auf Schritt 2
+    (Quelle vorausgewählt) **über** dem Settings-Fenster;
+    `AbortError` → Wizard bleibt in Schritt 1, kein Fehler.
+  - Mid-run Verzeichnis-Import (Wizard Schritt 3): synchron nach
+    „Import starten" → Throbber inaktiv, Balken hidden; nach
+    `onProgress`-Callback → Balken sichtbar (`done/total (pct %)`,
+    Füllung `width: %`); nach Erfolg hidden.
+  - Wizard-Abschluss aus Settings („Fertig"/„Später") schließt nur
+    den Wizard, Settings bleibt offen.
+  - „Export…" öffnet das Export-Fenster (Kategorie-Zeilen mit
+    Checkboxen, default angekreuzt, Zähler); Escape schließt zuerst
+    das Export-Fenster, dann Settings (Ketten-Reihenfolge).
+  - „Exportieren" lädt nur die ausgewählten Kategorien (Symbol-/
+    Modell-Mengen im Download-JSON); „Exportieren" ist deaktiviert,
+    wenn keine Kategorie angekreuzt ist.
+
+**Ab Bugfix 2026-12-04 (Basename-Lookup für Pfad-`SYMBOL`-Namen,
+`render.spec.ts`, `netlist.spec.ts`, `schematic-viewer.spec.ts`):**
+- `renderSchematic` mit `SYMBOL Misc\\triode` (Doppel-Backslash wie in
+  LTspice-Exporten; auch Einzel-Backslash `Misc\triode` und `/`-Variante
+  `Misc/triode`) + Bibliothekseintrag `triode` → Symbol wird als
+  aufgelöst gerendert (keine Platzhalter-Box).
+- Grid-Points/Unconnected-Pins: Pins des pfad-qualifizierten Symbols
+  tragen zu Junction-Matrix und Pin-Markern bei (Lookup wie oben).
+- `symbolLookupKey('Misc\\triode')` → `triode`; bleibt das letzte Segment
+  leer (z. B. `'Misc\\'`) → voller getrimmter Name; reine Namen
+  unverändert.
+- `generateNetlist` mit pfad-qualifiziertem Symbolname + Bibliothekseintrag
+  `triode` → aufgelöst (Bauteil-Zeile statt Fehler); unauflösbarer Name →
+  Fehlermeldung nennt weiterhin den **vollen** Namen.
+- Viewer-Auflösungsstatus (`Symbole: n/n`) zählt pfad-qualifizierte
+  Symbole als aufgelöst.
+
+**Bugfix 2026-12-04 (Include-Einbindung aus dem Modell-Store,
+`netlist.spec.ts`):**
+- `!.lib MaxTubes.lib` + `models`-Map mit Key `maxtubes.lib` →
+  Direktive wird durch den Dateiinhalt ersetzt (verbatim, zeilenweise);
+  `.include` und `.inc` ebenso; nicht-Includes (z. B. `.param`, `.op`)
+  bleiben unverändert.
+- Dateiname ohne Endung (`!.lib maxtubes`) → Fallback-Endungen
+  `.lib`/`.sub`/`.mod`/`.cir` (erste Trefferreihenfolge).
+- Umschließende Anführungszeichen (`!.lib "MaxTubes.lib"`,
+  `!.inc 'x.lib'`) → werden für den Lookup entfernt.
+- Verschachtelung: Modelldatei-Inhalt enthält selbst eine
+  Include-Direktive → wird rekursiv expandiert; Zyklus (`a.lib`
+  included `b.lib`, `b.lib` included `a.lib`) → jede Datei nur einmal
+  eingebettet, kein endloses Rekursion.
+- Kein Treffer (Datei nicht in `models`) oder `models` weggelassen →
+  Direktive bleibt unverändert im Netlist (rgspice-Fehler downstream,
+  **kein** Generator-Fehler).
+
+**Bugfix 2026-12-04 (Subckt-Deduplizierung, `netlist.spec.ts`):**
+- Eingebetteter Modelldatei-Inhalt definiert einen `.subckt`-Block doppelt
+  (gleicher Name, z. B. `ECL802T`) → zweiter Block (von `.subckt`-Zeile
+  bis zur zugehörigen `.ends` inklus.) entfällt, erster bleibt erhalten;
+  der Netlist-Text enthält den Namen nur einmal.
+- Case-Variante (`.subckt Foo` + `.subckt foo`) → beide bleiben (rgspice
+  vergleicht Subckt-Namen case-sensitiv); exakter Case-Dublett → zweiter
+  Block verworfen.
+- Verschiedene Subckt-Namen → unverändert (nichts verworfen).
+- Dublett über zwei verschiedene Modelldateien verteilt → zweiter Block
+  entfällt ebenfalls (Dedupe arbeitet auf der gesamten finalen
+  Direktiven-Liste, unabhängig von der Quelle der Blöcke).
+- Verschachtelter Dublett-Block (inneres `.subckt` im verworfenen Block)
+  → äußere `.subckt`-Zeile bis zur zugehörigen `.ends` inkl. aller
+  inneren `.ends` entfällt (Tiefenzähler).
+- `.op`-Synthese unberührt: Dedupe läuft vor der `.op`-Prüfung; fehlt
+  `.op`, wird er weiterhin angehängt.
+
+**Bugfix 2026-12-04 (Kommentar-Stripping, `netlist.spec.ts`):**
+- Bug-Case `!.param PRIML=392.5 ; TOTAL PRIMARY L (FROM SPECS).` →
+  `.param PRIML=392.5` (Inline-Kommentar entfernt, Zeile ohne Resttoken).
+- Reine Kommentarzeile (`; hello` als TEXT-Direktive) → entfällt
+  komplett; `!.op ; Hinweis` → `.op` (und zählt als vorhandenes `.op`,
+  kein zweites angehängt).
+- Modelldatei-Inhalt mit `;`-Inline-Kommentaren → Kommentare werden
+  zeilenweise entfernt (gilt rekursiv auch für verschachtelte Includes).
+- `;` innerhalb `"`-Strings (z. B. `.param X="a;b"`) → unverändert
+  erhalten; nicht terminiertes `"` schützt den Rest der Zeile.
+- Include-Direktive mit Trail-Kommentar (`!.lib MaxTubes.lib ; note`) →
+  wird trotzdem eingebunden (Kommentar steht vor dem Filename-Lookup).
+
+**Bugfix 2026-12-04 (Subckt-Auflösung aus Modellen,
+`netlist.spec.ts`):**
+- X-Zeile ohne `Prefix X` (Subckt-Name = Symbolname, z. B. `pot_log`)
+  + Modell, das den Subckt definiert → `.subckt`-Block wird inline
+  eingebunden (Direktiven-Phase, vor Deduplizierung), X-Zeile
+  unverändert.
+- `Prefix X` + `Value` = Subckt-Name → gleiche Auflösung; `Prefix X`
+  ohne `Value`-Token → kein Name, keine Auflösung (rgspice-Fehler
+  downstream).
+- Name in keiner Modelldatei → unverändert (rgspice `unknown
+  subcircuit` downstream); ohne `models`-Parameter → unverändert
+  (rückwärtskompatibel).
+- Mehrere Dateien definieren den Namen → erste in Map-Reihenfolge
+  gewinnt; Name bereits definiert (auch durch eingebundenen `.lib`-
+  Include) → keine Einbindung.
+- Modelldatei mit `;`-Kommentaren und verschachteltem `.include` →
+  regulärer Einbindungspfad (Stripping + Rekursion über
+  `emitDirective`).
+- Definiert eine eingebundene Datei (direkt oder über ihren
+  verschachtelten `.include`) einen **weiteren** fehlenden Namen →
+  auch dieser löst sich auf; beide `.subckt`-Definitionen stehen im
+  Netlist (Stabilitäts-Wiederholung).
+
+**Bugfix 2026-12-05 (`lib/sim`-Import + Block-Symbol-Extraktion,
+`symbol-library.spec.ts` / `block-extract.spec.ts`):**
+- `symbol-library.spec.ts`: Verzeichnis mit `lib/sim/pot_log.asc` →
+  das `.asc` wird verbatim als Modell erfasst (Key `pot_log.asc`,
+  Abschnitt 3 der Walk-Reihenfolge); Top-Level-`.asc` bleibt Plan
+  (**kein** Modell — `asc` ist nicht in den Top-Level-Endungen);
+  `.asc` in anderen Ordnern (`lib/dio/x.asc`, `foo/x.asc`) ignoriert.
+- `block-extract.spec.ts` (purer Kern, geparster AST injiziert):
+  - Plan wie `pot_log.asc` (Resistoren `{Ra}`/`{Rb}`, `!.param`-TEXTs,
+    FLAGs `1`/`2`/`3`) + Symbol `pot_log` (3 Pins, `PinName`/
+    `SpiceOrder` 1–3) → `.subckt pot_log 1 2 3`-Block: Bauteil-Zeilen
+    mit Net-Namen, `.param`-Zeilen ohne `!` erhalten, `.op` des Kind-
+    Plans entfernt, `.ends` am Ende; der `models`-Eintrag wird
+    ersetzt, die Eingabe-Map sonst unverändert.
+  - Kein Plan (erste Nicht-Leere-Zeile ≠ `Version 4`, Parse-Fehler)
+    oder Symbol-Basename nicht in `symbols` → Eintrag unverändert.
+  - Pin ohne `PinName` → Fehler `block subcircuit '<name>' pin <k>
+    has no name`; Pin ohne passendes Net-Label → Fehler
+    `block subcircuit '<name>' pin <k> has no net label '<PinName>'`
+    (k = 1-basierte Position in `pinOrder()`-Reihenfolge).
+  - Port-Reihenfolge = `pinOrder()` (SpiceOrder-Sortierung), nicht
+    die Reihenfolge des `pins`-Arrays.
+  - Kind-Plan enthält ein eigenes Block-Symbol → rekursive
+    Expansion; Zyklus (Plan `a` enthält `b`, `b` enthält `a`) →
+    Fehler `recursive block '<name>'`.
+  - `netsFromAst` (aus `netlist.ts` ausgegliedert, geteilte
+    Net-Maschine): Net-Namen/Auto-Nummerierung wie im Generator —
+    Generator-Tests decken die Semantik weiter ab.
 
 ### Changelog
+- 2026-12-05 - User-Report (Bug 4: Simulation der Nutzer-Pläne
+  scheitert an `simulation: unknown subcircuit 'pot_log'`, obwohl die
+  Poti-Modelle als Block-Symbol-Pläne vorliegen: `pot_log.asc` liegt
+  mit `Version 4` + FLAGs `1`/`2`/`3` + `!.param Ra=R*((Valmin/100)**
+  2.7179)` usw. im Projekt, aber kein Import-Pfad erfasst `.asc`-
+  Dateien und der Netlist-Generator emittiert keinen `.subckt`-Körper
+  für Block-Symbole): User-Entscheidung: die Modelle **müssen aus der
+  Nutzer-Bibliothek kommen** (Ordner `lib/sim/`, automatische Erfassung
+  beim Import — kein eingebauter Synthese-Fallback). Fix in zwei Teilen
+  (Web only, keine Rust-Änderungen, kein JSON/WASM-Vertrag, keine neuen
+  Dependencies): **(1) Import** (`symbol-library.ts`): neuer
+  Modell-Abschnitt `lib/sim/` mit `*.asc` (case-insensitive),
+  Walk-Reihenfolge `lib/cmp` → `lib/sub` → Top-Level → `lib/sim`
+  (späterer Eintrag gewinnt); Top-Level-`.asc` bleibt Plan. **(2)
+  Extraktion** (neu: `web/src/sim/block-extract.ts`, `onSimulateOp`):
+  asynchroner Pre-Pass `extractBlockSubckts(models, symbols)` vor der
+  Netlist-Erzeugung — jeder `models`-Eintrag, dessen erste
+  Nicht-Leere-Zeile `Version 4` ist und dessen Basename (ohne Endung,
+  lowercased) in der Symbol-Karte steht, wird als Kind-Plan geparst
+  (WASM `parse`, injiziert); Ports = Symbol-Pins in `pinOrder()`-Reihenfolge, gematcht
+  gegen die Net-Labels des Kind-Plans (case-insensitiv); Körper =
+  `.subckt <name> <ports…>` + Bauteil-Zeilen (geteilte
+  Net-Maschine `netsFromAst`, aus `netlist.ts` ausgegliedert) +
+  Kind-Direktiven (`!`-Stripping, `;`-Stripping; `.op` entfernt,
+  `!.param` als Körper-Formeln erhalten) + `.ends`; rekursive
+  Expansion, Zyklus-Schutz (`recursive block '<name>'`); der
+  `models`-Map-Eintrag wird ersetzt (IDB unberührt), danach löst
+  `generateNetlist` den Namen wie bisher aus dem Modell-Store auf
+  (`generateNetlist` bleibt pure/synchron). Tests:
+  `symbol-library.spec.ts` (vier Orte), neu `block-extract.spec.ts`
+  (purer Kern mit injiziertem Parse). Doku:
+  „Modelldateien (Task 32)", „Simulation (Task 33)" (neuer Bullet
+  Block-Symbol-Extraktion), neu „Hierarchie (Block-Symbole)",
+  „Netlist-Generator" (X-Zeilen-Bullet), „Required test cases".
+  Hinweis: setzt rgspice R6 voraus (iterative `.param`-Auflösung,
+  Formeln je Subckt-Instanz; Divergenz: keine SPICE-Endungen innerhalb
+  von `.param`-Ausdruckswerten) — separat umgesetzt.
+- 2026-12-04 - User-Report (Bug: Simulation der Nutzer-Pläne
+  `Elemetar_Terra_15W_MKII.asc`/`Lumex.asc`/`jtk3.asc` scheitert an
+  `simulation: unknown subcircuit 'pot_log'` — die Pläne enthalten
+  **keine** `.lib`-Direktive (nur `!.inc MaxTubes.lib`-Kommentare), die
+  importierte Modell-Bibliothek erreicht das Netlist daher nie;
+  User-Entscheidung per Frage: die Poti-Subckt-Modelle **müssen aus der
+  Nutzer-Bibliothek kommen** (kein eingebauter Synthese-Fallback)):
+  Fix (Generator, Web only): `generateNetlist()` löst fehlende
+  X-Zeilen-Subckt-Namen automatisch aus dem IDB-`models`-Store auf —
+  während der Bauteil-Zeilen-Erzeugung werden die Subckt-Namen der
+  X-Zeilen gesammelt (`Prefix X`: erstes `Value`-Token, fehlt der Wert,
+  kein Name; ohne `Prefix X`: Symbolname wortwörtlich), nach der
+  Direktiven-Phase wird je fehlendem Namen die **erste** Modelldatei
+  (Map-Insertionsreihenfolge = Import-Reihenfolge) gesucht, die
+  `.subckt <name>` definiert (Keyword case-insensitiv, Name
+  case-sensitiv, `*`-/`;`-Kommentarzeilen übersprungen), und ihr
+  gesamter Inhalt wird inline eingebunden (Zeilen via `emitDirective`:
+  verschachtelte Includes, Kommentar-Stripping, `expandedFiles`-Schutz
+  gegen Doppel-Einbindung), wiederholt bis zur Stabilität; danach
+  Deduplizierung + `.op`-Synthese wie bisher. Kein Treffer oder
+  `models` weggelassen → rgspice-Fehler `unknown subcircuit
+  '<name>'` downstream (kein Generator-Fehler, rückwärtskompatibel).
+  Import/Viewer unverändert (Task-32-Import sammelt Top-Level-
+  `*.lib`/`*.sub`/`*.mod`/`*.cir` bereits in den `models`-Store;
+  `onSimulateOp` reicht die Modelle bereits durch) — Nutzer legt die
+  Bibliotheksdatei in das Bibliotheks-Verzeichnis und importiert sie,
+  danach lösen sich `pot`/`pot_log` (und alle weiteren fehlenden
+  Subckt-Namen) automatisch auf. Hinweis: nutzt die Bibliothek
+  `{…}`-Ausdrücke in Wert-Positionen (z. B. `{Rtot*(1-w)}`), lehnt
+  rgspice diese weiter ab (nur einfache Parameternamen — separates
+  rgspice-Problem, nicht Teil dieses Fixes). Web only, keine
+  Rust-Änderungen, kein JSON/WASM-Vertrag, keine neuen Dependencies.
+  Tests: `netlist.spec.ts` — neuer Block `Subckt-Auflösung aus
+  Modellen`. Doku: „Simulation (Task 33)" (neuer Bullet Subckt-
+  Auflösung aus dem Modell-Store), „Netlist-Generator" (neuer Bullet
+  Subckt-Auflösung aus Modellen), „Required test cases".
+- 2026-12-04 - User-Report (Bug: Simulation mit eingebetteten `MaxTubes.lib`-Inhalten scheitert an `simulation: invalid .param line: '.param PRIML=392.5 ; TOTAL PRIMARY L (FROM SPECS).' (line 1563)`): Root Cause = die Zeile enthält einen LTspice-Inline-Kommentar ab `;` (stammt aus dem eingebetteten Modelldatei-Inhalt; `PRIML` kommt in keiner der Schematics vor); LTspice behandelt `;` überall in einer Zeile als Kommentarstart („the semicolon, `;`, can be used to start a comment in the middle of a line", LTspice-Help „General Structure and Conventions"), rgspice kennt jedoch nur `*`-Kommentarzeilen und teilt `;` in `.param`-Zeilen als Paare-Separator auf (T1a, `parser.rs` `param_pairs`) — das restlose Token `TOTAL` (ohne `=`) löst `invalid .param line` aus. Fix (Generator, analog zum Include-Einbindung-Bugfix — kein rgspice-Change, kein WASM-Rebuild): neuer pure Helper `stripSpiceComment(line)` in `web/src/sim/netlist.ts` (schneidet ab dem ersten `;` **außerhalb** eines `"`-Strings ab; Quote-Status per Toggle; nicht terminiertes `"` schützt den Rest), angewendet in `emitDirective()` auf **jede** Direktiven-Zeile (Schematic-TEXTs nach `!`-Stripping und rekursiv jede Zeile des eingebetteten Modelldatei-Inhalts); wird die Zeile danach leer (reiner Kommentar), entfällt sie. Nebeneffekt: `;`-Kommentare auf `.op`-Zeilen (rgspice akzeptiert keine `.op`-Argumente) werden ebenfalls sauber entfernt. Web only, keine Rust-Änderungen, kein JSON/WASM-Vertrag, keine neuen Dependencies. Tests: `netlist.spec.ts` — neuer `Kommentar-Stripping`-Block (Bug-Case `.param PRIML=… ; …` → sauber; reine Kommentarzeile entfällt; `;`-Kommentare im Modelldatei-Inhalt entfernt; `;` in Quotes unverändert; Include mit Trail-Kommentar wird eingebunden; `.op ; note` → `.op`). Doku: „Netlist-Generator" (neuer Bullet Kommentar-Stripping), „Datei-Einbindung" (Cross-Ref), „Required test cases".
+- 2026-12-04 - User-Report (Bug: Simulation mit eingebetteter `MaxTubes.lib` scheitert an `simulation: duplicate subcircuit name 'ECL802T' (line 1160)`, obwohl der Plan in älterem LTspice lief): Root Cause = die Röhren-Bibliothek (Koren-Tubes-Familie) definiert `.SUBCKT ECL802T` zweimal (identische Blöcke, rufen `ECL85T` auf; in der öffentlichen `Koren_Tubes.INC` Zeile 729 + 741 belegbar); die Include-Einbindung expandiert jede Datei nur einmal pro Lauf, der Dublett stammt also aus dem Bibliotheks-Inhalt selbst. rgspice lehnt doppelte `.subckt`-Namen ab (`parser.rs`: case-sensitive `HashMap` über wortwörtliche Namen, Fehler an der zweiten `.subckt`-Zeile), altes LTspice (XVII) tolerierte Dubletten stillschweigend, neues (24.x) wirft `There is more than one sub-circuit definition with this name, which is ill-formed` (umgehbar über `.options allow_ambiguous_models`). Der Plan instanziiert `ECL802T` gar nicht (Röhren sind `6N2P-EV`/`6P1P-EV`) — rgspice verwirft die Dublett-**Definition** auch bei ungenutzter Sub Schaltung. User-Entscheidung per Frage: **Generator verwirft Dubletten (erste Definition gewinnt)**. Fix: neuer pure Helper `dedupeSubckts(directives)` in `web/src/sim/netlist.ts`, angewendet auf die finale Direktiven-Liste nach dem Einbinden, vor der `.op`-Synthese: ein `.subckt`-Block mit schon gesehenem Namen entfällt komplett (von der `.subckt`-Zeile bis zur zugehörigen `.ends` inklus.; verschachtelte Blöcke via Tiefenzähler); Keyword-Zuordnung (`.subckt`/`.ends`) case-insensitiv wie rgspice (`eq_ignore_ascii_case`), Subckt-Name **case-sensitiv** verglichen und wortwörtlich belassen (exakte rgspice-Semantik, keine übermäßigente Entfernungen). Web only, keine Rust-Änderungen, kein JSON/WASM-Vertrag, keine neuen Dependencies. Tests: `netlist.spec.ts` — Dublett im eingebetteten Inhalt → zweiter Block inkl. `.ends` entfällt, erster bleibt; Case-Variante → beide bleiben; verschiedene Namen → unverändert; Dublett über zwei Modelldateien verteilt → zweiter Block entfällt; verschachtelter Dublett-Block → ganzer äußerer Block entfällt; `.op`-Synthese unberührt. Doku: „Simulation (Task 33)" (Bullet Datei-Einbindung + Querverweis), „Netlist-Generator" (neuer Bullet Subckt-Deduplizierung), „Required test cases" (neuer Bugfix-Block).
+- 2026-12-04 - User-Report (Bug: Simulation scheitert immer mit `simulation: include file not found 'MaxTubes.lib' (line 103)`, obwohl `MaxTubes.lib` in `lib/` liegt und als Modell importiert wurde): Root Cause = die `!.lib`-Direktive geht als Textzeile unverändert ins Netlist, aber rgspice im Browser kann keine Dateipfade auflösen (kein Dateisystem); der IDB-`models`-Store (Task 32) wurde bisher nur für Zähler/Export benutzt, nie in die Simulation eingespeist. Fix: `generateNetlist()` erhält optionalen dritten Parameter `models?: ReadonlyMap<string, string>` (IDB-`models`-Store: lowercased Basename mit Endung → Inhalt verbatim); Include-Direktiven (`.include`/`.inc`/`.lib`, case-insensitives erstes Token) werden **inline** ersetzt: Lookup nach lowercased Dateinamen (ohne Endung → Fallback `.lib`/`.sub`/`.mod`/`.cir`; umschließende `"`/`'` entfernt), eingebetteter Inhalt wird zeilenweise rekursiv weiterverarbeitet (verschachtelte Includes, Zyklus-Schutz: jede Datei max. einmal pro Lauf); kein Treffer oder keine `models` → Direktive bleibt unverändert stehen (rgspice-Fehler `include file not found` downstream wie bisher, kein Generator-Fehler; ohne dritten Parameter vollständig rückwärtskompatibel). Viewer (`schematic-viewer.tsx`): `onSimulateOp` baut die Map aus `this.libraryModels` und reicht sie durch. Web only, keine Rust-Änderungen, kein JSON/WASM-Vertrag, keine neuen Dependencies. Tests: `netlist.spec.ts` — neuer `Include-Einbindung`-Block (Ersetzung verbatim, `.include`/`.inc`, Endungs-Fallback, Quotes, Rekursion + Zyklus, kein Treffer/ohne `models` → unverändert). Doku: „Simulation (Task 33)" (neuer Bullet Datei-Einbindung, `.inc`/`.lib` aus der Nicht-unterstützt-Liste entfernt), „Netlist-Generator" (Signatur + Bullet Include-Einbindung), „Required test cases".
+- 2026-12-04 - User-Report (Bug: `Lumex.asc` rendert Trioden-Symbole als Platzhalter-Boxen, `jtk3.asc` funktioniert): Root Cause = `Lumex.asc` referenziert Symbole pfad-qualifiziert als `SYMBOL Misc\\triode` (12×, byte-verifiziert: `Misc` + zwei 0x5C + `triode`; Parser speichert `args[0]` wortgetreu), der Symbol-Lookup nutzte aber den vollen Namen, während die Bibliothek (`.asy`-Import) nach Basename (`triode`) indexiert → kein Treffer → Platzhalter. `jtk3.asc` nutzt plain `SYMBOL triode` und war damit unaffected. Fix: neuer pure Helper `symbolLookupKey(name)` in `render.ts` (letztes Pfadsegment nach `\` oder `/`, case-insensitive; leeres letztes Segment → voller getrimmter Name), angewendet an allen Lookup-Stellen: `render.ts` (`renderSchematic`-Symbol-Suche, `gridPointEls`, `unconnectedPinEls`), `schematic-viewer.tsx` (`resolution()`), `netlist.ts` (Symbol-Lookup; Fehlermeldung `unresolved symbol "<name>"` nennt weiterhin den vollen Namen). Anzeige (`symbol.name`) unverändert voller Name. Kein JSON/WASM-Vertrag, keine Rust-Änderung (Parser bleibt wortgetreu), keine neuen Dependencies. `Elemetar_Terra_15W_MKII.asc` hat dasselbe Muster und profitiert mit. Tests: `render.spec.ts` (Doppel-/Einzel-Backslash + `/`-Variante lösen auf; Pins zählen zu Grid-Points/Unconnected-Markern; Helper-Unit-Tests), `netlist.spec.ts` (pfad-qualifiziert löst auf; Fehler nennt vollen Namen), `schematic-viewer.spec.ts` (Auflösungsstatus zählt pfad-qualifiziert als aufgelöst). GUI: Screenshot `lumex-basename-fix.png` (Lumex-Plan, `Symbole: 102/102`, s. „Evidence (GUI-Abnahme)").
+- 2026-12-04 - User-Report (Bug: ein extra großes Rechteck liegt immer über jedem Plan — linke obere Ecke ca. in der Planmitte, erstreckt sich weit nach unten/rechts aus dem Plan hinaus; User-Entscheidung per Frage: **vollständige Entfernung** des Rahmens): Root Cause = der **SHEET-Blatt-Rahmen** aus Task 10 (`render.ts`: `<rect>` (0,0, SHEET-Breite × -Höhe) in `wireColor` bei `showTitleBlocks` + vorhandenem SHEET) — LTspice zeichnet **keinen** Blatt-Rahmen (die SHEET-Grenzen bestimmen laut ADI nur Default-Ansicht/Druckbereich; Elemente dürfen negative Koordinaten oder außerhalb liegen), bei Plänen mit Content außerhalb des SHEETs (negative Koordinaten, z. B. `Lumex.asc`) landed die (0,0)-Ecke des Rahmens mitten im Plan und der Rahmen überdeckte ihn. Entfernt: SHEET-Frame-Block in `render.ts`, `RenderConfig.showTitleBlocks`, `"showTitleBlocks"` aus `render-config.json`; `viewBoxFor` unverändert (der „ohne Elemente = SHEET-Größe"-Fallback bleibt). Kein JSON/WASM-Vertrag, keine Rust-Änderung. Tests: `render.spec.ts` — die zwei Rahmen-Tests ersetzt durch einen Regressionstest (vorhandenes SHEET + Default-Config → kein Einzel-`<rect>` im Output, außer den 32×14-Fallback-Boxen); alle `showTitleBlocks`-Config-Zeilen entfernt. GUI: Screenshot `no-sheet-frame.png` (Lumex-Plan, s. „Evidence (GUI-Abnahme)").
+- 2026-12-03 - Task 36 (Import/Export UX, User-Request: Fortschrittsanzeige beim Bibliotheks-Import, Pin-Richtung just in time, Export-Fenster mit LTspice-artigen Kategorien): (1) **Fortschritt**: `importFromDirectory()` akzeptiert optional `onProgress(done, total)` (nach jeder geparsten `.asy`; `total` = gefundene `.asy`-Dateien), Wizard Schritt 3 zeigt bei Verzeichnis-Import einen Fortschrittsbalken `[data-wizard-progress]` (`done/total` + Prozent), bei Zip-Import den Throbber (unverändert); Settings „Verzeichnis…" öffnet ab jetzt den **Wizard** auf Schritt 2 mit der gewählten Quelle (statt Direkt-Import, User-Entscheidung) — `z-index` Wizard 40 (über Settings `z-30`); Abschluss aus Settings schließt nur den Wizard, Settings bleibt offen, „Später" beendet hier keine Start-Erfahrung (Flag `wizardFromSettings`). (2) **Pin-Richtung** (User-Entscheidung: keine Speicherung, just in time): neue PURE `pin-direction.ts` — `pinDirection(symbol, pin)`/`pinDirections(symbol)` → `'up'|'right'|'down'|'left'|null`: erste **achsenparallele** `Line` mit Endpunkt an der Pin-Position (Epsilon 1e-6), Richtung = Vektor vom anderen Endpunkt zur Pin (`up` = dy < 0, Bildschirm-System); Diagonalen ignoriert, keine Linie → `null`; kein IDB/AST/WASM-Vertrags-Change. (3) **Export-Fenster**: „Export…" öffnet `[data-export]`/`.export-overlay` (Task-28-Konventionen: `.dialog-header` + ✕ + Drag, Footer, Escape, Theme, Backdrop schließt nicht; `z-index:40` über Settings; Escape-Kette Simulation → Export → Bibliothek → Settings → Info → Menüs) — Zeilen pro **Kategorie** (Checkbox default angekreuzt + Label + Zähler `N Symbole · M Modelle`); Kategorie = **erste drei Buchstaben** des lowercased Symbolnamens (Ziffern/Sonderzeichen übersprungen, Anzeige groß, 0 Buchstaben → Fallback-Label „Sonstige", User-Entscheidung); **Modelle-Mapping** via `properties['SpiceModel']` (lowercase, bei Pfad nur Basisname; Match mit/ohne Endung; mehrere Kategorien → alphabetisch erste; unzugeordnet → eigene Gruppe „Modelle", User-Entscheidung); Footer „Exportieren" (deaktiviert ohne Auswahl) + „Schließen"; Export = `libraryToArchive` der ausgewählten Kategorien → `webspice-bibliothek-v2.json` (Archivformat **unverändert**); i18n de/en. Neue pure Module `pin-direction.ts`/`export.ts` (+ Specs); `schematic-viewer.css`: `.wizard-progress` + `.export-overlay`. Web only, keine Rust-Änderungen, keine neuen Dependencies, kein JSON/WASM-Vertrag, `render.ts` unverändert (pure). Tests: `pin-direction.spec.ts`, `export.spec.ts` (neu), `symbol-library.spec.ts` (`onProgress`), `schematic-viewer.spec.ts` (Wizard-aus-Settings, Export-Fenster, Escape-Kette, selektiver Export); s. „Required test cases" → „Ab Task 36". GUI-Evidenz: `task36-01-wizard-progress-bar.png`, `task36-02-settings-opens-wizard.png`, `task36-03-export-categories.png`, `task36-04-export-selected.png` (s. „Evidence (GUI-Abnahme)").
+- 2026-12-03 - Task 35 (parameter-only SpiceLines im Netlist-Generator, User-Report: `Netlist-Fehler: SpiceLine has fewer node references than pins for instance "C41"` — der Plan (mit `capmeter`-Instanz) simuliert in LTspice, webspice lieferte einen Generator-Fehler; Root Cause: parameter-only SpiceLines (erstes Token = `key=value`-Parameter, kein Namenseintrag; alle 132 SpiceLine-Symbole des Korpus) wurden zerlegt, statt als Parameterliste behandelt): `web/src/sim/netlist.ts` — das erste Token der gewählten `SpiceLine` (Instanz-Attribut → `.asy`-Eigenschaft) klassifiziert den Pfad: `?` → Substitution (unverändert), `=` → **parameter-only**, sonst explizit-namhaft (unverändert, Fewer-Tokens-Fehler bleibt). Parameter-only: **Block-Symbol** (asy-`SpiceLine` nicht leer, erstes Token enthält `=`) → **X-Zeile** `X<InstName>` (Präfix immer `X`, auch ohne `Prefix`-Attribut) + Knoten in `pinOrder()`-Reihenfolge + (mit `Prefix X`: Subcircuit-Name = `Value` (Instanz-Attribut vor `.asy`-Eigenschaft, getrimmt; fehlt → kein Name-Token, SPICE-Fehler downstream), Tokens verbatim, kein `params:`; ohne `Prefix`: Subcircuit-Name = Symbolname + `params:`-Klausel mit `Value` zuerst, dann Tokens); **kein Block-Symbol** → **Append**: Synthese (`InstName` + Knoten + `Value`) + `SpiceLine`-Tokens verbatim angehängt (Value nicht dupliziert, z. B. `L4 OUT 0 1m Rser=100`). `InstName` ist in beiden neuen Pfaden Pflicht (gleiche Fehlermeldung wie `?`/Synthese; LTspice liefert ohne InstName ein leeres Netlist). webspice emittiert keinen `.subckt`-Block für Block-Symbole (Körper in LTspice kompiliert, nicht im `.asy`) → Simulation scheitert downstream (`simulation: …`, S1-Grenze), kein Generator-Fehler. Semantik per LTspice-`-netlist`-Batch-Probes gegen die offizielle Library verifiziert (X-Präfix auch ohne `Prefix`, `params:`-Klausel, `Value` zuerst, µ = Einzelbyte im Netlist). Web only, keine Rust-Änderungen, keine neuen Dependencies, kein JSON/WASM-Vertrag, `render.ts` unverändert (pure). Tests: `netlist.spec.ts` — neuer `SpiceLine parameter-only (Task 35)`-Block (T1–T8 s. „Required test cases"). GUI-Evidenz: Screenshot in `web/screenshots/` (Simulation eines pot-Plans → kein Netlist-Fehler, sauberes `simulation: …` aus rgspice, S1-Grenze; s. „Evidence (GUI-Abnahme)"). Doku: „Netlist-Generator" (Bauteil-Zeilen-Pfad-Klassifikation + neue „Parameter-only SpiceLines"-Regel), „Required test cases" (Ab Task 35).
+- 2026-12-03 - Task 34 (SpiceLine-Synthese im Netlist-Generator für Symbole ohne `SpiceLine`, User-Request: Start einer Simulation eigener `.asc`-Pläne scheitert sofort mit `Netlist-Fehler: missing SpiceLine for instance "R68" (symbol "res")` — Standard-Symbole wie `res`/`cap`/`ind`/`diode`/`npn`/`current`/`voltage` tragen keine `SpiceLine`-SYMATTR, LTspice synthetisiert die Zeilen zur Simulationszeit; User-Entscheidung per Frage: synthetisieren wie LTspice): `web/src/sim/netlist.ts` — fehlt das `SpiceLine`-Ergebnis der Fallback-Kette (Instanz-Attribut → `.asy`-Eigenschaft) oder ist es leer, wird die Bauteil-Zeile **synthetisiert**: `InstName` (aus `attributes['InstName']`; fehlt/leer → Fehler `SpiceLine requires an InstName for instance (symbol "<name>")`, gleiche Meldung wie der `?`-Fall) + Knotenreferenzen in **stabiler `SpiceOrder`-Reihenfolge** (numerisches Pin-`properties['SpiceOrder']`; Fallback auf die Pin-Array-Ordnung, wenn ein Pin keinen gültigen numerischen Wert hat) + `Value` (erstes Nicht-Leere (getrimmt) von Instanz-`Value`-Attribut, `.asy`-`Value`-Eigenschaft, verbatim als letztes Token; in beiden Quellen leer/fehlend → Zeile ohne Wert-Token → SPICE-Fehler downstream statt Generator-Fehler). Entfernt: Generator-Fehler `missing SpiceLine for instance …`; explizite `SpiceLine`-Zeilen (Token-Mapping, `?`-Substitution, Fewer-Tokens-Fehler) unverändert. Web only, keine Rust-Änderungen, keine neuen Dependencies, kein JSON/WASM-Vertrag, `render.ts` unverändert (pure). Tests: `netlist.spec.ts` — neuer `SpiceLine-Synthese`-Block (InstName+Knoten+Value, Value-Attribut-Vorrang vor `.asy`-Value, `.asy`-Value-Fallback, ohne Value → parameterlos ohne Fehler, fehlendes `InstName` → Fehler, SpiceOrder-Sortierung + Fallback Pin-Array-Ordnung, leeres Attribut → Synthese); `schematic-viewer.spec.ts` — Generator-Fehler-Fixtures umgestellt (`res` ohne `SpiceLine` + Instanz ohne `InstName` → `SpiceLine requires an InstName …`, de- und en-Assertion) + neuer Synthese-Erfolgs-Test (Netlist `V1 1 0 5\nR1 1 0 2k\n.op` an `simulateOp`). GUI-Evidenz: `web/screenshots/task34-01-sim-synthesized.png` (s. „Evidence (GUI-Abnahme)").
+- 2026-12-03 - Task 33 (`.op`-Simulation der geladenen Schaltung über `rgspice` im Browser, User-Request: „bitte task 33 implementieren"): (1) **Anbindung**: Cargo-**Path-Dependency** `rgspice-sim = { path = "D:/rust/rgspice/rgspice-sim" }` (expliziter Teil des User-Request; read-only, keine transitiven Dependencies, WASM-kompatibel); neue Kernfunktion `simulate_op(netlist: &str) -> Result<String, Error>` in `src/lib.rs` (`rgspice_sim::simulate` + `serde_json::to_string`) + neue `Error`-Variante `Simulation(String)` (Display = `simulation: <message>`); WASM-Export `simulate_op` in `src/wasm.rs` im bestehenden `parse`/`parse_asy`-Muster (`Err` → `JsValue::from_str(&e.to_string())`). (2) **Netlist-Generator** (neu, Web): `web/src/sim/netlist.ts` — pure `generateNetlist(ast, symbols)` → `NetlistResult`; Bauteil-Zeilen aus `SpiceLine` (Attribut → `.asy`-Fallback), `?` ↔ InstName, k-ter Pin ↔ k-tes Token nach dem Namenseintrag, Union-Find-Konnektivität über exakte Weltkoordinaten (Wire-Enden/FLAGs/BUSTAPs/Pins via `toWorld`, jetzt aus `render.ts` exportiert), Net-Namen aus FLAGs (`0` = Referenz, Sanitizing auf `[A-Za-z0-9_.]`, erster FLAG gewinnt Konflikt, unbeschriftete Nets auto-numeriert), `.op`-Synthese (fehlt sie, wird sie angehängt; `!`-TEXTs unverändert übernommen), unauflösbare Symbole → klarer Fehler, pinlose Symbole → übersprungen; stabile englische Fehlermeldungen (UI rahmt i18n ein). (3) **UI**: neues Top-Level-Menü **Simulation** (en **Simulate**) zwischen View und Help mit „`.op`-Analyse starten" / „Run .op analysis" (nur aktiv mit geladenem Schematic); Simulations-Ergebnisfenster nach Task-28-Konventionen (`.dialog-header` + Drag + ✕, Footer, Escape, Theme) mit Tabelle `v(…)`/`i(…)` (ein `.op`-Sample je Zeile, `toPrecision(6)`), `warnings`-Sektion und Fehler-Block (Generator-Fehler mit i18n-Rahmen, rgspice-Fehler verbatim `simulation: …`); Escape-Kette um oberstes Simulation-Fenster erweitert; i18n de/en; TS-Typen `SimulationResult`/`Waveform` in `web/src/types/sim.ts` (kein `any`), WASM-Loader + `simulateOp()`. Tests: `src/lib.rs`-Unit-Tests (Referenzwerte `v(1)=5`, `i(R1)=+5e-3`, `i(V1)=−5e-3`; Fehler-Durchreichung), `netlist.spec.ts`, `schematic-viewer.spec.ts` (Menü, `disabled`-Gating, Fenster, i18n, Fehler); neue Doku-Sektion „Simulation (Task 33)" + Updates „Purpose & Scope", „API", „Errors", „WASM / Web-Export", „Web-Frontend" (Struktur/Verhalten), „Grenzen". GUI-Evidenz: `task33-01-simulation-menu.png`, `task33-02-sim-results.png`, `task33-03-sim-error.png` (s. „Evidence (GUI-Abnahme)").
+- 2026-12-02 - Task 32 (LTspice-Modelldateien: Modell-Import + Bibliotheks-Export v2, User-Request 2026-12-02): Die Nutzer-Symbolbibliothek hält zusätzlich LTspice-**Modelldateien** (verbatim, kein SPICE-Parsing; Orte/Endungen s. `docs/spec/ltspice_model_spcification.md`): `lib/cmp/` (`*.dio,*.bjt,*.jft,*.mos,*.res,*.cap,*.ind,*.bead`), `lib/sub/` (`*.sub,*.lib,*.mod,*.cir`), Top-Level (**Union** aus cmp- und sub-Endungen) — Verzeichnis- **und** Zip-Import (Zip per Entry-Pfad). IDB: DB `webspice-symbols` **v2** — neuer ObjectStore `models` (keyPath `name` = Basename **mit Endung**, lowercased; `StoredModel {name, raw, source, importedAt}`), `onupgradeneeded` migriert v1 → v2 (Symbole bleiben erhalten); `LibraryMeta` + `models`-Zähler (letzter Lauf); `loadLibrary()` → `{symbols, models, meta}`, `mergeLibrary(symbols, models, meta)`, `clearLibrary()` leert auch `models`. Archiv v2 (`archive.ts`): `ARCHIVE_VERSION = 2`, `libraryToArchive(symbols, models, exportedAt)` → `{format, version:2, exportedAt, symbols, models}`; `archiveToSymbols` → `archiveToLibrary(json)` → `{symbols, models, skipped}`; Import akzeptiert **v1 und v2** (v1 ohne `models` → leere Modellmenge), `version` ≠ 1/2 oder 0 gültige Einträge gesamt → `Error`, 0 Symbole + ≥ 1 gültiges Modell = **gültiger** Import; Round-trip (Symbole + Modelle). UI (i18n de/en): `pluralModel(lang, n)` (en `1 model`/`n models`, de immer `n Modelle`); Zähler ` · <m> Modelle` (nur bei m > 0) in Statuszeile, Settings-Status, Wizard-Erfolgszeile, `archiveSuccess`-Zeile, Bibliotheks-Fenster-Status und Export-Status `Bibliothek exportiert (N Symbole · M Modelle)`; Export-Dateiname `webspice-bibliothek-v2.json`, Export-Button **enabled** bei Symbolen **oder** Modellen; Hinweis-Zeile „Symbole **und Modelle** mit gleichem Namen werden überschrieben". Kollisionsregel: Walk `lib/cmp` → `lib/sub` → Top-Level (jeweils alphabetisch), späterer Eintrag gewinnt. Tests: `archive.spec.ts` (v2-Round-trip, v1-Import, ungültige Modell-Einträge, version 3 → Error, Modell-only gültig), `symbol-library.spec.ts` (Modell-Matching Verzeichnis/Zip, Kollision, Migration v1 → v2, `clearLibrary`), `schematic-viewer.spec.ts` (Zähler, Modell-only-Export, en/de-Plural). Web only, keine Rust-/WASM-Änderungen, keine neuen Dependencies, `render.ts`/`ast.ts` unverändert, `archive.ts` bleibt pure. GUI-Evidenz: Screenshots `task32-*.png` (s. „Evidence (GUI-Abnahme)").
+- 2026-12-01 - Task 31 (i18n: Deutsch + Englisch, User-Request 2026-12-01: „Kannst du das frontend so umbauen, dass es sowohl deutsche als auch englische sprache unterstützt?"): Neue Datei `web/src/i18n.ts` — flache Übersetzungs-Tabelle (`translations: Record<Language, Translations>`, `de`/`en`), `resolveLanguage()` (localStorage `webspice.language` hat Vorrang, sonst `navigator.language`: `en*` → `en`, sonst `de`), `setLanguage()`, `localeOf()` (`de-DE`/`en-US`), `pluralSymbol(lang, n)` (en: `1 symbol`/`n symbols`; de: immer `n Symbole`), `format()` (`{key}`-Placeholder). `schematic-viewer.tsx`: Sprache als Feld-Initialisierer (`private language = resolveLanguage()`, vor dem ersten Render) + imperatives `applyLanguage()` (alle UI-Texte: Menü, Status, Splash, Wizard, Settings, Bibliotheks- & Info-Fenster, No-File, aria-labels), keine `@State` (Re-Render würde das imperativ gerenderte SVG entfernen); neue Settings-Sektion „Sprache" (`<select data-language-select>`, persistiert); zentrale `renderStatus()` + `lastFile`-Feld, damit der Parse-Status bei Sprachwechsel neu gebildet wird (identisch zum früheren German-Output); Datumsformat `toLocaleDateString(localeOf(lang))` in Settings-Status und Bibliotheks-Liste statt harter `de-DE`; alle statischen JSX-Strings über `this.tr(...)`/`this.fmt(...)`. Tests: `schematic-viewer.spec.ts` — „Ab Task 31"-Block (Auto-Detection en/de, Persistenz, Select-Toggle, beide Sprachen, SVG überlebt Sprachwechsel, Plural, Datumsformat); bestehende English-Assertions (Menü-Titel) auf Deutsch (Default) angepasst. GUI: Screenshots `task31-01-german.png`, `task31-02-english.png`, `task31-03-settings-language.png`. Web only, keine Rust-Änderungen, keine neuen Dependencies, kein JSON/WASM-Vertrag, `render.ts` unverändert (pure).
 - 2026-11-30 - Task 30 (Hintergrund-Grid deckt die gesamte Canvas-Fläche, User-Request 2026-11-30: „bei Hochkant-Bildschirmen wird das Grid nur 4:3 gerendert"): Root Cause — `applyGridRect()` übergab das `viewBox`-Attribut an `gridRect(vb, t, k)`, das es als sichtbare Region behandelte; das SVG rendert aber mit `preserveAspectRatio="xMidYMid meet"`, und weicht das Element-Seitenverhältnis ab, zeigt das Element in der längeren Dimension mehr (Letterbox) — das Grid-Rechteck war dadurch immer exakt viewBox-Seitenverhältnis + je 25 % Rand (auf Hochkant-Displays eine mittige 4:3-Band, oben/unten nackter Canvas-Hintergrund). Fix: neue pure Funktion `visibleViewBox(vb, ew, eh)` in `viewport.ts` — sichtbare viewBox-Region aus Element-Client-Größe (Skala `s = min(ew/vw, eh/vh)`, sichtbare Ausdehnung `ew/s` bzw. `eh/s`, zentriert; Fallback = `vb` unverändert bei nicht-finiten/≤ 0 Größen, z. B. jsdom ohne Layout); `applyGridRect()` liest `svgEl.getBoundingClientRect()` und übergibt `visibleViewBox(…)` an die unveränderte `gridRect` — das Grid deckt damit die gesamte sichtbare Canvas-Fläche (inkl. Letterbox) plus je 25 % Rand in jedem Seitenverhältnis. Neuer `window`-`resize`-Listener (`onWindowResize` → `applyGridRect()`, in `componentDidLoad` an-, in `componentWillUnmount` abgehängt) — Grid-Bounds bei Fenster-Resize/Rotation neu gesetzt (kein Re-Render nötig). Web only, keine Rust-Änderungen; `render.ts` unverändert (pure), Grid bleibt Komponente-Theme-Wert (kein RenderConfig-Wert), kein `any`, keine neuen Dependencies. Tests: `viewport.spec.ts` — `visibleViewBox`-Block (gleiches Seitenverhältnis → unverändert; Hochkant 100×90 über vb 100×60 → `{0, −15, 100, 90}`; Quer 150×60 → `{−25, 0, 150, 60}`; 0×0/NaN → Fallback, kein NaN); `schematic-viewer.spec.ts` — „Ab Task 30"-Block (gestubbeltes `getBoundingClientRect()`: Hochkant 300×500, vb 100×100, k=1, t=0 → Grid-Höhe ≈ 250, y ≈ −75 statt 150/−25; jsdom-0×0 → 150×150 Fallback; `window`-resize nach Stub-Wechsel 500×300 → Breite ≈ 250, Höhe ≈ 150). GUI-Evidenz: `task30-01-grid-portrait.png` (Hochkant 750×1000, `resistor-bridge.asc`; Grid-Rect-BBox ⊇ Canvas-Element-BBox, programmatisch verifiziert; s. „Evidence (GUI-Abnahme)").
 - 2026-11-30 - Task 29 (Settings „Bibliothek"-Sektion aufgeräumt, User-Request 2026-11-30): Settings-Aktionen sind **ausschließlich** „Datei importieren…", „Verzeichnis…" (nur `canPickDirectory`) und „Export…" (Umbenennung von „Bibliothek exportieren…", Handler/Disabled-Logik unverändert) — ein neues verstecktes `<input>` mit `accept=".zip,.json"` (`data-import-file-input`) ersetzt die separaten `.zip`-/`.json`-Inputs; `onImportFileChange` routet per Dateiendung: `.zip` → `importFromZip`, `.json` → `importFromArchive` (Merge, `archiveSuccess`-Zeile), andere Endungen → ignoriert (kein Import, kein Fehler). „Bibliothek entfernen" steht abgesetzt in eigener Row `.settings-actions-remove` (Flex-Row, `margin-top`/`padding-top` 12 px, `border-top: 1px solid #332E27`; Button-Selektor `.settings-actions button, .settings-actions-remove button`). Entfernt: „Zip…" (`zipInputEl`/`onZipChange`/`openZipPicker`), „Archiv importieren…" (`archiveInputEl`/`onArchiveChange`/`openArchivePicker`), „Bibliothek ansehen…" (`onSettingsOpenLibrary`) — Bibliotheks-Fenster bleibt über File → „Bibliothek…" erreichbar; Escape-Ketten-Code unverändert, Zustand „Bibliothek + Settings offen" per UI nicht mehr erreichbar. Wizard-Zip-Input und DropZone-Pfade unverändert. Web only, keine Rust-Änderungen; `render.ts` unverändert (pure), kein `any`, keine neuen Dependencies. Tests: `schematic-viewer.spec.ts` — Strukturtest (exakt 3 Buttons, Remove-Row, „Bibliothek ansehen…" abwesend), „Datei importieren…" klickt `input[data-import-file-input]`, neue Routing-Tests (`.zip` → Zip-Import inkl. Settings-Close/Status/IDB; `.txt` → ignoriert, Settings bleibt offen), „Export…"-Label; „Bibliothek ansehen…"-Test entfernt, Escape-Ketten-Test simuliert den Zustand per DOM. GUI-Evidenz: `task29-01-settings.png` (s. „Evidence (GUI-Abnahme)").
 - 2026-11-30 - Task 28 (Draggable Dialog-Fenster + ✕, User-Request 2026-11-30): Alle Dialog-Fenster **außer Splash** (Settings, Bibliothek, Info, Wizard) bekommen eine gemeinsame Header-Row `.dialog-header` (Titel + ✕-Button `.dialog-close-x`, `aria-label="Schließen"`, oben rechts — schließt über denselben Pfad wie der Footer-„Schließen"-Button, der bleibt) und Drag über den Header: `pointerdown` (primärer Button, nicht auf ✕) → window-level `pointermove`/`pointerup`/`pointercancel` (kein `setPointerCapture`, jsdom-testbar) → `transform: translate3d(x, y, 0)` auf der Karte; Offset je Karte imperativ (`Map<Element, {x, y}>`, kein `@State`), an das Overlay geklemmt (`max(0, (overlay.clientWidth − card.clientWidth) / 2`, analog Höhe); während des Drags `.is-dragging` (Cursor `grabbing`, ✕ `pointer-events:none`); ein zweiter Drag setzt vom aktuellen Offset fort. Offset-Reset an **allen** Close-Pfaden (Footer-Button, ✕, Escape, Wizard „Fertig"/„Später") → nächste Öffnung zentriert. Splash bleibt fix zentriert (keine `.dialog-header`, kein ✕, kein Drag); Escape-Kette und Backdrop-Verhalten unverändert. CSS: `.dialog-header` (Flex-Row, `cursor:grab`, `touch-action:none`, 8 px Abstand — Titel-Margins neutralisiert), `.library-window .dialog-header { grid-column: 1 / -1 }` (Grid-Fenster). Web only, keine Rust-Änderungen; `render.ts` unverändert (pure), kein `any`, keine neuen Dependencies. Tests: `schematic-viewer.spec.ts` Task-28-Block (Header/✕ in allen 4 Dialogen, ✕ schließt jedes Fenster — Wizard-✕ lässt Splash offen —, Drag-Transform, Overlay-Clamp, ✕/Button-1 starten keinen Drag, `pointercancel` beendet, Offset-Fortsetzung, Reset beim Schließen, Splash ohne Header/✕). GUI-Evidenz: `task28-01-settings-dragged.png`, `task28-02-wizard-dragged.png`, `task28-03-library-dragged.png` (s. „Evidence (GUI-Abnahme)").

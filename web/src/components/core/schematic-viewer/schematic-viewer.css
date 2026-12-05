@@ -2,7 +2,7 @@
   display: flex;
   width: 100%;
   height: 100%;
-  /* Task 26: dunkles Basis-Text-Theme (Kupfer-/Amber-Palette). */
+  /* Task 26: dark base text theme (copper/amber palette). */
   color: #ECE5DA;
 }
 
@@ -12,11 +12,11 @@
   width: 100%;
   height: 100%;
   min-height: 0;
-  /* Task 23: Bezugspunkt für das Splash-Screen-Overlay (`.splash-overlay`). */
+  /* Task 23: positioning reference for the splash-screen overlay (`.splash-overlay`). */
   position: relative;
 }
 
-/* ---- Task 22: Menüleiste (docs „Menüleiste (Task 22)") ---- */
+/* ---- Task 22: Menubar (docs „Menüleiste (Task 22)") ---- */
 
 .menubar {
   display: flex;
@@ -34,15 +34,15 @@
 .menu-title {
   padding: 6px 10px;
   font-size: 14px;
-  /* User-Request 2026-11-29: Menüleistentitel rein weiß */
+  /* User request 2026-11-29: menu bar titles pure white */
   color: #FFFFFF;
   background: none;
   border: none;
   cursor: pointer;
 }
 
-/* Hover-Highlight (Task-22-Nachtrag, User-Request 2026-11-28):
-   Task 26: warmes Kupfer-Tint statt hellem Grün-Tint. */
+/* Hover highlight (Task-22 addendum, user request 2026-11-28):
+   Task 26: warm copper tint instead of light green tint. */
 .menu-title:hover {
   background: #2A251E;
 }
@@ -61,7 +61,7 @@
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
 }
 
-/* Position/List-Styles überschreiben die UA-`[hidden]`-Regel — explizit: */
+/* Position/list styles override the UA `[hidden]` rule — explicitly: */
 .menu-panel[hidden] {
   display: none;
 }
@@ -76,8 +76,8 @@
   background: none;
   border: none;
   cursor: pointer;
-  /* User-Request 2026-11-29: wie die Menütitel rein weiß — die
-     UA-Buttonfarbe wäre `black` auf dem dunklen Panel. */
+  /* User request 2026-11-29: pure white like the menu titles — the
+     UA button color would be `black` on the dark panel. */
   color: #FFFFFF;
 }
 
@@ -87,14 +87,14 @@
   background: #332E27;
 }
 
-/* Hover-Highlight (Task-22-Nachtrag, User-Request 2026-11-28):
-   Task 26: warmes Kupfer-Tint statt hellem Grün-Tint. */
+/* Hover highlight (Task-22 addendum, user request 2026-11-28):
+   Task 26: warm copper tint instead of light green tint. */
 .menu-item:hover {
   background: #2A251E;
 }
 
-/* Statusleiste ganz unten (Task-22-Nachtrag): im DOM nach der Canvas,
-   daher obere Kante — untere Kante ist die Fensterkante. */
+/* Status bar at the very bottom (Task-22 addendum): in the DOM after the canvas,
+   therefore top edge — the bottom edge is the window edge. */
 .status {
   padding: 6px 12px;
   font-family: ui-monospace, Consolas, monospace;
@@ -107,7 +107,7 @@
 .error-panel {
   margin: 8px 12px 0;
   padding: 8px 12px;
-  /* Task 26: leichtes Pink auf dem rot-dunklen Panel (Lesbarkeit). */
+  /* Task 26: light pink on the dark-red panel (readability). */
   color: #FFD6D6;
   background: #c62828;
   font-family: ui-monospace, Consolas, monospace;
@@ -118,18 +118,18 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  /* Task 26: dunkle Canvas-Grundfläche (Kupfer-/Amber-Palette). */
+  /* Task 26: dark canvas base (copper/amber palette). */
   background-color: #12100D;
-  /* 2026-11-29 (User-Request): das frühere CSS-background-image-Raster
-     ist entfernt — das Plan-Grid ist jetzt ein SVG-<pattern> + <rect>
-     im Viewport-<g> und wandert mit dem Pan/Zoom-Transform (docs
+  /* 2026-11-29 (user request): the former CSS background-image grid
+     was removed — the plan grid is now an SVG <pattern> + <rect>
+     inside the viewport <g> and moves with the pan/zoom transform (docs
      „Hintergrund-Grid (2026-11-29)"). */
-  /* Task 25: Bezugspunkt für das No-File-Wasserzeichen (`.no-file`). */
+  /* Task 25: positioning reference for the no-file watermark (`.no-file`). */
   position: relative;
 }
 
-/* No-File-Wasserzeichen (Task 25, docs „Start-Erlebnis (Task 25)"):
-   zentriert über der Canvas, dezent, reaktionstot. */
+/* No-file watermark (Task 25, docs „Start-Erlebnis (Task 25)"):
+   centered over the canvas, subtle, non-interactive. */
 .no-file {
   position: absolute;
   inset: 0;
@@ -137,8 +137,8 @@
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  /* User-Request 2026-11-29: deutlich größer und sehr viel matter
-     (zuvor 14 px / `#A29888` bei voller Deckung). */
+  /* User request 2026-11-29: much larger and far more muted
+     (previously 14 px / `#A29888` at full opacity). */
   color: #ECE5DA;
   font-size: 64px;
   font-weight: 600;
@@ -146,7 +146,7 @@
   opacity: 0.1;
 }
 
-/* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+/* `display:flex` overrides the UA `[hidden]` rule — explicitly: */
 .no-file[hidden] {
   display: none;
 }
@@ -156,8 +156,8 @@ svg {
   width: 100%;
   height: 100%;
   touch-action: none;
-  /* Task 19 (docs „Verhalten“ → Pan/Zoom): Pan ist freies Drag —
-     der Canvas-Cursor ist permanent `grab`; aktiver Pan-Drag:
+  /* Task 19 (docs „Verhalten" → Pan/Zoom): pan is free drag —
+     the canvas cursor is permanently `grab`; active pan drag:
      `grabbing`. */
   cursor: grab;
   user-select: none;
@@ -168,7 +168,7 @@ svg.panning {
   cursor: grabbing;
 }
 
-/* ---- Task 25: Start-Erlebnis — Splash (docs „Start-Erlebnis (Task 25)") ---- */
+/* ---- Task 25: Startup experience — Splash (docs „Start-Erlebnis (Task 25)") ---- */
 
 .splash-overlay {
   position: absolute;
@@ -177,36 +177,36 @@ svg.panning {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  /* Task 26: dunkles Overlay (Kupfer-/Amber-Palette). */
+  /* Task 26: dark overlay (copper/amber palette). */
   background: #141210;
   z-index: 10;
 }
 
-/* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+/* `display:flex` overrides the UA `[hidden]` rule — explicitly: */
 .splash-overlay[hidden] {
   display: none;
 }
 
-/* Karte (Task 25): hero-Strip oben, Body darunter; `overflow:hidden`
-   schneidet die hero-Strip-Ecken an der Kartenrundung. */
+/* Card (Task 25): hero strip on top, body below; `overflow:hidden`
+   clips the hero strip corners at the card rounding. */
 .splash {
   background: #1E1B17;
   border: 1px solid #332E27;
   border-radius: 12px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
-  /* Task 26: breitere Karte (mindestens 720 px, schmal → 100 %). */
+  /* Task 26: wider card (at least 720 px, narrow → 100 %). */
   width: min(720px, 100%);
   overflow: hidden;
   text-align: left;
 }
 
-/* Hero-Strip (Task 25): 2:1-Crop von `splash/splash.png`; fehlt das
-   Bild (onerror → `hidden`), bleibt die dunkle Grundfläche. */
+/* Hero strip (Task 25): 2:1 crop of `splash/splash.png`; if the
+   image is missing (onerror → `hidden`), the dark base remains. */
 .splash-hero {
   aspect-ratio: 2 / 1;
   width: 100%;
   overflow: hidden;
-  /* Task 26: Fallback dunkles Kupfer-Tint (statt `#10251a`). */
+  /* Task 26: fallback dark copper tint (instead of `#10251a`). */
   background: #12100D;
 }
 
@@ -249,16 +249,16 @@ svg.panning {
   font-size: 14px;
 }
 
-/* Primäre CTA "Schematic öffnen" (Task 25);
-   Task 26: Kupfer-Akzent statt Grün. */
+/* Primary CTA "Schematic öffnen" (Task 25);
+   Task 26: copper accent instead of green. */
 .splash-actions button.splash-primary {
   background: #E18D1A;
   border-color: #B97413;
   color: #1A130B;
 }
 
-/* Sekundär „Bibliothek einrichten" (Task 25); `hidden`, wenn die
-   Bibliothek bereits importiert ist (`syncSetupButton`). */
+/* Secondary „Bibliothek einrichten" (Task 25); `hidden` when the
+   library is already imported (`syncSetupButton`). */
 .splash-actions button.splash-setup {
   background: #1E1B17;
   border-color: #332E27;
@@ -284,7 +284,8 @@ svg.panning {
   border: none;
 }
 
-/* ---- Task 25: Setup-Wizard (über dem Splash, `z-index:20`) ---- */
+/* ---- Task 25: Setup wizard (above the splash; Task 36: also above
+   Settings, `z-index:40`) ---- */
 
 .wizard-overlay {
   position: absolute;
@@ -294,10 +295,12 @@ svg.panning {
   justify-content: center;
   padding: 16px;
   background: rgba(0, 0, 0, 0.35);
-  z-index: 20;
+  /* Task 36: above the Settings window (z-30) when the wizard was
+     opened from Settings → „Verzeichnis…". */
+  z-index: 40;
 }
 
-/* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+/* `display:flex` overrides the UA `[hidden]` rule — explicitly: */
 .wizard-overlay[hidden] {
   display: none;
 }
@@ -309,16 +312,16 @@ svg.panning {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   width: min(480px, 100%);
   padding: 16px 20px 12px;
-  /* User-Request 2026-11-29: Format 3:2 (etwas höher); Spalten-Layout,
-     Schritt wächst, der Footer sitzt am Kartenboden (`margin-top:auto`). */
+  /* User request 2026-11-29: 3:2 format (a bit taller); column layout,
+     the step grows, the footer sits at the card bottom (`margin-top:auto`). */
   aspect-ratio: 3 / 2;
   min-height: 320px;
   display: flex;
   flex-direction: column;
 }
 
-/* Schritt-Container: nimmt die freie Höhe auf, damit der Footer am
-   Kartenboden landet (User-Request 2026-11-29). */
+/* Step container: takes the free height so the footer lands at the
+   card bottom (user request 2026-11-29). */
 [data-wizard-step] {
   display: flex;
   flex-direction: column;
@@ -326,7 +329,7 @@ svg.panning {
   min-height: 0;
 }
 
-/* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+/* `display:flex` overrides the UA `[hidden]` rule — explicitly: */
 [data-wizard-step][hidden] {
   display: none;
 }
@@ -344,8 +347,8 @@ svg.panning {
   color: #A29888;
 }
 
-/* Sekundäre Aktions-Buttons („Verzeichnis wählen…", „Zip-Datei wählen…");
-   `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+/* Secondary action buttons („Verzeichnis wählen…", „Zip-Datei wählen…");
+   `display:flex` overrides the UA `[hidden]` rule — explicitly: */
 .wizard-actions {
   display: flex;
   gap: 8px;
@@ -371,8 +374,8 @@ svg.panning {
   color: #A29888;
 }
 
-/* Rote Fehler-Zeile (Schritt 3, nur im Fehlerfall sichtbar).
-   Task 26: helleres Rot (Lesbarkeit auf dunklem Hintergrund). */
+/* Red error line (step 3, visible only on error).
+   Task 26: lighter red (readability on dark background). */
 .wizard-error-text {
   margin: 0 0 8px;
   color: #FF8A80;
@@ -381,8 +384,8 @@ svg.panning {
   white-space: pre-wrap;
 }
 
-/* Task 26: Quell-Anzeige (Schritt 2 unter den Auswahl-Buttons, erste
-   Zeile von Schritt 3) — `data-wizard-source`; dezent, monospace-fremd. */
+/* Task 26: source display (step 2 below the selection buttons, first
+   line of step 3) — `data-wizard-source`; subtle, monospace. */
 .wizard-source {
   margin: 0 0 10px;
   font-size: 13px;
@@ -392,8 +395,46 @@ svg.panning {
   word-break: break-all;
 }
 
-/* Task 26: Throbber (Schritt 3, `data-wizard-throbber`) — drei
-   pulsierende Punkte; Basis `display:none`, `.is-active` → `display:flex`. */
+/* Task 36: progress bar (step 3, directory import,
+   `[data-wizard-progress]`): fill (accent `#E18D1A`) + text
+   `done/total (pct %)`; `hidden` except step 3 + pending + directory. */
+.wizard-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+}
+
+.wizard-progress[hidden] {
+  display: none;
+}
+
+.wizard-progress-bar {
+  flex: 1;
+  height: 8px;
+  background: #332E27;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.wizard-progress-fill {
+  height: 100%;
+  width: 0;
+  background: #E18D1A;
+  border-radius: 4px;
+  transition: width 0.15s ease;
+}
+
+.wizard-progress-text {
+  flex: none;
+  font-size: 12px;
+  font-family: ui-monospace, Consolas, monospace;
+  color: #A29888;
+}
+
+/* Task 26: throbber (step 3, `data-wizard-throbber`; Task 36:
+   zip import) — three pulsing dots; base `display:none`,
+   `.is-active` → `display:flex`. */
 .wizard-throbber {
   display: none;
   align-items: center;
@@ -433,8 +474,8 @@ svg.panning {
   }
 }
 
-/* Footer (alle Schritte); User-Request 2026-11-29: Buttons links
-   gruppiert (direkt beieinander) am Kartenboden. */
+/* Footer (all steps); user request 2026-11-29: buttons grouped on the
+   left (directly next to each other) at the card bottom. */
 .wizard-footer {
   display: flex;
   align-items: center;
@@ -445,7 +486,7 @@ svg.panning {
   padding-top: 8px;
 }
 
-/* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+/* `display:flex` overrides the UA `[hidden]` rule — explicitly: */
 .wizard-footer[hidden] {
   display: none;
 }
@@ -455,8 +496,8 @@ svg.panning {
   font-size: 14px;
 }
 
-/* Primär (grün, wie `.splash-primary`): „Weiter", „Import starten",
-   Schritt-3-„Später". */
+/* Primary (green, like `.splash-primary`): „Weiter", „Import starten",
+   step-3 „Später". */
 .wizard button.wizard-primary {
   background: #E18D1A;
   border-color: #B97413;
@@ -469,17 +510,17 @@ svg.panning {
   color: #A29888;
 }
 
-/* Sekundär („Zurück" Schritt 2/3 — User-Request 2026-11-29: keine
-   UA-Button-Weißfläche mehr; „Später" ist jetzt `.wizard-skip`): */
+/* Secondary („Zurück" step 2/3 — user request 2026-11-29: no more
+   UA button white surface; „Später" is now `.wizard-skip`): */
 .wizard button.wizard-quiet {
   background: #1E1B17;
   border-color: #332E27;
   color: #ECE5DA;
 }
 
-/* „Später" im Wizard: nur ein Link wie im Splash (User-Request
-   2026-11-29) — keine Buttonfläche, gedämpft, unterstrichen.
-   Spezifität schlägt die flache Button-Basis unten. */
+/* „Später" in the wizard: just a link like in the splash (user
+   request 2026-11-29) — no button surface, muted, underlined.
+   Specificity beats the flat button base below. */
 .splash button.splash-skip,
 .wizard button.wizard-skip {
   padding: 0;
@@ -490,19 +531,20 @@ svg.panning {
   border: none;
 }
 
-/* User-Request 2026-11-29: flache Buttons — 1 px „normal"-Rand statt
-   UA-outset (keine 3D-Optik) + leichter `border-radius`; die
-   Link-Regel oben hebt ihre `.splash-skip`/`.wizard-skip` wieder auf. */
+/* User request 2026-11-29: flat buttons — 1 px "normal" border instead
+   of UA outset (no 3D look) + slight `border-radius`; the
+   link rule above restores their `.splash-skip`/`.wizard-skip`. */
 .splash button,
 .wizard button,
 .settings button,
 .info button,
-.library-window button {
+.library-window button,
+.export-window button {
   border: 1px solid #332E27;
   border-radius: 6px;
 }
 
-/* ---- Task 22: Settings-Fenster (docs „Settings-Fenster (Task 22)") ---- */
+/* ---- Task 22: Settings window (docs „Settings-Fenster (Task 22)") ---- */
 
 .settings-overlay {
   position: absolute;
@@ -515,7 +557,7 @@ svg.panning {
   z-index: 30;
 }
 
-/* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+/* `display:flex` overrides the UA `[hidden]` rule — explicitly: */
 .settings-overlay[hidden] {
   display: none;
 }
@@ -554,7 +596,7 @@ svg.panning {
   color: #A29888;
 }
 
-/* Task 27: Merge-Hinweis unter der Statuszeile. */
+/* Task 27: merge note below the status line. */
 .settings-note {
   margin: 0 0 10px;
   font-size: 12px;
@@ -567,7 +609,7 @@ svg.panning {
   flex-wrap: wrap;
 }
 
-/* Task 29: „Bibliothek entfernen" abgesetzt (Trennlinie + Abstand). */
+/* Task 29: „Bibliothek entfernen" set apart (separator line + spacing). */
 .settings-actions-remove {
   display: flex;
   gap: 8px;
@@ -581,7 +623,7 @@ svg.panning {
 .settings-actions-remove button {
   padding: 6px 12px;
   font-size: 14px;
-  /* Task 26: dunkler Sekundär-Button (Kupfer-/Amber-Palette). */
+  /* Task 26: dark secondary button (copper/amber palette). */
   background: #1E1B17;
   border: 1px solid #332E27;
   color: #ECE5DA;
@@ -599,13 +641,13 @@ svg.panning {
 .settings-close {
   padding: 6px 12px;
   font-size: 14px;
-  /* Task 26: dunkler Sekundär-Button (Kupfer-/Amber-Palette). */
+  /* Task 26: dark secondary button (copper/amber palette). */
   background: #1E1B17;
   border: 1px solid #332E27;
   color: #ECE5DA;
 }
 
-/* ---- Task 22: Info-Fenster (Help → „Info") ---- */
+/* ---- Task 22: Info window (Help → „Info") ---- */
 
 .info-overlay {
   position: absolute;
@@ -618,7 +660,7 @@ svg.panning {
   z-index: 30;
 }
 
-/* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+/* `display:flex` overrides the UA `[hidden]` rule — explicitly: */
 .info-overlay[hidden] {
   display: none;
 }
@@ -654,13 +696,13 @@ svg.panning {
 .info-close {
   padding: 6px 12px;
   font-size: 14px;
-  /* Task 26: dunkler Sekundär-Button (Kupfer-/Amber-Palette). */
+  /* Task 26: dark secondary button (copper/amber palette). */
   background: #1E1B17;
   border: 1px solid #332E27;
   color: #ECE5DA;
 }
 
-/* ---- Task 27: Bibliotheks-Fenster (docs „Bibliotheks-Fenster (Task 27,
+/* ---- Task 27: Library window (docs „Bibliotheks-Fenster (Task 27,
      `.library-overlay` / `[data-library]`)") ---- */
 
 .library-overlay {
@@ -671,11 +713,11 @@ svg.panning {
   justify-content: center;
   padding: 16px;
   background: rgba(0, 0, 0, 0.35);
-  /* über dem Settings-Fenster (z-30), wenn es darunter offen ist. */
+  /* above the Settings window (z-30) when it is open underneath. */
   z-index: 40;
 }
 
-/* `display:flex` übersteuert die UA-`[hidden]`-Regel — explizit: */
+/* `display:flex` overrides the UA `[hidden]` rule — explicitly: */
 .library-overlay[hidden] {
   display: none;
 }
@@ -806,16 +848,243 @@ svg.panning {
 .library-close {
   padding: 6px 12px;
   font-size: 14px;
-  /* Task 26: dunkler Sekundär-Button (Kupfer-/Amber-Palette). */
+  /* Task 26: dark secondary button (copper/amber palette). */
   background: #1E1B17;
   border: 1px solid #332E27;
   color: #ECE5DA;
 }
 
-/* ---- Task 28: Dialog-Header (Drag + ✕, docs „Verhalten") ---- */
+/* ---- Task 33: Simulation results window (docs „Simulations-
+   Ergebnisfenster (Task 33, `.sim-overlay` / `data-sim`)") ---- */
 
-/* Gemeinsame Header-Row der Dialog-Fenster: Titel links, ✕ rechts.
-   Die Row ist der Drag-Griff (docs „Verhalten" → „Dialog-Header"). */
+.sim-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.35);
+  /* above the Settings window (z-30), like the library window. */
+  z-index: 40;
+}
+
+/* `display:flex` overrides the UA `[hidden]` rule — explicitly: */
+.sim-overlay[hidden] {
+  display: none;
+}
+
+.sim-window {
+  background: #1E1B17;
+  border: 1px solid #332E27;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  width: min(420px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 16px 20px 12px;
+}
+
+.sim-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.sim-body {
+  margin-bottom: 12px;
+}
+
+/* Table: name (`v(…)`/`i(…)`) + value (`.op` sample). */
+.sim-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 13px;
+}
+
+.sim-table td {
+  padding: 3px 8px 3px 0;
+  border-bottom: 1px solid #332E27;
+  color: #ECE5DA;
+}
+
+.sim-table td:first-child {
+  color: #A29888;
+}
+
+/* `warnings` section (visible only when there are entries). */
+.sim-warnings {
+  margin-top: 10px;
+}
+
+.sim-warnings h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sim-warnings ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: #A29888;
+}
+
+/* Error block (generator/rgspice errors, red, theme error color). */
+.sim-error {
+  padding: 10px 12px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  color: #FF8A80;
+  background: #2A1B18;
+  border: 1px solid #4A2A24;
+  border-radius: 6px;
+  white-space: pre-wrap;
+}
+
+.sim-footer {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid #332E27;
+  padding-top: 8px;
+}
+
+.sim-close {
+  padding: 6px 12px;
+  font-size: 14px;
+  /* Task 26: dark secondary button (copper/amber palette). */
+  background: #1E1B17;
+  border: 1px solid #332E27;
+  color: #ECE5DA;
+}
+
+/* ---- Task 36: Export window (docs „Export (JSON-Bibliotheks-Archiv)") ---- */
+
+.export-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.35);
+  /* above the Settings window (z-30), like the library window. */
+  z-index: 40;
+}
+
+/* `display:flex` overrides the UA `[hidden]` rule — explicitly: */
+.export-overlay[hidden] {
+  display: none;
+}
+
+.export-window {
+  background: #1E1B17;
+  border: 1px solid #332E27;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  width: min(420px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 16px 20px 12px;
+}
+
+.export-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* Category list: scroll area (max. 320 px), own surface. */
+.export-list {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  max-height: 320px;
+  overflow-y: auto;
+  background: #141210;
+  border: 1px solid #332E27;
+  border-radius: 6px;
+}
+
+.export-row {
+  border-bottom: 1px solid #332E27;
+}
+
+.export-row:last-child {
+  border-bottom: none;
+}
+
+/* Row = clickable `<label>` (checkbox + name + counter). */
+.export-row-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 13px;
+  color: #ECE5DA;
+}
+
+.export-row-label:hover {
+  background: #2A251E;
+}
+
+.export-row input[type='checkbox'] {
+  flex: none;
+  margin: 0;
+  accent-color: #E18D1A;
+}
+
+.export-row-name {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.export-row-count {
+  margin-left: auto;
+  font-size: 12px;
+  color: #A29888;
+}
+
+.export-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid #332E27;
+  padding-top: 8px;
+}
+
+.export-footer button {
+  padding: 6px 12px;
+  font-size: 14px;
+}
+
+/* Primary (accent, like `.wizard-primary`): „Exportieren". */
+.export-primary {
+  background: #E18D1A;
+  border-color: #B97413;
+  color: #1A130B;
+}
+
+.export-primary:disabled {
+  background: #3A352C;
+  border-color: #3A352C;
+  color: #A29888;
+}
+
+/* Secondary (dark surface + border, like `.sim-close`): „Schließen". */
+.export-close {
+  background: #1E1B17;
+  border-color: #332E27;
+  color: #ECE5DA;
+}
+
+/* ---- Task 28: Dialog header (drag + ✕, docs „Verhalten") ---- */
+
+/* Shared header row of the dialog windows: title left, ✕ right.
+   The row is the drag handle (docs „Verhalten" → „Dialog-Header"). */
 .dialog-header {
   display: flex;
   align-items: center;
@@ -827,20 +1096,22 @@ svg.panning {
   touch-action: none;
 }
 
-/* Titel-Margins neutralisieren — der 8-px-Abstand trägt die Row. */
+/* Neutralize title margins — the 8 px spacing is carried by the row. */
 .dialog-header .wizard-title,
 .dialog-header .settings-title,
 .dialog-header .library-title,
-.dialog-header .info-title {
+.dialog-header .info-title,
+.dialog-header .sim-title,
+.dialog-header .export-title {
   margin: 0;
 }
 
-/* Das Bibliotheks-Fenster ist CSS-Grid: Header-Row über beide Spalten. */
+/* The library window is CSS grid: header row spans both columns. */
 .library-window .dialog-header {
   grid-column: 1 / -1;
 }
 
-/* ✕-Button oben rechts (Task 28). */
+/* ✕ button top right (Task 28). */
 .dialog-close-x {
   flex: none;
   width: 24px;
@@ -860,7 +1131,7 @@ svg.panning {
   background: #2A251E;
 }
 
-/* Während des Drags: Greif-Cursor auf der Karte, ✕ nicht klickbar. */
+/* While dragging: grabbing cursor on the card, ✕ not clickable. */
 .is-dragging {
   cursor: grabbing;
 }

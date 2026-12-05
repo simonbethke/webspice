@@ -1,9 +1,9 @@
 //! # webspice
 //!
-//! Parser-Library für LTspice `.asc`-Schematic-Dateien: liest eine Datei,
-//! einen Byte-Buffer oder einen Strom ein und liefert das strukturierte
-//! [Schematic]-AST. Zusätzlich: LTspice-Symboldefinitionen (`.asy`) als
-//! [AsySymbol] (Abschnitt „Symbol-Rendering (.asy)" der Dokumentation).
+//! Parser library for LTspice `.asc` schematic files: reads a file, a byte
+//! buffer, or a stream and returns the structured [Schematic] AST.
+//! Additionally: LTspice symbol definitions (`.asy`) as [AsySymbol]
+//! (section „Symbol-Rendering (.asy)" of the documentation).
 //!
 //! ```
 //! use webspice::parse_bytes;
@@ -33,43 +33,43 @@ pub use crate::model::{
     TextDirective, WindowSpec, Wire,
 };
 
-/// Liest eine `.asc`-Datei ein und parst sie zu einem [Schematic].
+/// Reads a `.asc` file and parses it into a [Schematic].
 pub fn parse_file<P: AsRef<std::path::Path>>(path: P) -> Result<Schematic, Error> {
     let data = std::fs::read(path.as_ref())?;
     parse_bytes(&data)
 }
 
-/// Parst `.asc`-Inhalt aus einem `&[u8]`-Buffer.
+/// Parses `.asc` content from a `&[u8]` buffer.
 ///
-/// UTF-16 wird erkannt und dekodiert; andernfalls bleibt gültiges UTF-8
-/// unverändert und ungültiges UTF-8 fällt verlustfrei auf Windows-1252
-/// (cp1252) zurück (z. B. `0xB5` = µ in `SYMATTR Value 10µ`). Siehe
-/// Dokumentation, Abschnitt „API".
+/// UTF-16 is detected and decoded; otherwise valid UTF-8 stays unchanged
+/// and invalid UTF-8 falls back losslessly to Windows-1252 (cp1252)
+/// (e.g. `0xB5` = µ in `SYMATTR Value 10µ`). See documentation,
+/// section „API".
 pub fn parse_bytes(data: &[u8]) -> Result<Schematic, Error> {
     parse_str(&decode_bytes(data))
 }
 
-/// Parst `.asc`-Inhalt aus einem `BufRead`-Strom.
+/// Parses `.asc` content from a `BufRead` stream.
 ///
-/// Encoding wie bei [crate::parse_bytes].
+/// Encoding as in [crate::parse_bytes].
 pub fn parse_reader<R: BufRead>(mut reader: R) -> Result<Schematic, Error> {
     let mut buf = Vec::new();
     reader.read_to_end(&mut buf)?;
     parse_str(&decode_bytes(&buf))
 }
 
-/// Parst eine LTspice-Symboldefinition (`.asy`) aus einem `&[u8]`-Buffer
-/// zu einem [AsySymbol].
+/// Parses an LTspice symbol definition (`.asy`) from a `&[u8]` buffer
+/// into an [AsySymbol].
 ///
-/// Encoding wie bei [crate::parse_bytes] (UTF-16, UTF-8, cp1252-Fallback);
-/// Parsing-Regeln siehe `docs/documentation.md`, Abschnitt
+/// Encoding as in [crate::parse_bytes] (UTF-16, UTF-8, cp1252 fallback);
+/// for parsing rules see `docs/documentation.md`, section
 /// „Symbol-Rendering (.asy)".
 pub fn parse_asy_bytes(data: &[u8]) -> Result<AsySymbol, Error> {
     parse_asy_str(&decode_bytes(data))
 }
 
-/// Gemeinsame Basis für `.asy`: BOM ignorieren, Zeilen aufteilen und an
-/// [crate::asy::parse_asy_lines] übergeben (Zeilennummern 1-basiert).
+/// Shared base for `.asy`: ignore BOM, split lines, and pass to
+/// [crate::asy::parse_asy_lines] (line numbers 1-based).
 fn parse_asy_str(text: &str) -> Result<AsySymbol, Error> {
     let text = text.trim_start_matches('\u{feff}');
     let lines = text
@@ -79,12 +79,12 @@ fn parse_asy_str(text: &str) -> Result<AsySymbol, Error> {
     asy::parse_asy_lines(lines)
 }
 
-/// cp1252-Mapping für die Bytes 0x80–0x9F (Rest der Tabelle identisch mit
-/// Latin-1; die in cp1252 undefinierten Einträge mappen verlustfrei auf
-/// C1-Kontrollzeichen, wie im WHATWG-Encoding-Standard).
+/// cp1252 mapping for bytes 0x80–0x9F (rest of the table identical to
+/// Latin-1; the entries undefined in cp1252 map losslessly to C1 control
+/// characters, as in the WHATWG encoding standard).
 const CP1252_080_TO_09F: [char; 32] = [
     '\u{20AC}', // 0x80 €
-    '\u{81}',   // 0x81 (undefiniert)
+    '\u{81}',   // 0x81 (undefined)
     '\u{201A}', // 0x82 ‚
     '\u{0192}', // 0x83 ƒ
     '\u{201E}', // 0x84 „
@@ -96,14 +96,14 @@ const CP1252_080_TO_09F: [char; 32] = [
     '\u{0160}', // 0x8A Š
     '\u{2039}', // 0x8B ‹
     '\u{0152}', // 0x8C Œ
-    '\u{8D}',   // 0x8D (undefiniert)
+    '\u{8D}',   // 0x8D (undefined)
     '\u{017D}', // 0x8E Ž
-    '\u{8F}',   // 0x8F (undefiniert)
-    '\u{90}',   // 0x90 (undefiniert)
+    '\u{8F}',   // 0x8F (undefined)
+    '\u{90}',   // 0x90 (undefined)
     '\u{2018}', // 0x91 ‘
     '\u{2019}', // 0x92 ’
-    '\u{201C}', // 0x93 „ (links, doppel)
-    '\u{201D}', // 0x94 " (rechts, doppel)
+    '\u{201C}', // 0x93 „ (left, double)
+    '\u{201D}', // 0x94 " (right, double)
     '\u{2022}', // 0x95 •
     '\u{2013}', // 0x96 –
     '\u{2014}', // 0x97 —
@@ -112,19 +112,19 @@ const CP1252_080_TO_09F: [char; 32] = [
     '\u{0161}', // 0x9A š
     '\u{203A}', // 0x9B ›
     '\u{0153}', // 0x9C œ
-    '\u{9D}',   // 0x9D (undefiniert)
+    '\u{9D}',   // 0x9D (undefined)
     '\u{017E}', // 0x9E ž
     '\u{0178}', // 0x9F Ÿ
 ];
 
-/// Erkennt, ob `bytes` UTF-16 sind, und liefert das BOM-Vorsilchen
-/// (`2` bei BOM, `0` sonst) plus Bytes-Reihenfolge (`true` = UTF-16LE).
+/// Detects whether `bytes` are UTF-16 and returns the BOM prefix length
+/// (`2` with BOM, `0` otherwise) plus byte order (`true` = UTF-16LE).
 ///
-/// Regel (Doku, Abschnitt „API"): BOM `FF FE`/`FE FF` direkt erkannt;
-/// ansonsten BOM-frei per NUL-Signatur — in der ersten Probe (bis 512
-/// Bytes) liegt in ≥ 75 % der Byte-Paare das Byte einer Seite auf `0x00`
-/// und klar mehr als auf der Gegenseite. UTF-16LE hat die NUL-Bytes auf
-/// der rechten Paarseite, UTF-16BE auf der linken.
+/// Rule (docs, section „API"): BOM `FF FE`/`FE FF` detected directly;
+/// otherwise BOM-free via NUL signature — in the first probe (up to 512
+/// bytes) at least 75 % of the byte pairs have the byte of one side at
+/// `0x00` and clearly more than on the other side. UTF-16LE has the NUL
+/// bytes on the right pair side, UTF-16BE on the left.
 fn detect_utf16(bytes: &[u8]) -> Option<(usize, bool)> {
     if bytes.starts_with(&[0xFF, 0xFE]) {
         return Some((2, true));
@@ -151,11 +151,11 @@ fn detect_utf16(bytes: &[u8]) -> Option<(usize, bool)> {
     None
 }
 
-/// Dekodiert erkannte UTF-16-Bytes (optional mit BOM) zu Text.
+/// Decodes detected UTF-16 bytes (optionally with BOM) to text.
 ///
-/// Ungültige Code-Einheiten (isolierte Surrogate) liefern `None`; der
-/// Aufrufer fällt dann in den UTF-8/cp1252-Pfad zurück. Ein hängendes
-/// letztes unpaariges Byte wird verworfen.
+/// Invalid code units (isolated surrogates) yield `None`; the caller then
+/// falls back to the UTF-8/cp1252 path. A dangling final unpaired byte is
+/// discarded.
 fn decode_utf16_bytes(bytes: &[u8], bom_len: usize, is_le: bool) -> Option<String> {
     let payload = &bytes[bom_len..];
     let n = (payload.len() / 2) * 2;
@@ -171,15 +171,14 @@ fn decode_utf16_bytes(bytes: &[u8], bom_len: usize, is_le: bool) -> Option<Strin
     String::from_utf16(&units).ok()
 }
 
-/// Dekodiert Eingabe-Bytes nach Unicode.
+/// Decodes input bytes to Unicode.
 ///
-/// Reihenfolge (Doku, Abschnitt „API"): erst UTF-16 (BOM `FF FE`/`FE FF`
-/// oder BOM-freie NUL-Signatur; ungültiges UTF-16 fällt durch), dann
-/// bleibt gültiges UTF-8 unverändert, andernfalls fällt die Gesamteingabe
-/// verlustfrei auf Windows-1252 (cp1252) zurück: Bytes 0x00–0x7F bleiben
-/// gleich, 0x80–0x9F folgen [CP1252_080_TO_09F], 0xA0–0xFF sind identisch
-/// mit Latin-1. Alle 256 Byte-Werte sind gültige `char`-Abbildungen, also
-/// ist der Fallback verlustfrei.
+/// Order (docs, section „API"): first UTF-16 (BOM `FF FE`/`FE FF` or
+/// BOM-free NUL signature; invalid UTF-16 falls through), then valid
+/// UTF-8 stays unchanged, otherwise the whole input falls back losslessly
+/// to Windows-1252 (cp1252): bytes 0x00–0x7F stay the same, 0x80–0x9F
+/// follow [CP1252_080_TO_09F], 0xA0–0xFF are identical to Latin-1. All
+/// 256 byte values map to valid `char`s, so the fallback is lossless.
 fn decode_bytes(bytes: &[u8]) -> String {
     if let Some((bom_len, is_le)) = detect_utf16(bytes) {
         if let Some(text) = decode_utf16_bytes(bytes, bom_len, is_le) {
@@ -201,25 +200,56 @@ fn decode_bytes(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// Serialisiert ein [Schematic] als JSON-String.
+/// Serializes a [Schematic] as a JSON string.
 ///
-/// Der JSON-Vertrag (Tastennamen, `null` für fehlende Felder,
-/// Token-Strings für Enums) steht im Abschnitt "WASM / Web-Export"
-/// von `docs/documentation.md`; konsumiert wird er vom Web-Frontend.
+/// The JSON contract (key names, `null` for missing fields, token strings
+/// for enums) is documented in the "WASM / Web-Export" section of
+/// `docs/documentation.md`; it is consumed by the web frontend.
 pub fn schematic_to_json(s: &Schematic) -> Result<String, Error> {
     Ok(serde_json::to_string(s)?)
 }
 
-/// Serialisiert einen [AsySymbol] als JSON-String (Web-Export).
+/// Serializes an [AsySymbol] as a JSON string (web export).
 ///
-/// Der JSON-Vertrag (Tastennamen, fehlende Pin-Namen) steht im Abschnitt
-/// „JSON-Format `AsySymbol` (WASM-Vertrag)" von `docs/documentation.md`.
+/// The JSON contract (key names, missing pin names) is documented in the
+/// section „JSON-Format `AsySymbol` (WASM-Vertrag)" of
+/// `docs/documentation.md`.
 pub fn asy_to_json(symbol: &AsySymbol) -> Result<String, Error> {
     Ok(serde_json::to_string(symbol)?)
 }
 
-/// Gemeinsame Basis: BOM ignorieren, Zeilen aufteilen und an
-/// [crate::parser::parse_lines] übergeben (Zeilennummern 1-basiert).
+/// Runs the `.op` simulation of a SPICE netlist via `rgspice-sim` and
+/// returns the result as a JSON string (web export, task 33).
+///
+/// The JSON contract (`title`, `waveforms`, `warnings`; for `.op` exactly
+/// one sample per waveform, first all `v(<node>)`, then all `i(<name>)`)
+/// is documented in the section „Simulation (Task 33)" of
+/// `docs/documentation.md`. rgspice errors (stable English messages) pass
+/// through as [Error::Simulation].
+pub fn simulate_op(netlist: &str) -> Result<String, Error> {
+    let result = rgspice_sim::simulate(netlist).map_err(|e| Error::Simulation(e.to_string()))?;
+    // `rgspice-sim` has no serde dependency — build the JSON manually
+    // (field names = JSON contract, see docs).
+    let waveforms: Vec<serde_json::Value> = result
+        .waveforms
+        .iter()
+        .map(|w| {
+            serde_json::json!({
+                "name": w.name,
+                "points": w.points,
+            })
+        })
+        .collect();
+    let json = serde_json::json!({
+        "title": result.title,
+        "waveforms": waveforms,
+        "warnings": result.warnings,
+    });
+    Ok(serde_json::to_string(&json)?)
+}
+
+/// Shared base: ignore BOM, split lines, and pass to
+/// [crate::parser::parse_lines] (line numbers 1-based).
 fn parse_str(text: &str) -> Result<Schematic, Error> {
     let text = text.trim_start_matches('\u{feff}');
     let lines = text
@@ -233,21 +263,21 @@ fn parse_str(text: &str) -> Result<Schematic, Error> {
 mod tests {
     use super::*;
 
-    /// Leerer Eingabepuffer → leeres Schematic.
+    /// Empty input buffer → empty schematic.
     #[test]
     fn empty_input_yields_empty_schematic() {
         let s = parse_bytes(b"").unwrap();
         assert_eq!(s, Schematic::default());
     }
 
-    /// Nur-Whitespace-Inhalt → leeres Schematic.
+    /// Whitespace-only content → empty schematic.
     #[test]
     fn whitespace_only_input_yields_empty_schematic() {
         let s = parse_bytes(b"   \n\t\n  \r\n").unwrap();
         assert_eq!(s, Schematic::default());
     }
 
-    /// Unbekannte Tokens bleiben roh in `Schematic.extras` erhalten.
+    /// Unknown tokens are kept raw in `Schematic.extras`.
     #[test]
     fn unknown_tokens_are_kept_raw() {
         let s = parse_bytes(b"FOOBAR 1 2 3\nNEWTON 99\n").unwrap();
@@ -260,7 +290,7 @@ mod tests {
         );
     }
 
-    /// CRLF und LF erzeugen dasselbe Ergebnis.
+    /// CRLF and LF produce the same result.
     #[test]
     fn crlf_and_lf_are_equivalent() {
         let lf = parse_bytes(b"VERSION 4\nSHEET 1 880 680\n").unwrap();
@@ -268,7 +298,7 @@ mod tests {
         assert_eq!(lf, crlf);
     }
 
-    /// Tab-getrennte Argumente werden wie Leerzeichen behandelt.
+    /// Tab-separated arguments are treated like spaces.
     #[test]
     fn tab_separated_args_accepted() {
         let s = parse_bytes(b"SHEET\t1\t880\t680").unwrap();
@@ -282,7 +312,7 @@ mod tests {
         );
     }
 
-    /// cp1252-`0xB5` = µ — realer LTspice-Fall (`SYMATTR Value 10µ`).
+    /// cp1252 `0xB5` = µ — real LTspice case (`SYMATTR Value 10µ`).
     #[test]
     fn cp1252_micro_sign_in_value_decodes() {
         let s = parse_bytes(b"SYMBOL res 200 100 R0\nSYMATTR Value 10\xB5\n").unwrap();
@@ -292,7 +322,7 @@ mod tests {
         );
     }
 
-    /// cp1252-spezifische Zeichen aus 0x80–0x9F (€, •, „, ", —).
+    /// cp1252-specific characters from 0x80–0x9F (€, •, „, ", —).
     #[test]
     fn cp1252_specific_characters_decode() {
         let s = parse_bytes(b"TEXT 0 0 Left 1 A\x80B\x95D\x93E\x94F\x97\n").unwrap();
@@ -302,8 +332,8 @@ mod tests {
         );
     }
 
-    /// Undefinierte cp1252-Byte (0x81) und hohe Bytes (0xFF) dekodieren
-    /// verlustfrei ohne Fehler (C1-Kontrollzeichen / U+00FF).
+    /// Undefined cp1252 byte (0x81) and high bytes (0xFF) decode
+    /// losslessly without error (C1 control character / U+00FF).
     #[test]
     fn high_bytes_decode_losslessly_without_error() {
         let s = parse_bytes(&[0x81, 0xFF, 0xFE]).unwrap();
@@ -316,14 +346,14 @@ mod tests {
         );
     }
 
-    /// Nicht vorhandene Datei → `Io`-Fehler.
+    /// Non-existent file → `Io` error.
     #[test]
     fn missing_file_is_io_error() {
         let err = parse_file("definitely/not/here.asc").unwrap_err();
         assert!(matches!(err, Error::Io(_)));
     }
 
-    /// UTF-8-BOM am Datei-Anfang wird ignoriert.
+    /// UTF-8 BOM at the start of the file is ignored.
     #[test]
     fn bom_at_start_is_ignored() {
         let mut with_bom = vec![0xEFu8, 0xBB, 0xBF];
@@ -335,14 +365,14 @@ mod tests {
         );
     }
 
-    /// Datei mit nur BOM → leeres Schematic.
+    /// File with only a BOM → empty schematic.
     #[test]
     fn bom_only_yields_empty_schematic() {
         let s = parse_bytes(&[0xEF, 0xBB, 0xBF]).unwrap();
         assert_eq!(s, Schematic::default());
     }
 
-    /// Test-Helfer: ASCII-Text als BOM-freie UTF-16-Bytes (LE/BE).
+    /// Test helper: ASCII text as BOM-free UTF-16 bytes (LE/BE).
     fn utf16_bytes(content: &str, is_le: bool) -> Vec<u8> {
         let units = content.encode_utf16();
         let mut out = Vec::with_capacity(content.chars().count() * 2);
@@ -356,8 +386,8 @@ mod tests {
         out
     }
 
-    /// BOM-freies UTF-16LE wird erkannt und dekodiert (Korpus-Szenario,
-    /// s. `sym/ADC/AD4130-8.asy`).
+    /// BOM-free UTF-16LE is detected and decoded (corpus scenario,
+    /// see `sym/ADC/AD4130-8.asy`).
     #[test]
     fn utf16le_without_bom_parses() {
         let content = "VERSION 4\nWIRE 1 2 3 4\n";
@@ -367,7 +397,7 @@ mod tests {
         );
     }
 
-    /// BOM-freies UTF-16BE wird erkannt und dekodiert.
+    /// BOM-free UTF-16BE is detected and decoded.
     #[test]
     fn utf16be_without_bom_parses() {
         let content = "VERSION 4\nWIRE 1 2 3 4\n";
@@ -377,7 +407,7 @@ mod tests {
         );
     }
 
-    /// UTF-16LE mit BOM (`FF FE`) parst; der BOM-Charakter wird ignoriert.
+    /// UTF-16LE with BOM (`FF FE`) parses; the BOM character is ignored.
     #[test]
     fn utf16le_with_bom_parses() {
         let content = "VERSION 4\nWIRE 1 2 3 4\n";
@@ -389,7 +419,7 @@ mod tests {
         );
     }
 
-    /// UTF-16BE mit BOM (`FE FF`) parst; der BOM-Charakter wird ignoriert.
+    /// UTF-16BE with BOM (`FE FF`) parses; the BOM character is ignored.
     #[test]
     fn utf16be_with_bom_parses() {
         let content = "VERSION 4\nWIRE 1 2 3 4\n";
@@ -401,8 +431,8 @@ mod tests {
         );
     }
 
-    /// BOM-freies UTF-16LE auf dem `.asy`-Parsepfad (Korpus-Szenario mit
-    /// `Version`-Zeile).
+    /// BOM-free UTF-16LE on the `.asy` parse path (corpus scenario with a
+    /// `Version` line).
     #[test]
     fn asy_utf16le_without_bom_parses() {
         let content = "Version 4\nSYMATTR Name R\n";
@@ -412,13 +442,13 @@ mod tests {
         );
     }
 
-    /// Ungültiges UTF-16 (isoliertes Surrogat) mit NUL-Signatur fällt in
-    /// den UTF-8/cp1252-Fallback zurück statt zu paniken.
+    /// Invalid UTF-16 (isolated surrogate) with NUL signature falls back
+    /// to UTF-8/cp1252 instead of panicking.
     #[test]
     fn invalid_utf16_with_nul_signature_falls_back() {
-        // 7×'A' als UTF-16LE + isoliertes Surrogat 0xD800: 8 Paare, alle
-        // rechten Bytes NUL (100 % ≥ 75 %) → wird als UTF-16LE erkannt,
-        // ist aber ungültig → Fallback (die Bytes sind gültiges UTF-8).
+        // 7×'A' as UTF-16LE + isolated surrogate 0xD800: 8 pairs, all
+        // right bytes NUL (100 % ≥ 75 %) → detected as UTF-16LE, but
+        // invalid → fallback (the bytes are valid UTF-8).
         let mut bytes: Vec<u8> = "AAAAAAA"
             .encode_utf16()
             .flat_map(u16::to_le_bytes)
@@ -428,7 +458,7 @@ mod tests {
         assert!(matches!(err, Error::MissingVersion { .. }));
     }
 
-    /// Sehr lange Zeile (~100k Zeichen) parst ohne Hängen.
+    /// Very long line (~100k characters) parses without hanging.
     #[test]
     fn very_long_line_parses() {
         let content = "a".repeat(100_000);
@@ -438,7 +468,7 @@ mod tests {
         assert_eq!(s.texts[0].text.len(), 100_000);
     }
 
-    /// `parse_reader` und `parse_bytes` produzieren dasselbe Ergebnis.
+    /// `parse_reader` and `parse_bytes` produce the same result.
     #[test]
     fn parse_reader_matches_parse_bytes() {
         let input = "VERSION 4\nWIRE 1 2 3 4\n";
@@ -447,7 +477,7 @@ mod tests {
         assert_eq!(from_reader, from_bytes);
     }
 
-    /// Leeres Schematic → exakter, stabiler JSON-String.
+    /// Empty schematic → exact, stable JSON string.
     #[test]
     fn empty_schematic_serializes_to_expected_json() {
         let s = Schematic::default();
@@ -458,8 +488,8 @@ mod tests {
         );
     }
 
-    /// Mix-Schematic → JSON-Struktur entspricht exakt dem AST
-    /// (Feld-feld, inkl. Enum-Token-Strings und Attribute-Objekt).
+    /// Mixed schematic → JSON structure matches the AST exactly
+    /// (field by field, incl. enum token strings and attributes object).
     #[test]
     fn mixed_schematic_serializes_to_expected_json_shape() {
         let input = [
@@ -513,7 +543,7 @@ mod tests {
         assert_eq!(value, expected);
     }
 
-    /// Fehlende `version`/`sheet` landen als JSON-`null` (nicht abwesend).
+    /// Missing `version`/`sheet` land as JSON `null` (not absent).
     #[test]
     fn missing_optional_fields_serialize_as_null() {
         let s = parse_bytes(b"WIRE 1 2 3 4\n").unwrap();
@@ -521,5 +551,61 @@ mod tests {
             serde_json::from_str(&schematic_to_json(&s).unwrap()).unwrap();
         assert!(value["version"].is_null());
         assert!(value["sheet"].is_null());
+    }
+
+    /// Task 33: `.op` reference case — waveforms in rgspice order
+    /// (all `v(…)` first, then all `i(…)`), exactly one sample each,
+    /// values = rgspice reference (`v(1)=5`, `i(R1)=+5e-3`, `i(V1)=−5e-3`).
+    #[test]
+    fn simulate_op_reference_case() {
+        let json = simulate_op(".op\nR1 1 0 1k\nV1 1 0 5\n").unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert!(value["title"].is_null());
+        assert_eq!(value["warnings"], serde_json::json!([]));
+        let names: Vec<&str> = value["waveforms"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, vec!["v(1)", "v(0)", "i(R1)", "i(V1)"]);
+        fn pts(w: &serde_json::Value) -> &Vec<serde_json::Value> {
+            w["points"].as_array().unwrap()
+        }
+        let waves = value["waveforms"].as_array().unwrap();
+        assert_eq!(pts(&waves[0]), serde_json::json!([5.0]).as_array().unwrap());
+        assert_eq!(pts(&waves[1]), serde_json::json!([0.0]).as_array().unwrap());
+        assert!((pts(&waves[2])[0].as_f64().unwrap() - 5e-3).abs() < 1e-12);
+        assert!((pts(&waves[3])[0].as_f64().unwrap() + 5e-3).abs() < 1e-12);
+    }
+
+    /// Task 33: rgspice errors pass through verbatim as `Error::Simulation`;
+    /// `Display` starts with `simulation: `.
+    #[test]
+    fn simulate_op_passes_rgspice_errors_through() {
+        let err = simulate_op("R1 1 0 1k\n").unwrap_err();
+        match &err {
+            Error::Simulation(msg) => {
+                assert_eq!(msg, "no analysis specified — stage S1 supports only '.op'")
+            }
+            other => panic!("expected Simulation, got {other:?}"),
+        }
+        assert_eq!(
+            err.to_string(),
+            "simulation: no analysis specified — stage S1 supports only '.op'"
+        );
+    }
+
+    /// Task 33: rgspice errors with line info keep ` (line N)`.
+    #[test]
+    fn simulate_op_keeps_line_info() {
+        // `R1 1 0` without a resistance value → rgspice reports the line.
+        let err = simulate_op(".op\nR1 1 0\n").unwrap_err();
+        let msg = match &err {
+            Error::Simulation(msg) => msg,
+            other => panic!("expected Simulation, got {other:?}"),
+        };
+        assert!(msg.contains("(line 2)"), "got: {msg:?}");
+        assert!(err.to_string().starts_with("simulation: "));
     }
 }

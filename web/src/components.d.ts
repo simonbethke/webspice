@@ -7,31 +7,31 @@
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
 export namespace Components {
     /**
-     * App-Wurzel-Element: trägt den Schematic-Viewer.
+     * App root element: hosts the schematic viewer.
      */
     interface AppRoot {
     }
     /**
-     * Schematic-Viewer: `.asc`-Datei laden (Picker/Drag&Drop), parsen via WASM,
-     * als SVG rendern. `.asy`-Symbol-Dateien (Picker/Drag&Drop) ersetzen den
-     * Kurzbibliotheks-Eintrag mit demselben Basenamen (höhere Priorität) und
-     * lösen damit echte Symbol-Geometrien statt Platzhalter-Boxen (docs
-     * „Web-Frontend“). Pan (freies Drag mit Maus/Stift/Touch, primäre
-     * Button, ohne Space; Cursor `grab`→`grabbing`; 1:1 zu jedem
-     * Zoom-Faktor) + Zoom (Wheel um den Cursor, `+`/`−`/`1:1`/`Fit`) über
-     * einen `transform: translate scale` auf `<g class="viewport">`
-     * (Task 17, Space-Gating in Task 19 rückgebaut).
-     * Hinweis: Status/Error-Domänen werden imperativ aktualisiert, nicht über
-     * `@State`. Ein Re-Render würde den imperativ in das `<svg>` gerenderten
-     * Inhalt entfernen (Stencil patcht nur deklarative VNodes); so bleibt das
-     * zuletzt erfolgreiche Rendering bei Fehlern sichtbar.
+     * Schematic viewer: load a `.asc` file (picker/drag & drop), parse via WASM,
+     * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
+     * library entry with the same base name (higher priority) and thus
+     * resolve real symbol geometries instead of placeholder boxes (docs
+     * „Web-Frontend“). Pan (free drag with mouse/stylus/touch, primary
+     * button, no Space; cursor `grab`→`grabbing`; 1:1 at every
+     * zoom factor) + zoom (wheel around the cursor, `+`/`−`/`1:1`/`Fit`) via
+     * a `transform: translate scale` on `<g class="viewport">`
+     * (Task 17; Space gating removed in Task 19).
+     * Note: the status/error domains are updated imperatively, not via
+     * `@State`. A re-render would remove the content rendered imperatively
+     * into the `<svg>` (Stencil only patches declarative VNodes); this keeps
+     * the last successful rendering visible on errors.
      */
     interface SchematicViewer {
     }
 }
 declare global {
     /**
-     * App-Wurzel-Element: trägt den Schematic-Viewer.
+     * App root element: hosts the schematic viewer.
      */
     interface HTMLAppRootElement extends Components.AppRoot, HTMLStencilElement {
     }
@@ -40,19 +40,19 @@ declare global {
         new (): HTMLAppRootElement;
     };
     /**
-     * Schematic-Viewer: `.asc`-Datei laden (Picker/Drag&Drop), parsen via WASM,
-     * als SVG rendern. `.asy`-Symbol-Dateien (Picker/Drag&Drop) ersetzen den
-     * Kurzbibliotheks-Eintrag mit demselben Basenamen (höhere Priorität) und
-     * lösen damit echte Symbol-Geometrien statt Platzhalter-Boxen (docs
-     * „Web-Frontend“). Pan (freies Drag mit Maus/Stift/Touch, primäre
-     * Button, ohne Space; Cursor `grab`→`grabbing`; 1:1 zu jedem
-     * Zoom-Faktor) + Zoom (Wheel um den Cursor, `+`/`−`/`1:1`/`Fit`) über
-     * einen `transform: translate scale` auf `<g class="viewport">`
-     * (Task 17, Space-Gating in Task 19 rückgebaut).
-     * Hinweis: Status/Error-Domänen werden imperativ aktualisiert, nicht über
-     * `@State`. Ein Re-Render würde den imperativ in das `<svg>` gerenderten
-     * Inhalt entfernen (Stencil patcht nur deklarative VNodes); so bleibt das
-     * zuletzt erfolgreiche Rendering bei Fehlern sichtbar.
+     * Schematic viewer: load a `.asc` file (picker/drag & drop), parse via WASM,
+     * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
+     * library entry with the same base name (higher priority) and thus
+     * resolve real symbol geometries instead of placeholder boxes (docs
+     * „Web-Frontend“). Pan (free drag with mouse/stylus/touch, primary
+     * button, no Space; cursor `grab`→`grabbing`; 1:1 at every
+     * zoom factor) + zoom (wheel around the cursor, `+`/`−`/`1:1`/`Fit`) via
+     * a `transform: translate scale` on `<g class="viewport">`
+     * (Task 17; Space gating removed in Task 19).
+     * Note: the status/error domains are updated imperatively, not via
+     * `@State`. A re-render would remove the content rendered imperatively
+     * into the `<svg>` (Stencil only patches declarative VNodes); this keeps
+     * the last successful rendering visible on errors.
      */
     interface HTMLSchematicViewerElement extends Components.SchematicViewer, HTMLStencilElement {
     }
@@ -67,24 +67,24 @@ declare global {
 }
 declare namespace LocalJSX {
     /**
-     * App-Wurzel-Element: trägt den Schematic-Viewer.
+     * App root element: hosts the schematic viewer.
      */
     interface AppRoot {
     }
     /**
-     * Schematic-Viewer: `.asc`-Datei laden (Picker/Drag&Drop), parsen via WASM,
-     * als SVG rendern. `.asy`-Symbol-Dateien (Picker/Drag&Drop) ersetzen den
-     * Kurzbibliotheks-Eintrag mit demselben Basenamen (höhere Priorität) und
-     * lösen damit echte Symbol-Geometrien statt Platzhalter-Boxen (docs
-     * „Web-Frontend“). Pan (freies Drag mit Maus/Stift/Touch, primäre
-     * Button, ohne Space; Cursor `grab`→`grabbing`; 1:1 zu jedem
-     * Zoom-Faktor) + Zoom (Wheel um den Cursor, `+`/`−`/`1:1`/`Fit`) über
-     * einen `transform: translate scale` auf `<g class="viewport">`
-     * (Task 17, Space-Gating in Task 19 rückgebaut).
-     * Hinweis: Status/Error-Domänen werden imperativ aktualisiert, nicht über
-     * `@State`. Ein Re-Render würde den imperativ in das `<svg>` gerenderten
-     * Inhalt entfernen (Stencil patcht nur deklarative VNodes); so bleibt das
-     * zuletzt erfolgreiche Rendering bei Fehlern sichtbar.
+     * Schematic viewer: load a `.asc` file (picker/drag & drop), parse via WASM,
+     * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
+     * library entry with the same base name (higher priority) and thus
+     * resolve real symbol geometries instead of placeholder boxes (docs
+     * „Web-Frontend“). Pan (free drag with mouse/stylus/touch, primary
+     * button, no Space; cursor `grab`→`grabbing`; 1:1 at every
+     * zoom factor) + zoom (wheel around the cursor, `+`/`−`/`1:1`/`Fit`) via
+     * a `transform: translate scale` on `<g class="viewport">`
+     * (Task 17; Space gating removed in Task 19).
+     * Note: the status/error domains are updated imperatively, not via
+     * `@State`. A re-render would remove the content rendered imperatively
+     * into the `<svg>` (Stencil only patches declarative VNodes); this keeps
+     * the last successful rendering visible on errors.
      */
     interface SchematicViewer {
     }
@@ -98,23 +98,23 @@ declare module "@stencil/core" {
     export namespace JSX {
         interface IntrinsicElements {
             /**
-             * App-Wurzel-Element: trägt den Schematic-Viewer.
+             * App root element: hosts the schematic viewer.
              */
             "app-root": LocalJSX.IntrinsicElements["app-root"] & JSXBase.HTMLAttributes<HTMLAppRootElement>;
             /**
-             * Schematic-Viewer: `.asc`-Datei laden (Picker/Drag&Drop), parsen via WASM,
-             * als SVG rendern. `.asy`-Symbol-Dateien (Picker/Drag&Drop) ersetzen den
-             * Kurzbibliotheks-Eintrag mit demselben Basenamen (höhere Priorität) und
-             * lösen damit echte Symbol-Geometrien statt Platzhalter-Boxen (docs
-             * „Web-Frontend“). Pan (freies Drag mit Maus/Stift/Touch, primäre
-             * Button, ohne Space; Cursor `grab`→`grabbing`; 1:1 zu jedem
-             * Zoom-Faktor) + Zoom (Wheel um den Cursor, `+`/`−`/`1:1`/`Fit`) über
-             * einen `transform: translate scale` auf `<g class="viewport">`
-             * (Task 17, Space-Gating in Task 19 rückgebaut).
-             * Hinweis: Status/Error-Domänen werden imperativ aktualisiert, nicht über
-             * `@State`. Ein Re-Render würde den imperativ in das `<svg>` gerenderten
-             * Inhalt entfernen (Stencil patcht nur deklarative VNodes); so bleibt das
-             * zuletzt erfolgreiche Rendering bei Fehlern sichtbar.
+             * Schematic viewer: load a `.asc` file (picker/drag & drop), parse via WASM,
+             * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
+             * library entry with the same base name (higher priority) and thus
+             * resolve real symbol geometries instead of placeholder boxes (docs
+             * „Web-Frontend“). Pan (free drag with mouse/stylus/touch, primary
+             * button, no Space; cursor `grab`→`grabbing`; 1:1 at every
+             * zoom factor) + zoom (wheel around the cursor, `+`/`−`/`1:1`/`Fit`) via
+             * a `transform: translate scale` on `<g class="viewport">`
+             * (Task 17; Space gating removed in Task 19).
+             * Note: the status/error domains are updated imperatively, not via
+             * `@State`. A re-render would remove the content rendered imperatively
+             * into the `<svg>` (Stencil only patches declarative VNodes); this keeps
+             * the last successful rendering visible on errors.
              */
             "schematic-viewer": LocalJSX.IntrinsicElements["schematic-viewer"] & JSXBase.HTMLAttributes<HTMLSchematicViewerElement>;
         }

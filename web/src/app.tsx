@@ -1,7 +1,7 @@
 import { Component, h } from '@stencil/core';
 
 /**
- * App-Wurzel-Element: trägt den Schematic-Viewer.
+ * App root element: hosts the schematic viewer.
  */
 @Component({
   tag: 'app-root',

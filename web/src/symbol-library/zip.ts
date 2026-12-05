@@ -1,53 +1,53 @@
 /**
- * Zip-Reader für die Nutzer-Symbolbibliothek (Task 15, docs
+ * Zip reader for the user symbol library (Task 15, docs
  * „Nutzer-Symbolbibliothek (Web)").
  *
- * Klassisches Zip, im Browser entpackt — **ohne neue npm-Abhängigkeit**:
- * `EOCD` + `Central Directory` werden manuell geparst; Einträge mit
- * Methode 0 (store) oder 8 (deflate) werden über
- * `DecompressionStream('deflate-raw')` entpackt.
- * v1-Grenzen (docs): kein zip64, keine Verschlüsselung, keine Data
- * Descriptors; Einträge mit anderen Methoden (z. B. BZIP2) werden
- * übersprungen und als `unsupported` gezählt.
+ * Classic zip, decompressed in the browser — **without a new npm
+ * dependency**: `EOCD` + `Central Directory` are parsed manually;
+ * entries with method 0 (store) or 8 (deflate) are decompressed via
+ * `DecompressionStream('deflate-raw')`.
+ * v1 limits (docs): no zip64, no encryption, no Data Descriptors;
+ * entries with other methods (e.g. BZIP2) are skipped and counted
+ * as `unsupported`.
  *
- * Fehlendes/ungültiges EOCD bzw. defekte Strukturen werfen einen
- * klaren, abfängbaren `Error` (Viewer → bestehendes Fehler-Panel).
+ * Missing/invalid EOCD or corrupt structures throw a clear,
+ * catchable `Error` (Viewer → existing error panel).
  */
 
 export interface ZipEntry {
-  /** Pfad des Eintrags im Archiv (`/`-getrennt, Verzeichnisse entfallen). */
+  /** Path of the entry in the archive (`/`-separated, directories omitted). */
   name: string;
-  /** Vollständig entpackte Inhalt-Bytes. */
+  /** Fully decompressed content bytes. */
   data: Uint8Array;
 }
 
 export interface ZipReadResult {
-  /** Nicht-Verzeichnis-Einträge mit Methode 0/8, entpackt. */
+  /** Non-directory entries with method 0/8, decompressed. */
   files: ZipEntry[];
-  /** Anzahl übersprungener Einträge mit nicht unterstützter Methode. */
+  /** Number of skipped entries with an unsupported method. */
   unsupported: number;
 }
 
 const LOCAL_HEADER_SIGNATURE = 0x04034b50;
 const CENTRAL_DIRECTORY_SIGNATURE = 0x02014b50;
 const EOCD_SIGNATURE = 0x06054b50;
-/** Minimale EOCD-Größe (ohne Comment). */
+/** Minimal EOCD size (without comment). */
 const EOCD_MIN_SIZE = 22;
-/** EOCD-Comment ist in klassischem Zip maximal 65535 Bytes lang. */
+/** The EOCD comment is at most 65535 bytes long in classic zip. */
 const EOCD_COMMENT_MAX = 0xffff;
-/** Festgröße des Central-Directory-Headers (bis vor dem Dateinamen). */
+/** Fixed size of the Central Directory header (up to before the file name). */
 const CD_HEADER_SIZE = 46;
-/** Festgröße des Local-File-Headers (bis vor dem Dateinamen). */
+/** Fixed size of the Local File header (up to before the file name). */
 const LFH_HEADER_SIZE = 30;
 
 const TEXT_DECODER = new TextDecoder('utf-8');
 
 /**
- * Liest ein klassisches Zip-Archiv und liefert die entpackten
- * Datei-Bytes; Verzeichnis-Einträge (`/`-Suffix) entfallen.
+ * Reads a classic zip archive and returns the decompressed file
+ * bytes; directory entries (`/` suffix) are omitted.
  *
- * @throws `Error` mit klarer Meldung bei fehlendem/ungültigem EOCD
- *         oder defekten Struktur-Records (kein Crash/Uncaught).
+ * @throws `Error` with a clear message on missing/invalid EOCD
+ *         or corrupt structure records (no crash/uncaught).
  */
 export async function readZip(bytes: Uint8Array): Promise<ZipReadResult> {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -78,9 +78,9 @@ export async function readZip(bytes: Uint8Array): Promise<ZipReadResult> {
     const name = decodeName(bytes, cursor + CD_HEADER_SIZE, nameLength);
     cursor += CD_HEADER_SIZE + nameLength + extraLength + commentLength;
 
-    if (name.endsWith('/')) continue; // Verzeichnis-Eintrag: kein Inhalt
+    if (name.endsWith('/')) continue; // Directory entry: no content
     if (method !== 0 && method !== 8) {
-      unsupported += 1; // z. B. BZIP2/Methode 9 → überspringen + zählen (docs)
+      unsupported += 1; // e.g. BZIP2/method 9 → skip + count (docs)
       continue;
     }
     files.push({ name, data: await readEntry(dv, bytes, localOffset, compressedSize, method) });
@@ -88,7 +88,7 @@ export async function readZip(bytes: Uint8Array): Promise<ZipReadResult> {
   return { files, unsupported };
 }
 
-/** Local-File-Header verifizieren, Datenbereich lesen, bei Bedarf entpacken. */
+/** Verify the Local File header, read the data area, decompress if needed. */
 async function readEntry(
   dv: DataView,
   bytes: Uint8Array,
@@ -111,15 +111,17 @@ async function readEntry(
 }
 
 /**
- * Deflate-Raw-Stream via `DecompressionStream` entpacken (Methode 8).
- * Chunks werden direkt aus dem `ReadableStream` gelesen, statt über
- * `new Response(stream).arrayBuffer()` — so funktioniert der Entpacker
- * auch in Test-Umgebungen, wo `Response` nur teilweise mocked ist.
+ * Decompress a raw deflate stream via `DecompressionStream` (method 8).
+ * Chunks are read directly from the `ReadableStream` instead of via
+ * `new Response(stream).arrayBuffer()` — this way the decompressor
+ * also works in test environments where `Response` is only partially mocked.
  */
 async function decompressRaw(raw: Uint8Array): Promise<Uint8Array> {
   try {
     const decompressor = new DecompressionStream('deflate-raw');
-    const stream = new Blob([raw]).stream().pipeThrough(decompressor);
+    // `new Uint8Array(raw)`: fresh `ArrayBuffer` backend, so that the
+    // TS-5.9 type `Uint8Array<ArrayBuffer>` is valid as a `BlobPart`.
+    const stream = new Blob([new Uint8Array(raw)]).stream().pipeThrough(decompressor);
     const reader = stream.getReader();
     const chunks: Uint8Array[] = [];
     let total = 0;
@@ -144,8 +146,8 @@ async function decompressRaw(raw: Uint8Array): Promise<Uint8Array> {
 }
 
 /**
- * EOCD suchen: Signatur-Scan der letzten (22 + 65535) Bytes
- * (klassisches Zip, max. Comment-Länge). Rückgabe: Offset oder `-1`.
+ * Find EOCD: signature scan of the last (22 + 65535) bytes
+ * (classic zip, max. comment length). Returns: offset or `-1`.
  */
 function findEocd(dv: DataView): number {
   const end = dv.byteLength;
@@ -158,7 +160,7 @@ function findEocd(dv: DataView): number {
   return -1;
 }
 
-/** UTF-8-Dateiname aus dem Record lesen (Grenzen geprüft). */
+/** Read the UTF-8 file name from the record (bounds checked). */
 function decodeName(bytes: Uint8Array, start: number, length: number): string {
   const safeStart = Math.max(0, start);
   const safeEnd = Math.min(bytes.byteLength, start + length);

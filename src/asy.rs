@@ -1,13 +1,13 @@
-//! Parser für LTspice-`.asy`-Symboldefinitionsdateien (Task 09).
+//! Parser for LTspice `.asy` symbol definition files (Task 09).
 //!
-//! Geparst werden `Version`, `SYMBOLTYPE`, `SYMATTR`, `WINDOW`, `LINE`,
-//! `RECTANGLE`, `CIRCLE`, `ARC`, `TEXT`, `PIN`, `PINATTR` in [AsySymbol];
-//! unbekannte Zeilen (z. B. `DRAW`, `ATTRDEF`, `SYMKEY`, `IOPIN`) werden
-//! stillschweigend ignoriert — es gibt **keine** Roundtrip-Variante für
-//! `.asy`-Dateien (im Gegensatz zu `.asc`).
+//! Parses `Version`, `SYMBOLTYPE`, `SYMATTR`, `WINDOW`, `LINE`,
+//! `RECTANGLE`, `CIRCLE`, `ARC`, `TEXT`, `PIN`, `PINATTR` into [AsySymbol];
+//! unknown lines (e.g. `DRAW`, `ATTRDEF`, `SYMKEY`, `IOPIN`) are silently
+//! ignored — there is **no** roundtrip variant for `.asy` files (unlike
+//! `.asc`).
 //!
-//! Vertrag: `docs/documentation.md`, Abschnitt „Symbol-Rendering (.asy)";
-//! Format-Basis `ltspice_asy_specification.md`.
+//! Contract: `docs/documentation.md`, section "Symbol-Rendering (.asy)";
+//! format basis: `ltspice_asy_specification.md`.
 
 use std::collections::HashMap;
 
@@ -16,69 +16,69 @@ use serde::Serialize;
 use crate::error::Error;
 use crate::model::{GraphicPrimitive, WindowSpec};
 
-/// Ein komplett geparstes LTspice-Symbol (`.asy`-Datei).
+/// A fully parsed LTspice symbol (`.asy` file).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AsySymbol {
-    /// Versions-String aus der Pflicht-`Version`-Zeile (z. B. `"4"`).
+    /// Version string from the mandatory `Version` line (e.g. `"4"`).
     pub version: String,
-    /// Token der `SYMBOLTYPE`-Zeile (`"CELL"`/`"BLOCK"`, verbatim);
-    /// `None`, wenn keine `SYMBOLTYPE`-Zeile vorhanden ist.
+    /// Token from the `SYMBOLTYPE` line (`"CELL"`/`"BLOCK"`, verbatim);
+    /// `None` if no `SYMBOLTYPE` line is present.
     #[serde(rename = "symbolType")]
     pub symbol_type: Option<String>,
-    /// `SYMATTR`-Key→Wert (Doppelungen: letzter Wert gewinnt).
+    /// `SYMATTR` key→value (duplicates: last value wins).
     pub properties: HashMap<String, String>,
-    /// `WINDOW`-Zeilen (Sichtbarkeits-Slots).
+    /// `WINDOW` lines (visibility slots).
     pub windows: Vec<WindowSpec>,
-    /// Grafische Primitive (`LINE`, `RECTANGLE`, `CIRCLE`, `ARC`).
+    /// Graphic primitives (`LINE`, `RECTANGLE`, `CIRCLE`, `ARC`).
     pub graphics: Vec<GraphicPrimitive>,
-    /// Textzeilen (`TEXT`).
+    /// Text lines (`TEXT`).
     pub texts: Vec<AsyText>,
-    /// Pin-Definitionen (`PIN`) inkl. gebundener `PINATTR`-Eigenschaften.
+    /// Pin definitions (`PIN`) including bound `PINATTR` properties.
     pub pins: Vec<AsyPin>,
 }
 
-/// Eine `TEXT`-Zeile aus einer `.asy`-Datei.
+/// A `TEXT` line from a `.asy` file.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AsyText {
     /// Position X.
     pub x: i32,
     /// Position Y.
     pub y: i32,
-    /// Ausrichtung verbatim (`Left`, `Center`, `Right`, …);
-    /// bei der tolerierten Kurzform leer.
+    /// Justification verbatim (`Left`, `Center`, `Right`, …);
+    /// empty for the tolerated short form.
     pub justification: String,
-    /// Der vollständige Text bis Zeilenende (verbatim).
+    /// The full text up to end of line (verbatim).
     pub text: String,
 }
 
-/// Eine `PIN`-Zeile aus einer `.asy`-Datei inkl. `PINATTR`-Eigenschaften.
+/// A `PIN` line from a `.asy` file including `PINATTR` properties.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AsyPin {
     /// Position X.
     pub x: i32,
     /// Position Y.
     pub y: i32,
-    /// Ausrichtung verbatim (Korpus nutzt meist `NONE`).
+    /// Justification verbatim (the corpus mostly uses `NONE`).
     pub justification: String,
-    /// Pin-Offset.
+    /// Pin offset.
     pub offset: i32,
-    /// Optionaler Pin-Name verbatim (z. B. `+`, `-`, `NC+`);
-    /// `None`, wenn die `PIN`-Zeile keinen Namen hatte.
+    /// Optional pin name verbatim (e.g. `+`, `-`, `NC+`);
+    /// `None` if the `PIN` line had no name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// `PINATTR`-Key→Wert (Doppelungen: letzter Wert gewinnt).
+    /// `PINATTR` key→value (duplicates: last value wins).
     pub properties: HashMap<String, String>,
 }
 
-/// Wandelt die Sequenz `(Zeilennummer, Zeile)` in ein [AsySymbol] um.
+/// Converts the sequence `(line number, line)` into an [AsySymbol].
 ///
-/// Regeln (siehe `docs/documentation.md`, „Symbol-Rendering (.asy)"):
-/// - Schlüsselwörter sind case-insensitiv.
-/// - Die erste nicht-leere Zeile muss `Version <n>` sein, sonst
-///   [Error::MissingVersion] (leere Datei: Zeile 1).
-/// - `PINATTR` bindet an den zuletzt definierten `PIN`, sonst
+/// Rules (see `docs/documentation.md`, „Symbol-Rendering (.asy)"):
+/// - Keywords are case-insensitive.
+/// - The first non-empty line must be `Version <n>`, otherwise
+///   [Error::MissingVersion] (empty file: line 1).
+/// - `PINATTR` binds to the most recently defined `PIN`, otherwise
 ///   [Error::OrphanedPinAttr].
-/// - Unbekannte Zeilen werden stillschweigend ignoriert.
+/// - Unknown lines are silently ignored.
 pub(crate) fn parse_asy_lines<I>(lines: I) -> Result<AsySymbol, Error>
 where
     I: IntoIterator<Item = (usize, String)>,
@@ -96,10 +96,10 @@ where
     for (line_no, line) in lines {
         let mut tokens = line.split_whitespace();
         let Some(word) = tokens.next() else {
-            continue; // leere Zeile
+            continue; // empty line
         };
         if !version_seen {
-            // Die erste nicht-leere Zeile muss `Version <n>` sein.
+            // The first non-empty line must be `Version <n>`.
             if !word.eq_ignore_ascii_case("Version") {
                 return Err(Error::MissingVersion { line: line_no });
             }
@@ -144,12 +144,12 @@ where
                 sym.properties.insert(key, value);
             }
             "window" => {
-                // `WINDOW <index> <x> <y> <just> [<n>]`: wie in `.asc`
-                // (4 oder 5 Argumente). Das fünfte Feld ist die
-                // LTspice-Textgröße; in `.asy` darf es fehlen (einzig im
-                // Korpus `sym/…/WL-SIRW.asy`) — dann gilt das KiCad-
-                // "Font Size Mapping"-Äquivalent: Größe 0 → `2`, daher
-                // Default `visible: 2` (Korpus-Konvention `2`; `just` ∈
+                // `WINDOW <index> <x> <y> <just> [<n>]`: as in `.asc`
+                // (4 or 5 arguments). The fifth field is the LTspice text
+                // size; in `.asy` it may be missing (only in the corpus
+                // `sym/…/WL-SIRW.asy`) — then the KiCad "Font Size Mapping"
+                // equivalent applies: size 0 → `2`, hence default
+                // `visible: 2` (corpus convention `2`; `just` ∈
                 // Left/Center/Top/Bottom/Right, `n` ∈ 0..=5).
                 let args: Vec<&str> = tokens.collect();
                 if args.len() < 4 {
@@ -253,10 +253,10 @@ where
                 }
                 let x = int32(line_no, "x", args[0])?;
                 let y = int32(line_no, "y", args[1])?;
-                // Formen: 3 Argumente = tolerierte Kurzform `<x> <y>
-                // <text…>`; 4 Argumente = Volle Form, falls das 4. Argument
-                // eine Größe (`n`) ist — sonst Kurzform; ≥ 5 Argumente =
-                // Volle Form `<x> <y> <just> <n> <text…>`.
+                // Forms: 3 arguments = tolerated short form `<x> <y>
+                // <text…>`; 4 arguments = full form if the 4th argument is a
+                // size (`n`) — otherwise short form; ≥ 5 arguments = full
+                // form `<x> <y> <just> <n> <text…>`.
                 let short = match args.len() {
                     3 => true,
                     4 => args[3].parse::<i32>().is_err(),
@@ -275,8 +275,8 @@ where
                         text: text.to_string(),
                     });
                 } else {
-                    // Volle Form `<x> <y> <just> <n> <text…>`;
-                    // die Größe `<n>` wird gelesen, aber nicht abgelegt.
+                    // Full form `<x> <y> <just> <n> <text…>`; the size
+                    // `<n>` is parsed but not stored.
                     let justification = args[2].to_string();
                     int32(line_no, "n", args[3])?;
                     if args.len() < 5 {
@@ -337,8 +337,8 @@ where
                 };
                 pin.properties.insert(key, value);
             }
-            // Unbekannte Zeilen (DRAW, ATTRDEF, SYMKEY, IOPIN, …) werden
-            // stillschweigend ignoriert — keine Roundtrip-Variante für `.asy`.
+            // Unknown lines (DRAW, ATTRDEF, SYMKEY, IOPIN, …) are silently
+            // ignored — no roundtrip variant for `.asy`.
             _ => {}
         }
     }
@@ -348,7 +348,7 @@ where
     Ok(sym)
 }
 
-/// Liest das Pflicht-Argument einer `Version`-Zeile (exakt 1 Token).
+/// Reads the mandatory argument of a `Version` line (exactly 1 token).
 fn version_arg<'a>(
     line_no: usize,
     mut tokens: impl Iterator<Item = &'a str>,
@@ -370,12 +370,11 @@ fn version_arg<'a>(
     Ok(arg.to_string())
 }
 
-/// Zerlegt `<keyword> <key> <value…>` in Key und Wert (beide verbatim;
-/// der Wert stammt aus der Originalzeile, damit innere Leerzeichen
-/// erhalten bleiben).
+/// Splits `<keyword> <key> <value…>` into key and value (both verbatim;
+/// the value comes from the original line so inner whitespace is preserved).
 fn key_value(line_no: usize, keyword: &'static str, line: &str) -> Result<(String, String), Error> {
-    // Das Keyword-Match garantiert, dass die (ge-trimhte) Zeile mit
-    // dem Keyword beginnt (case-insensitiv).
+    // The keyword match guarantees that the (trimmed) line starts with the
+    // keyword (case-insensitive).
     let trimmed = line.trim_start();
     let rest = trimmed
         .get(keyword.len()..)
@@ -392,10 +391,10 @@ fn key_value(line_no: usize, keyword: &'static str, line: &str) -> Result<(Strin
     Ok((rest[..idx].to_string(), rest[idx..].trim().to_string()))
 }
 
-/// Liefert den Zeilen-Rest nach den ersten `n` Tokens, vorne und hinten
-/// getrimmt; innere Leerzeichen bleiben erhalten.
+/// Returns the rest of the line after the first `n` tokens, trimmed at the
+/// front and back; inner whitespace is preserved.
 ///
-/// Liefert `None`, wenn die Zeile weniger als `n` nicht-leere Tokens hat.
+/// Returns `None` if the line has fewer than `n` non-empty tokens.
 fn payload_after(line: &str, n: usize) -> Option<&str> {
     let mut rest = line.trim_start();
     for _ in 0..n {
@@ -409,13 +408,13 @@ fn payload_after(line: &str, n: usize) -> Option<&str> {
     Some(rest.trim_end())
 }
 
-/// Parst `<style> <Koordinaten…> [width]` für die grafischen Tokens
-/// (`LINE`, `RECTANGLE`, `CIRCLE`, `ARC`) in `.asy`-Dateien.
+/// Parses `<style> <coordinates…> [width]` for the graphic tokens
+/// (`LINE`, `RECTANGLE`, `CIRCLE`, `ARC`) in `.asy` files.
 ///
-/// Stil-Tokens: `Normal` und `Wide` (→ `LineStyle::Bold`); `Dotted`/`Dashed`
-/// werden in `.asy` abgelehnt ([Error::InvalidToken]). Das optionale
-/// numerische Schluss-Argument ist die `width`; ein zweites zusätzliches
-/// Token ist [Error::UnexpectedToken].
+/// Style tokens: `Normal` and `Wide` (→ `LineStyle::Bold`); `Dotted`/`Dashed`
+/// are rejected in `.asy` ([Error::InvalidToken]). The optional numeric
+/// trailing argument is the `width`; a second extra token is
+/// [Error::UnexpectedToken].
 fn graphic_args(
     line_no: usize,
     keyword: &'static str,
@@ -424,7 +423,7 @@ fn graphic_args(
 ) -> Result<(crate::model::LineStyle, [i32; 8], Option<i32>), Error> {
     let base = 1 + n_coords;
     if args.len() > base + 1 {
-        // `args.len() > base + 1` → Index `base + 1` ist gültig.
+        // `args.len() > base + 1` → index `base + 1` is valid.
         return Err(Error::UnexpectedToken {
             line: line_no,
             expected: String::from("end of line"),
@@ -471,9 +470,9 @@ fn graphic_args(
     Ok((style, coords, width))
 }
 
-/// Parst ein Koordinaten-/Größen-Argument als `i32`.
+/// Parses a coordinate/size argument as `i32`.
 ///
-/// Parse- und Range-Fehler werden zu [Error::InvalidNumber] umgewandelt.
+/// Parse and range errors are converted to [Error::InvalidNumber].
 fn int32(line: usize, field: &str, tok: &str) -> Result<i32, Error> {
     tok.parse::<i32>().map_err(|_| Error::InvalidNumber {
         line,
@@ -487,7 +486,7 @@ mod tests {
     use super::*;
     use crate::model::LineStyle;
 
-    /// Erzeugt die `(Zeilennummer, Zeile)`-Paare eines Eingabe-Strings.
+    /// Produces the `(line number, line)` pairs of an input string.
     fn lines_of<'a>(input: &'a str) -> impl Iterator<Item = (usize, String)> + 'a {
         input
             .split('\n')
@@ -495,12 +494,12 @@ mod tests {
             .map(|(i, l)| (i + 1, l.to_string()))
     }
 
-    /// Parst einen String direkt zu einem [AsySymbol] (Testkürzel).
+    /// Parses a string directly into an [AsySymbol] (test shortcut).
     fn parse(input: &str) -> Result<AsySymbol, Error> {
         parse_asy_lines(lines_of(input))
     }
 
-    /// Die erste nicht-leere Zeile muss `Version` sein (leere Datei: Zeile 1).
+    /// The first non-empty line must be `Version` (empty file: line 1).
     #[test]
     fn missing_version_is_an_error() {
         let err = parse("").unwrap_err();
@@ -509,12 +508,12 @@ mod tests {
         assert!(matches!(err, Error::MissingVersion { line: 1 }));
         let err = parse("SYMATTR Value 1k").unwrap_err();
         assert!(matches!(err, Error::MissingVersion { line: 1 }));
-        // Erste nicht-leere Zeile auf Zeile 3 → Fehler auf Zeile 3.
+        // First non-empty line on line 3 → error on line 3.
         let err = parse("\n\nSYMATTR Value 1k").unwrap_err();
         assert!(matches!(err, Error::MissingVersion { line: 3 }));
     }
 
-    /// `Version` mit abweichender Argumentanzahl → Fehlereignisse.
+    /// `Version` with a differing argument count → error cases.
     #[test]
     fn version_arg_count_is_enforced() {
         let err = parse("VERSION").unwrap_err();
@@ -523,7 +522,7 @@ mod tests {
         assert!(matches!(err, Error::UnexpectedToken { line: 1, .. }));
     }
 
-    /// `SYMBOLTYPE`: nur `CELL`/`BLOCK` (case-insensitiv, verbatim).
+    /// `SYMBOLTYPE`: only `CELL`/`BLOCK` (case-insensitive, verbatim).
     #[test]
     fn symboltype_is_cell_or_block() {
         assert_eq!(
@@ -549,7 +548,7 @@ mod tests {
         assert!(matches!(err, Error::UnexpectedToken { line: 2, .. }));
     }
 
-    /// `SYMATTR` speichert Key→Wert verbatim; letzter Wert gewinnt.
+    /// `SYMATTR` stores key→value verbatim; last value wins.
     #[test]
     fn symattr_properties() {
         let s =
@@ -565,8 +564,8 @@ mod tests {
         assert!(matches!(err, Error::MissingField { line: 2, .. }));
     }
 
-    /// `WINDOW <index> <x> <y> <just> <n>`: exakt 5 Argumente wie in `.asc`;
-    /// `(just)` kommt als `name`, `(n)` verbatim nach `visible`.
+    /// `WINDOW <index> <x> <y> <just> <n>`: exactly 5 arguments as in `.asc`;
+    /// `(just)` arrives as `name`, `(n)` verbatim into `visible`.
     #[test]
     fn window_parses_five_tokens() {
         let s = parse("Version 4\nWINDOW 0 31 40 Left 2\nWINDOW 39 -64 64 Center 1\n").unwrap();
@@ -604,10 +603,10 @@ mod tests {
         assert!(matches!(err, Error::InvalidNumber { line: 2, .. }));
     }
 
-    /// `.asy`-`WINDOW` darf das Größenfeld `<n>` weglassen (einzige
-    /// Korpus-Ausnahme `sym/…/WL-SIRW.asy`): 4 Argumente → `visible`
-    /// Default `2` (KiCad "Font Size Mapping": `.asy`-Größe 0 gilt als 2).
-    /// (3- und 6+/Feld-Fehlerfälle: `window_parses_five_tokens`.)
+    /// `.asy`-`WINDOW` may omit the size field `<n>` (the only corpus
+    /// exception `sym/…/WL-SIRW.asy`): 4 arguments → `visible` default
+    /// `2` (KiCad "Font Size Mapping": `.asy` size 0 counts as 2).
+    /// (3- and 6+/missing-field error cases: `window_parses_five_tokens`.)
     #[test]
     fn window_four_args_defaults_visible_two() {
         let s = parse("Version 4\nWINDOW 0 17 -44 Left\n").unwrap();
@@ -623,8 +622,8 @@ mod tests {
         );
     }
 
-    /// Grafische Primitive: `Normal` + `Wide` (→ `Bold`); `Dotted`/`Dashed`
-    /// werden abgelehnt.
+    /// Graphic primitives: `Normal` + `Wide` (→ `Bold`); `Dotted`/`Dashed`
+    /// are rejected.
     #[test]
     fn graphics_styles() {
         for (tok, style) in [("Normal", LineStyle::Normal), ("Wide", LineStyle::Bold)] {
@@ -647,7 +646,7 @@ mod tests {
         }
     }
 
-    /// Optionales `width`-Schlussargument wird als `flag` abgelegt.
+    /// The optional trailing `width` argument is stored as `flag`.
     #[test]
     fn graphics_width_flag_is_kept() {
         let s = parse("Version 4\nLINE Normal 1 2 3 4 2\nARC Wide 1 2 3 4 5 6 7 8 1\n").unwrap();
@@ -684,7 +683,7 @@ mod tests {
         assert!(matches!(err, Error::InvalidNumber { line: 2, .. }));
     }
 
-    /// `TEXT` voll: just + n (werde) + Text verbatim (innere Leerzeichen).
+    /// `TEXT` full form: just + n (parsed) + text verbatim (inner whitespace).
     #[test]
     fn text_full_form() {
         let s = parse("Version 4\nTEXT 16 40 Left 4 hello   world !dir").unwrap();
@@ -697,7 +696,7 @@ mod tests {
                 text: "hello   world !dir".to_string()
             }]
         );
-        // Tolerierte Kurzform `<x> <y> <text…>` (just = leer).
+        // Tolerated short form `<x> <y> <text…>` (just = empty).
         let s = parse("Version 4\nTEXT 5 20 a label").unwrap();
         assert_eq!(
             s.texts,
@@ -708,7 +707,7 @@ mod tests {
                 text: "a label".to_string()
             }]
         );
-        // Drei-Argumente-Kurzform.
+        // Three-argument short form.
         let s = parse("Version 4\nTEXT 30 40 hello world").unwrap();
         assert_eq!(s.texts[0].text, "hello world");
         let err = parse("Version 4\nTEXT 1 2").unwrap_err();
@@ -719,7 +718,7 @@ mod tests {
         assert!(matches!(err, Error::InvalidNumber { line: 2, .. }));
     }
 
-    /// `PIN` mit und ohne Name; `+`/`-`/`NC+` verbatim; genau 4/5 Argumente.
+    /// `PIN` with and without name; `+`/`-`/`NC+` verbatim; exactly 4/5 arguments.
     #[test]
     fn pin_with_and_without_name() {
         let s = parse("Version 4\nPIN -5 20 NONE 0 +\nPIN 5 20 NC+ 4 -\nPIN 0 0 NONE 0\n").unwrap();
@@ -760,8 +759,8 @@ mod tests {
         assert!(matches!(err, Error::InvalidNumber { line: 2, .. }));
     }
 
-    /// `PINATTR` bindet an den letzten Pin; Duplikate: letzter gewinnt;
-    /// ohne Pin → [Error::OrphanedPinAttr] mit Zeilennummer.
+    /// `PINATTR` binds to the last pin; duplicates: last wins;
+    /// without pin → [Error::OrphanedPinAttr] with line number.
     #[test]
     fn pinattr_binds_to_last_pin() {
         let s = parse(
@@ -788,7 +787,7 @@ mod tests {
         assert!(matches!(err, Error::MissingField { line: 3, .. }));
     }
 
-    /// Unbekannte Zeilen (DRAW, ATTRDEF, SYMKEY, IOPIN, …) → ignoriert.
+    /// Unknown lines (DRAW, ATTRDEF, SYMKEY, IOPIN, …) → ignored.
     #[test]
     fn unknown_lines_are_ignored() {
         let s = parse(
@@ -806,7 +805,7 @@ mod tests {
         assert!(s.pins.len() == 1);
     }
 
-    /// Schlüsselwörter sind case-insensitiv.
+    /// Keywords are case-insensitive.
     #[test]
     fn keywords_are_case_insensitive() {
         let s = parse("VERSION 4\nsymboltype CELL\nline normal 0 0 1 1\npin 5 2 none 0").unwrap();
@@ -817,7 +816,7 @@ mod tests {
         assert_eq!(s.pins[0].justification, "none");
     }
 
-    /// Vollständige synthetische Datei: alle Felder zusammen.
+    /// Complete synthetic file: all fields together.
     #[test]
     fn full_synthetic_file() {
         let s = parse(
@@ -844,7 +843,7 @@ mod tests {
         assert_eq!(s.texts[0].text, "1kΩ");
         assert_eq!(s.pins.len(), 2);
         assert!(s.pins[0].name.is_some());
-        // `PINATTR` bindet an den letzten `PIN` (hier: Pin 0).
+        // `PINATTR` binds to the last `PIN` (here: pin 0).
         assert!(s.pins[0].properties.contains_key("SPICEORDER"));
         assert!(!s.pins[1].properties.contains_key("SPICEORDER"));
     }

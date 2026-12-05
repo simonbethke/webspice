@@ -1,16 +1,16 @@
 /**
- * Deployment-Guard (docs Sektion „Deployment", Task 12): die Site wird
- * über GitHub Pages unter dem Subpath `/<user>/<repo>/` ausgeliefert,
- * darf daher in `index.html` keine absoluten Ressourcen-Referenzen
- * (`src="/…"`, `href="/…"`, `url(/…)`) enthalten — nur relative Pfade.
+ * Deployment guard (docs section "Deployment", Task 12): the site is
+ * served via GitHub Pages under the subpath `/<user>/<repo>/`, so it
+ * must not contain any absolute resource references in `index.html`
+ * (`src="/…"`, `href="/…"`, `url(/…)`) — only relative paths.
  */
 import * as fs from 'fs';
 import * as path from 'path';
 
-// __dirname = web/src/  =>  index.html liegt um eine Ebene höher (web/index.html)
+// __dirname = web/src/  =>  index.html is one level up (web/index.html)
 const INDEX_HTML = path.join(__dirname, '..', 'index.html');
 
-/** Fängt absolut referenzierte Ressourcen in HTML/CSS-Attributen. */
+/** Catches absolutely referenced resources in HTML/CSS attributes. */
 function absoluteResourceRefs(html: string): string[] {
   const patterns = [
     /src\s*=\s*["']\/[^"'>\s]*["']/g,

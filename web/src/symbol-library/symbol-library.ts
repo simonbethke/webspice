@@ -1,62 +1,104 @@
 /**
- * Orchestrierung der Nutzer-Symbolbibliothek (Task 15, docs
+ * Orchestration of the user symbol library (Task 15, docs
  * „Nutzer-Symbolbibliothek (Web)" → „Import-Semantik (`symbol-library.ts`)").
  *
- * Import-Quellen: lokales Verzeichnis (File System Access API), Zip-Archiv
- * oder JSON-Bibliotheks-Archiv (Task 27, `archive.ts`). Pro Datei mit
- * Endung `.asy` (case-insensitive) wird bei Import über die WASM-API
- * `parseAsy()` geparst; defekte oder fremde Dateien/Einträge werden
- * übersprungen und in `skipped` gezählt (kein harter Fehler — reale
- * Korpora können defekte Dateien enthalten).
+ * Import sources: local directory (File System Access API), zip archive
+ * or JSON library archive (Task 27, `archive.ts`). Each file with the
+ * `.asy` extension (case-insensitive) is parsed at import time via the
+ * WASM API `parseAsy()`; broken or foreign files/entries are skipped
+ * and counted in `skipped` (no hard error — real corpora may contain
+ * broken files). Task 32: additionally, LTspice **model files** are
+ * captured verbatim (`lib/cmp/`, `lib/sub/`, top level, `lib/sim/`;
+ * see docs „Modelldateien (Task 32)").
  *
- * Das Ergebnis ist ein **Merge (Upsert nach Name)** in IndexedDB (`idb.ts`,
- * Task 27); danach `navigator.storage.persist()` (best-effort, docs „Cache").
+ * The result is a **merge (upsert by name)** in IndexedDB (`idb.ts`,
+ * Task 27); afterwards `navigator.storage.persist()` (best-effort, docs „Cache").
  */
 
 import { AsySymbol } from '../types/ast';
 import { parseAsy } from '../wasm';
-import { archiveToSymbols } from './archive';
-import { LibraryMeta, StoredSymbol, mergeLibrary } from './idb';
+import { archiveToLibrary } from './archive';
+import { LibraryMeta, StoredModel, StoredSymbol, mergeLibrary } from './idb';
 import { readZip } from './zip';
 
 const TEXT_DECODER = new TextDecoder('utf-8');
-/** Endung `.asy` (case-insensitive; docs „Quellen (Import)"). */
+/** `.asy` extension (case-insensitive; docs „Quellen (Import)"). */
 const ASY_EXT = /\.asy$/i;
+/** Model extensions in `lib/cmp/` (docs „Modelldateien (Task 32)"). */
+const CMP_MODEL_EXTS = new Set(['dio', 'bjt', 'jft', 'mos', 'res', 'cap', 'ind', 'bead']);
+/** Model extensions in `lib/sub/` (docs „Modelldateien (Task 32)"). */
+const SUB_MODEL_EXTS = new Set(['sub', 'lib', 'mod', 'cir']);
+/** Top level (Task 32): union of cmp and sub extensions (project-local, next to the `.asc`). */
+const TOP_MODEL_EXTS = new Set([...CMP_MODEL_EXTS, ...SUB_MODEL_EXTS]);
+/** Simulation model extensions in `lib/sim/` (bugfix 2026-12-05: block symbol plans like `pot_log.asc`). */
+const SIM_MODEL_EXTS = new Set(['asc']);
 /** `meta.schemaVersion` (docs „Cache (IndexedDB, `idb.ts`)"). */
 const SCHEMA_VERSION = 1;
+/** Task 36: yield to the event loop after every N processed `.asy` files (UI render). */
+const PROGRESS_YIELD_EVERY = 20;
 
-/**
- * Importiert die Dateien eines lokal gepickten Verzeichnisses
- * (rekursiv, nur `.asy` wird geparst) als **Merge** in die Bibliothek
- * (Task 27; gleiche Namen überschreiben, der Rest bleibt erhalten).
- * `total` zählt alle erfassten Dateien (inkl. Fremde-Dateien).
- *
- * @returns `meta` (Lauf-Statistik; in IDB gespeichert)
- */
-export async function importFromDirectory(dir: FileSystemDirectoryHandle): Promise<LibraryMeta> {
-  const source = dir.name;
-  const importedAt = Date.now();
-  const files: File[] = [];
-  await collectFiles(dir, files);
-  const byName = new Map<string, StoredSymbol>();
-  for (const file of files) {
-    if (!ASY_EXT.test(file.name)) continue;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const stored = await parseStoredSymbol(file.name, bytes, source, importedAt);
-    if (stored !== null) byName.set(stored.name, stored);
-  }
-  return commitLibrary([...byName.values()], metaFor(source, importedAt, files.length, byName.size));
+/** Task 36: wait for one UI frame (rAF, fallback `setTimeout` 0). */
+function yieldToUi(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => resolve());
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
 }
 
 /**
- * Importiert die `.asy`-Einträge eines Zip-Archivs (Methoden store/deflate,
- * verschachtelte Pfade, `zip.ts`) als **Merge** in die Bibliothek (Task 27;
- * gleiche Namen überschreiben, der Rest bleibt erhalten). Nicht
- * unterstützte Methoden (`unsupported`) und Fremde-Dateien zählen nach
- * `skipped`; fehlendes/ungültiges EOCD wirft einen klaren, abfängbaren
- * `Error` (Viewer → bestehendes Fehler-Panel).
+ * Imports the files of a locally picked directory
+ * (recursively; `.asy` is parsed, model files verbatim, Task 32)
+ * as a **merge** into the library (Task 27; same names overwrite,
+ * everything else is kept). `total` (in `meta`) counts all captured
+ * files (including foreign files).
  *
- * @returns `meta` (Lauf-Statistik; in IDB gespeichert)
+ * Task 36: optional progress callback `onProgress(done, total)` —
+ * called after each processed `.asy` file (`total` = number of
+ * found `.asy` files); yields to the event loop regularly so the UI
+ * (wizard progress bar) can render.
+ *
+ * @returns `meta` (run statistics incl. `models`; stored in IDB)
+ */
+export async function importFromDirectory(
+  dir: FileSystemDirectoryHandle,
+  onProgress?: (done: number, total: number) => void,
+): Promise<LibraryMeta> {
+  const source = dir.name;
+  const importedAt = Date.now();
+  const entries: CollectedEntry[] = [];
+  await collectEntries(dir, '', entries);
+  const asyEntries = entries.filter((entry) => ASY_EXT.test(entry.name));
+  const byName = new Map<string, StoredSymbol>();
+  let done = 0;
+  for (const entry of asyEntries) {
+    const bytes = new Uint8Array(await entry.file.arrayBuffer());
+    const stored = await parseStoredSymbol(entry.name, bytes, source, importedAt);
+    if (stored !== null) byName.set(stored.name, stored);
+    done += 1;
+    onProgress?.(done, asyEntries.length);
+    if (done % PROGRESS_YIELD_EVERY === 0) await yieldToUi();
+  }
+  const models = await collectModels(entries, source, importedAt);
+  return commitLibrary(
+    [...byName.values()],
+    models,
+    metaFor(source, importedAt, entries.length, byName.size, models.length),
+  );
+}
+
+/**
+ * Imports the `.asy` entries **as well as** the model files (Task 32,
+ * by entry path) of a zip archive (store/deflate methods,
+ * nested paths, `zip.ts`) as a **merge** into the library
+ * (Task 27; same names overwrite, everything else is kept).
+ * Unsupported methods (`unsupported`) and foreign files count
+ * towards `skipped`; missing/invalid EOCD throws a clear,
+ * catchable `Error` (Viewer → existing error panel).
+ *
+ * @returns `meta` (run statistics incl. `models`; stored in IDB)
  */
 export async function importFromZip(file: File): Promise<LibraryMeta> {
   const source = file.name;
@@ -64,42 +106,58 @@ export async function importFromZip(file: File): Promise<LibraryMeta> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const { files: entries, unsupported } = await readZip(bytes);
   const byName = new Map<string, StoredSymbol>();
+  const candidates: ModelCandidate[] = [];
   for (const entry of entries) {
-    if (!ASY_EXT.test(entry.name)) continue;
-    const stored = await parseStoredSymbol(entry.name, entry.data, source, importedAt);
-    if (stored !== null) byName.set(stored.name, stored);
+    const rel = normalizeRelPath(entry.name);
+    if (ASY_EXT.test(rel)) {
+      const stored = await parseStoredSymbol(rel, entry.data, source, importedAt);
+      if (stored !== null) byName.set(stored.name, stored);
+    } else {
+      const section = modelSection(rel);
+      if (section !== null) {
+        candidates.push({ section, key: modelNameKey(rel), data: entry.data });
+      }
+    }
   }
+  const models = collectModelsFromData(candidates, source, importedAt);
   const total = entries.length + unsupported;
-  return commitLibrary([...byName.values()], metaFor(source, importedAt, total, byName.size));
+  return commitLibrary(
+    [...byName.values()],
+    models,
+    metaFor(source, importedAt, total, byName.size, models.length),
+  );
 }
 
 /**
- * Importiert ein JSON-Bibliotheks-Archiv (Task 27, `archive.ts`) als
- * **Merge** in die Bibliothek (gleiche Namen überschreiben, der Rest
- * bleibt erhalten). Ungültige Einträge zählt `archiveToSymbols()` nach
- * `skipped`; falsches `format`/`version` oder 0 gültige Einträge werfen
- * einen klaren, abfängbaren `Error` (Viewer → bestehendes Fehler-Panel,
- * IDB-Zustand unverändert).
+ * Imports a JSON library archive (Task 27, Task 32: v2 with
+ * models, `archive.ts`) as a **merge** into the library (same
+ * names overwrite, everything else is kept). Invalid entries
+ * are counted by `archiveToLibrary()` in `skipped`; wrong `format`,
+ * `version` ≠ 1/2, or 0 valid entries throw a clear,
+ * catchable `Error` (Viewer → existing error panel,
+ * IDB state unchanged).
  *
- * @returns `meta` (Lauf-Statistik; in IDB gespeichert)
+ * @returns `meta` (run statistics incl. `models`; stored in IDB)
  */
 export async function importFromArchive(file: File): Promise<LibraryMeta> {
   const source = file.name;
   const importedAt = Date.now();
-  // `arrayBuffer()` + TextDecoder (statt `file.text()`): läuft auch in
-  // Test-Umgebungen, in denen `File.text()` fehlt.
+  // `arrayBuffer()` + TextDecoder (instead of `file.text()`): also works in
+  // test environments where `File.text()` is missing.
   const bytes = new Uint8Array(await file.arrayBuffer());
   const json = TEXT_DECODER.decode(bytes);
-  const { symbols, skipped } = archiveToSymbols(json);
-  return commitLibrary(symbols, metaFor(source, importedAt, symbols.length + skipped, symbols.length));
+  const { symbols, models, skipped } = archiveToLibrary(json);
+  const total = symbols.length + models.length + skipped;
+  return commitLibrary(symbols, models, metaFor(source, importedAt, total, symbols.length, models.length));
 }
 
 /**
- * Baut die `symbols`-Map des Viewers (einziger Auflösungszugriff des
- * Renderers, `render.ts` bleibt pure). Priorität (docs „Priorität"):
- * einzelnes hochgeladenes `.asy` (Session, `session` ≠ `null`) übergeht
- * den Bibliotheks-Eintrag mit demselben Namen; sonst gilt die Bibliothek;
- * was nicht auflösbar ist, rendert der Viewer als Platzhalter-Box.
+ * Builds the viewer's `symbols` map (the renderer's only resolution
+ * access, `render.ts` stays pure). Priority (docs „Priorität"):
+ * a single uploaded `.asy` (session, `session` ≠ `null`) overrides
+ * the library entry with the same name; otherwise the library applies;
+ * anything that cannot be resolved is rendered by the viewer as a
+ * placeholder box.
  */
 export function buildSymbolsMap(
   library: readonly StoredSymbol[],
@@ -116,31 +174,148 @@ export function buildSymbolsMap(
 }
 
 /**
- * Asynchrone Iteration über Verzeichniseinträge (File System Access API,
- * Chromium/Edge): `values()` existiert zur Laufzeit, fehlt aber in der
- * lib.dom von TypeScript 5.9 → struktureller Zugriff über diese
- * Deklaration (nur wo `showDirectoryPicker` vorliegt).
+ * Async iteration over directory entries (File System Access API,
+ * Chromium/Edge): `values()` exists at runtime but is missing from
+ * TypeScript 5.9's lib.dom → structural access via this declaration
+ * (only where `showDirectoryPicker` is present).
  */
 interface DirectoryEntryIterator {
   values(): AsyncIterableIterator<FileSystemDirectoryHandle | FileSystemFileHandle>;
 }
 
-/** Rekursiver Walk (`dir.values()`); sammelt alle Dateien (Reihenfolge = Besuch). */
-async function collectFiles(dir: FileSystemDirectoryHandle, out: File[]): Promise<void> {
+/** Collected file with relative path (Task 32: model matching). */
+interface CollectedEntry {
+  name: string;
+  rel: string;
+  file: File;
+}
+
+/** Model candidate (Task 32): `section` = walk order (0 `lib/cmp`, 1 `lib/sub`, 2 top level, 3 `lib/sim`). */
+interface ModelCandidate {
+  section: 0 | 1 | 2 | 3;
+  key: string;
+  file?: File;
+  data?: Uint8Array;
+}
+
+/**
+ * Recursive walk (`dir.values()`); collects all files **with relative
+ * path** (Task 32; order = visit order).
+ */
+async function collectEntries(
+  dir: FileSystemDirectoryHandle,
+  prefix: string,
+  out: CollectedEntry[],
+): Promise<void> {
   const iter = (dir as unknown as DirectoryEntryIterator).values();
   for await (const entry of iter) {
     if (entry.kind === 'file') {
-      out.push(await (entry as FileSystemFileHandle).getFile());
+      const file = await (entry as FileSystemFileHandle).getFile();
+      out.push({ name: file.name, rel: prefix + file.name, file });
     } else {
-      await collectFiles(entry as FileSystemDirectoryHandle, out);
+      const sub = entry as FileSystemDirectoryHandle;
+      await collectEntries(sub, `${prefix}${sub.name}/`, out);
     }
   }
 }
 
 /**
- * Parse `.asy`-Bytes zur Import-Zeit (WASM `parseAsy()`) → `StoredSymbol`.
- * Key = Basename ohne Endung, lowercased (docs „Cache (IndexedDB, `idb.ts`)").
- * Parse-Fehler → `null` (Rufer zählt nach `skipped`).
+ * Model matching (Task 32, docs „Modelldateien (Task 32)"): `lib/cmp/`
+ * (component extensions), `lib/sub/` (subcircuit extensions), top level
+ * (union of both extension sets), `lib/sim/` (simulation models, `.asc`
+ * block symbol plans, bugfix 2026-12-05); extensions case-insensitive;
+ * anything else ignored (top-level `.asc` stays a plan, not a model).
+ * @returns `section` (0/1/2/3) or `null` (not a model)
+ */
+function modelSection(rel: string): 0 | 1 | 2 | 3 | null {
+  const parts = rel.split('/').filter((p) => p.length > 0);
+  if (parts.length === 0) return null;
+  const ext = extensionName(parts[parts.length - 1]);
+  if (parts.length === 1) {
+    return TOP_MODEL_EXTS.has(ext) ? 2 : null;
+  }
+  if (parts.length === 3 && parts[0].toLowerCase() === 'lib') {
+    if (parts[1].toLowerCase() === 'cmp') return CMP_MODEL_EXTS.has(ext) ? 0 : null;
+    if (parts[1].toLowerCase() === 'sub') return SUB_MODEL_EXTS.has(ext) ? 1 : null;
+    if (parts[1].toLowerCase() === 'sim') return SIM_MODEL_EXTS.has(ext) ? 3 : null;
+  }
+  return null;
+}
+
+/** Extension name lowercased (empty if none). */
+function extensionName(basename: string): string {
+  const idx = basename.lastIndexOf('.');
+  if (idx <= 0) return '';
+  return basename.slice(idx + 1).toLowerCase();
+}
+
+/** Model key = basename **with extension**, lowercased (docs „Modelldateien (Task 32)"). */
+function modelNameKey(rel: string): string {
+  const parts = rel.split('/');
+  return parts[parts.length - 1].toLowerCase();
+}
+
+/** Normalize zip entry paths (backslashes → `/`, strip leading `./`). */
+function normalizeRelPath(name: string): string {
+  return name.replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+/**
+ * Model candidates (directory, Task 32) → list of `StoredModel`.
+ * Deterministic order (docs „Modelldateien (Task 32)"):
+ * `lib/cmp` (alphabetical) → `lib/sub` (alphabetical) → top level
+ * (alphabetical) → `lib/sim` (alphabetical); **later entry wins**
+ * (same keys overwrite).
+ */
+async function collectModels(
+  entries: readonly CollectedEntry[],
+  source: string,
+  importedAt: number,
+): Promise<StoredModel[]> {
+  const candidates: ModelCandidate[] = [];
+  for (const entry of entries) {
+    const section = modelSection(entry.rel);
+    if (section !== null) {
+      candidates.push({ section, key: modelNameKey(entry.rel), file: entry.file });
+    }
+  }
+  candidates.sort((a, b) => a.section - b.section || a.key.localeCompare(b.key));
+  const byName = new Map<string, StoredModel>();
+  for (const candidate of candidates) {
+    const bytes = new Uint8Array(await candidate.file?.arrayBuffer() ?? new Uint8Array());
+    byName.set(candidate.key, {
+      name: candidate.key,
+      raw: TEXT_DECODER.decode(bytes),
+      source,
+      importedAt,
+    });
+  }
+  return [...byName.values()];
+}
+
+/** Model candidates (zip, bytes already read) → list of `StoredModel` (see `collectModels`). */
+function collectModelsFromData(
+  candidates: readonly ModelCandidate[],
+  source: string,
+  importedAt: number,
+): StoredModel[] {
+  const sorted = [...candidates].sort((a, b) => a.section - b.section || a.key.localeCompare(b.key));
+  const byName = new Map<string, StoredModel>();
+  for (const candidate of sorted) {
+    byName.set(candidate.key, {
+      name: candidate.key,
+      raw: TEXT_DECODER.decode(candidate.data ?? new Uint8Array()),
+      source,
+      importedAt,
+    });
+  }
+  return [...byName.values()];
+}
+
+/**
+ * Parse `.asy` bytes at import time (WASM `parseAsy()`) → `StoredSymbol`.
+ * Key = basename without extension, lowercased (docs „Cache (IndexedDB, `idb.ts`)").
+ * Parse errors → `null` (caller counts them in `skipped`).
  */
 async function parseStoredSymbol(
   displayName: string,
@@ -165,12 +340,17 @@ async function parseStoredSymbol(
   };
 }
 
-/** `meta` bauen; `parsed` = gespeicherte Einträge, `skipped = total - parsed`. */
+/**
+ * Build `meta`; `parsed` = stored symbols, `models` = stored
+ * models (Task 32), `skipped = total - parsed` (run statistics, docs
+ * „Cache (IndexedDB, `idb.ts`)").
+ */
 function metaFor(
   source: string,
   importedAt: number,
   total: number,
   parsed: number,
+  models: number,
 ): LibraryMeta {
   return {
     source,
@@ -178,26 +358,28 @@ function metaFor(
     total,
     parsed,
     skipped: total - parsed,
+    models,
     schemaVersion: SCHEMA_VERSION,
   };
 }
 
-/** Merge-Import (`idb.ts`, Task 27) + `navigator.storage.persist()` (best-effort). */
+/** Merge import (`idb.ts`, Task 27/32) + `navigator.storage.persist()` (best-effort). */
 async function commitLibrary(
   symbols: readonly StoredSymbol[],
+  models: readonly StoredModel[],
   meta: LibraryMeta,
 ): Promise<LibraryMeta> {
-  await mergeLibrary(symbols, meta);
+  await mergeLibrary(symbols, models, meta);
   await requestPersistence();
   return meta;
 }
 
-/** `navigator.storage?.persist?.()` — Best-Effort, kein harter Fehler (docs). */
+/** `navigator.storage?.persist?.()` — best-effort, no hard error (docs). */
 async function requestPersistence(): Promise<void> {
   try {
     await navigator.storage?.persist?.();
   } catch {
-    // Persistenz-Gewährung ist optional (Speicherdruck/Policy) — bleibt ohne
-    // Fehlermeldung (docs „Import-Semantik").
+    // Persistence grant is optional (storage pressure/policy) — stays without
+    // an error message (docs „Import-Semantik").
   }
 }

@@ -13,6 +13,9 @@ crate-type = ["cdylib", "rlib"]
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Task 33: `.op`-Simulation (lokale Crate, expliziter User-Request;
+# read-only-Integration, kein crates.io-/Git-Pin).
+rgspice-sim = { path = "D:/rust/rgspice/rgspice-sim" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

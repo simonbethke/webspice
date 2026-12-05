@@ -1,12 +1,11 @@
-//! Integrationstests: synthetische `.asc`-Fixtures (in `tests/fixtures/`)
-//! werden via `parse_file` gelesen und strukturell geprüft; die
-//! Fehler-Fixtures liefern die exakte Fehler-Variante mit Zeilennummer.
-//! Die `.asy`-Integrationstests sind hermetisch (Inline-Synthetische
-//! Inhalte via `parse_asy_bytes`, keine Fixture-Dateien; s. AGENTS.md
-//! §Testing).
+//! Integration tests: synthetic `.asc` fixtures (in `tests/fixtures/`) are
+//! read via `parse_file` and checked structurally; the error fixtures
+//! provide the exact error variant with the line number.
+//! The `.asy` integration tests are hermetic (inline synthetic content via
+//! `parse_asy_bytes`, no fixture files; see AGENTS.md §Testing).
 //!
-//! Siehe `docs/documentation.md` (Abschnitt "Required test cases",
-//! Block "Ab Task 06").
+//! See `docs/documentation.md` (section "Required test cases",
+//! block "Ab Task 06").
 
 use std::path::{Path, PathBuf};
 
@@ -20,14 +19,14 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// `empty.asc` → leeres Schematic.
+/// `empty.asc` → empty Schematic.
 #[test]
 fn empty_fixture_parses_to_default() {
     let s = webspice::parse_file(fixture("empty.asc")).unwrap();
     assert_eq!(s, Schematic::default());
 }
 
-/// `meta-only.asc` → nur Version und Seite sind gesetzt.
+/// `meta-only.asc` → only version and sheet are set.
 #[test]
 fn meta_only_fixture_sets_version_and_sheet() {
     let s = webspice::parse_file(fixture("meta-only.asc")).unwrap();
@@ -48,7 +47,7 @@ fn meta_only_fixture_sets_version_and_sheet() {
     assert_eq!(s.graphics.len(), 0);
 }
 
-/// `resistor-bridge.asc` → Mix aus Wires, Flags, Symbol und Text.
+/// `resistor-bridge.asc` → mix of wires, flags, symbol, and text.
 #[test]
 fn resistor_bridge_fixture_structure() {
     let s = webspice::parse_file(fixture("resistor-bridge.asc")).unwrap();
@@ -103,7 +102,7 @@ fn resistor_bridge_fixture_structure() {
     assert_eq!(s.graphics.len(), 0);
 }
 
-/// `all-graphics.asc` → alle vier Primitives, jedes einen anderen Style.
+/// `all-graphics.asc` → all four primitives, each with a different style.
 #[test]
 fn all_graphics_fixture_has_every_primitive_and_style() {
     let s = webspice::parse_file(fixture("all-graphics.asc")).unwrap();
@@ -150,8 +149,8 @@ fn all_graphics_fixture_has_every_primitive_and_style() {
     );
 }
 
-/// `weird.asc` → CRLF, Tabs, unbekannte Tokens und Umlaute: kein Fehler,
-/// Inhalte bleiben erhalten.
+/// `weird.asc` → CRLF, tabs, unknown tokens, and umlauts: no error,
+/// content is preserved.
 #[test]
 fn weird_fixture_is_tolerated() {
     let s = webspice::parse_file(fixture("weird.asc")).unwrap();
@@ -186,14 +185,13 @@ fn weird_fixture_is_tolerated() {
     assert_eq!(s.texts.len(), 1);
     assert!(!s.texts[0].is_command);
     assert_eq!(s.texts[0].text, "Begrüßung schön");
-    // Unbekannte Tokens (MYSTERY/NEWTON) bleiben roh in
-    // `schematic.extras` erhalten:
+    // Unknown tokens (MYSTERY/NEWTON) are kept raw in `schematic.extras`:
     assert_eq!(s.extras, vec!["MYSTERY 42", "NEWTON 99"]);
     assert_eq!(s.bustaps.len(), 0);
     assert_eq!(s.wires.len(), 0);
 }
 
-/// `errors/orphan-symattr.asc` → `OrphanedSymAttr` mit Zeilennummer 1.
+/// `errors/orphan-symattr.asc` → `OrphanedSymAttr` with line number 1.
 #[test]
 fn orphan_symattr_fixture_reports_line() {
     let err = webspice::parse_file(fixture("errors/orphan-symattr.asc")).unwrap_err();
@@ -203,7 +201,7 @@ fn orphan_symattr_fixture_reports_line() {
     );
 }
 
-/// `errors/bad-number.asc` → `InvalidNumber` mit Zeilennummer 3 und Wert.
+/// `errors/bad-number.asc` → `InvalidNumber` with line number 3 and value.
 #[test]
 fn bad_number_fixture_reports_line_and_value() {
     let err = webspice::parse_file(fixture("errors/bad-number.asc")).unwrap_err();
@@ -220,7 +218,7 @@ fn bad_number_fixture_reports_line_and_value() {
     }
 }
 
-/// `errors/bad-orientation.asc` → `InvalidToken` mit Zeilennummer 1.
+/// `errors/bad-orientation.asc` → `InvalidToken` with line number 1.
 #[test]
 fn bad_orientation_fixture_reports_line_and_token() {
     let err = webspice::parse_file(fixture("errors/bad-orientation.asc")).unwrap_err();
@@ -239,19 +237,19 @@ fn bad_orientation_fixture_reports_line_and_token() {
 }
 
 // ---------------------------------------------------------------------------
-// `.asy`-Symbol-Definitionen (Task 09; hermetisch seit Task 16 —
-// Inline-Synthetische Inhalte statt Fixture-Dateien)
+// `.asy` symbol definitions (Task 09; hermetic since Task 16 —
+// inline synthetic content instead of fixture files)
 // ---------------------------------------------------------------------------
 
-/// Parst eine Inline-`.asy`-Definition (hermetisch: jede Definition enthält
-/// genau die Merkmale, die die jeweilige Assertion prüft; s. AGENTS.md
+/// Parses an inline `.asy` definition (hermetic: each definition contains
+/// exactly the features the respective assertion checks; see AGENTS.md
 /// §Testing).
 fn parse_asy(src: &str) -> Result<AsySymbol, Error> {
     webspice::parse_asy_bytes(src.as_bytes())
 }
 
-/// `res` — 6 Linien, 2 Windows, 2 Pins mit `PINATTR`-Bindung
-/// (wird auch von `asy_json_contract_for_res` genutzt).
+/// `res` — 6 lines, 2 windows, 2 pins with `PINATTR` binding
+/// (also used by `asy_json_contract_for_res`).
 const RES_ASY: &str = r"Version 4
 SymbolType CELL
 LINE Normal 16 88 16 96
@@ -273,7 +271,7 @@ PINATTR PinName B
 PINATTR SpiceOrder 2
 ";
 
-/// `cap` — 2 Linien + 2 Rechtecke, 2 Pins.
+/// `cap` — 2 lines + 2 rectangles, 2 pins.
 const CAP_ASY: &str = r"Version 4
 SymbolType CELL
 LINE Normal 16 44 16 64
@@ -293,7 +291,7 @@ PINATTR PinName B
 PINATTR SpiceOrder 2
 ";
 
-/// `diode` — 6 Linien, Pins `+`/`-`.
+/// `diode` — 6 lines, pins `+`/`-`.
 const DIODE_ASY: &str = r"Version 4
 SymbolType CELL
 LINE Normal 0 44 32 44
@@ -315,7 +313,7 @@ PINATTR PinName -
 PINATTR SpiceOrder 2
 ";
 
-/// `npn` — 7 Linien, 3 Pins `C`/`B`/`E` mit `SpiceOrder`.
+/// `npn` — 7 lines, 3 pins `C`/`B`/`E` with `SpiceOrder`.
 const NPN_ASY: &str = r"Version 4
 SymbolType CELL
 LINE Normal 44 76 36 84
@@ -341,8 +339,8 @@ PINATTR PinName E
 PINATTR SpiceOrder 3
 ";
 
-/// `pot` — 10 Linien, 3 `TEXT`-Zeilen, negative Koordinaten, `SpiceLine`
-/// (3. Text = `lin`).
+/// `pot` — 10 lines, 3 `TEXT` lines, negative coordinates, `SpiceLine`
+/// (3rd text = `lin`).
 const POT_ASY: &str = r"Version 4
 SymbolType CELL
 LINE Normal 16 104 16 112
@@ -373,7 +371,7 @@ PINATTR PinName 3
 PINATTR SpiceOrder 3
 ";
 
-/// `pot_log` — wie `pot`, aber 3. Text = `log`.
+/// `pot_log` — like `pot`, but 3rd text = `log`.
 const POT_LOG_ASY: &str = r"Version 4
 SymbolType CELL
 LINE Normal 16 104 16 112
@@ -404,8 +402,8 @@ PINATTR PinName 3
 PINATTR SpiceOrder 3
 ";
 
-/// `opamp` — 1 `WINDOW` (Index 0), 3 Pins, `SpiceLine`/`SpiceLine2`,
-/// negative X-Koordinaten.
+/// `opamp` — 1 `WINDOW` (index 0), 3 pins, `SpiceLine`/`SpiceLine2`,
+/// negative X coordinates.
 const OPAMP_ASY: &str = r"Version 4
 SymbolType CELL
 LINE Normal -32 32 32 64
@@ -431,7 +429,7 @@ PINATTR PinName out
 PINATTR SpiceOrder 3
 ";
 
-/// `EuropeanPolcap` — 14 Primitive (13 Linien + 1 Rechteck), 2 Pins.
+/// `EuropeanPolcap` — 14 primitives (13 lines + 1 rectangle), 2 pins.
 const EURO_POLCAP_ASY: &str = r"Version 4
 SymbolType CELL
 LINE Normal 16 44 16 64
@@ -461,7 +459,7 @@ PINATTR PinName B
 PINATTR SpiceOrder 2
 ";
 
-/// `EuropeanResistor` — identisch zu `res` (6 Linien, 2 Pins).
+/// `EuropeanResistor` — identical to `res` (6 lines, 2 pins).
 const EURO_RESISTOR_ASY: &str = r"Version 4
 SymbolType CELL
 LINE Normal 16 88 16 96
@@ -505,7 +503,7 @@ fn rect(style: LineStyle, x1: i32, y1: i32, x2: i32, y2: i32) -> GraphicPrimitiv
     }
 }
 
-/// `res.asy` → 6 Linien, 2 Windows, 2 Pins mit `PINATTR`-Bindung.
+/// `res.asy` → 6 lines, 2 windows, 2 pins with `PINATTR` binding.
 #[test]
 fn asy_res_fixture_structure() {
     let s = parse_asy(RES_ASY).unwrap();
@@ -547,7 +545,7 @@ fn asy_res_fixture_structure() {
     );
 }
 
-/// `cap.asy` → 2 Linien + 2 Rechtecke, 2 Pins.
+/// `cap.asy` → 2 lines + 2 rectangles, 2 pins.
 #[test]
 fn asy_cap_fixture_structure() {
     let s = parse_asy(CAP_ASY).unwrap();
@@ -568,7 +566,7 @@ fn asy_cap_fixture_structure() {
     );
 }
 
-/// `diode.asy` → 6 Linien, Pins `+`/`-` werfen keine Fehler.
+/// `diode.asy` → 6 lines, pins `+`/`-` throw no errors.
 #[test]
 fn asy_diode_fixture_pin_names_with_polarity() {
     let s = parse_asy(DIODE_ASY).unwrap();
@@ -592,7 +590,7 @@ fn asy_diode_fixture_pin_names_with_polarity() {
     );
 }
 
-/// `npn.asy` → 7 Linien, 3 Pins `C`/`B`/`E` mit `SpiceOrder`.
+/// `npn.asy` → 7 lines, 3 pins `C`/`B`/`E` with `SpiceOrder`.
 #[test]
 fn asy_npn_fixture_three_pinned_transistor() {
     let s = parse_asy(NPN_ASY).unwrap();
@@ -622,8 +620,8 @@ fn asy_npn_fixture_three_pinned_transistor() {
     );
 }
 
-/// `pot.asy` + `pot_log.asy` → 10 Linien, 3 `TEXT`-Zeilen (Vollform),
-/// negative Koordinaten und `SpiceLine*`-Attribute.
+/// `pot.asy` + `pot_log.asy` → 10 lines, 3 `TEXT` lines (full form),
+/// negative coordinates, and `SpiceLine*` attributes.
 #[test]
 fn asy_pot_fixtures_with_texts_and_spicelines() {
     for src in [POT_ASY, POT_LOG_ASY] {
@@ -640,8 +638,8 @@ fn asy_pot_fixtures_with_texts_and_spicelines() {
             .graphics
             .iter()
             .all(|g| matches!(g, GraphicPrimitive::Line { .. })));
-        // Mindestens eine Koordinate muss negativ sein (z. B. `-11`, `-32`),
-        // damit die BBox/Rendering echte negative Werte übt:
+        // At least one coordinate must be negative (e.g. `-11`, `-32`),
+        // so the BBox/rendering exercises real negative values:
         let any_negative = s.graphics.iter().any(|g| match g {
             GraphicPrimitive::Line { x1, y1, x2, y2, .. } => {
                 *x1 < 0 || *y1 < 0 || *x2 < 0 || *y2 < 0
@@ -652,14 +650,14 @@ fn asy_pot_fixtures_with_texts_and_spicelines() {
         assert_eq!(s.texts.len(), 3);
         assert_eq!(s.pins.len(), 3);
     }
-    // `pot`: 3. Text = `linear` über die `lin`-Textzeile.
+    // `pot`: 3rd text = `linear` via the `lin` text line.
     let pot = parse_asy(POT_ASY).unwrap();
     assert_eq!(pot.texts[2].text, "lin");
     let pot_log = parse_asy(POT_LOG_ASY).unwrap();
     assert_eq!(pot_log.texts[2].text, "log");
 }
 
-/// `opamp.asy` → 1 `WINDOW` (Index 0), 3 Pins, `SpiceLine`/`SpiceLine2`.
+/// `opamp.asy` → 1 `WINDOW` (index 0), 3 pins, `SpiceLine`/`SpiceLine2`.
 #[test]
 fn asy_opamp_fixture_spice_lines() {
     let s = parse_asy(OPAMP_ASY).unwrap();
@@ -678,7 +676,7 @@ fn asy_opamp_fixture_spice_lines() {
     );
     assert_eq!(s.texts.len(), 0);
     assert_eq!(s.graphics.len(), 6);
-    // `opamp.asy` enthält negative X-Koordinaten (z. B. `-32`):
+    // `opamp.asy` contains negative X coordinates (e.g. `-32`):
     let any_negative_x = s.graphics.iter().any(|g| match g {
         GraphicPrimitive::Line { x1, x2, .. } => *x1 < 0 || *x2 < 0,
         _ => false,
@@ -696,7 +694,7 @@ fn asy_opamp_fixture_spice_lines() {
     assert_eq!(names, vec!["invin", "noninvin", "out"]);
 }
 
-/// `EuropeanPolcap.asy` → 14 Primitive (13 Linien + 1 Rechteck), 2 Pins.
+/// `EuropeanPolcap.asy` → 14 primitives (13 lines + 1 rectangle), 2 pins.
 #[test]
 fn asy_european_polcap_fixture_many_lines_plus_rect() {
     let s = parse_asy(EURO_POLCAP_ASY).unwrap();
@@ -720,7 +718,7 @@ fn asy_european_polcap_fixture_many_lines_plus_rect() {
     assert_eq!(s.pins.len(), 2);
 }
 
-/// `EuropeanResistor.asy` → identisch zu `res.asy` (6 Linien, 2 Pins).
+/// `EuropeanResistor.asy` → identical to `res.asy` (6 lines, 2 pins).
 #[test]
 fn asy_european_resistor_fixture_matches_res_shape() {
     let s = parse_asy(EURO_RESISTOR_ASY).unwrap();
@@ -736,11 +734,11 @@ fn asy_european_resistor_fixture_matches_res_shape() {
     assert_eq!(s.pins.len(), 2);
 }
 
-/// `asy_to_json` → exakter JSON-Wert (WASM-Vertrag) für `res.asy`.
+/// `asy_to_json` → exact JSON value (WASM contract) for `res.asy`.
 ///
-/// Tasten = exakte Rust-Feldnamen (snake_case), `symbolType` ist
-/// umgezogen (keil), `GraphicPrimitive` ist extern getaggt (`"Line"`),
-/// `LineStyle` = Token-String; Pin ohne `name`-Schlüssel.
+/// Keys = exact Rust field names (snake_case), `symbolType` is renamed
+/// (flattened), `GraphicPrimitive` is externally tagged (`"Line"`),
+/// `LineStyle` = token string; pin without a `name` key.
 #[test]
 fn asy_json_contract_for_res() {
     let s = parse_asy(RES_ASY).unwrap();
@@ -781,7 +779,7 @@ fn asy_json_contract_for_res() {
     assert_eq!(value, expected, "JSON-Vertrag für res.asy abweicht\n{json}");
 }
 
-/// Empty file → `MissingVersion` mit exaktem Display.
+/// Empty file → `MissingVersion` with exact Display.
 #[test]
 fn asy_empty_file_reports_missing_version_line_1() {
     let err = webspice::parse_asy_bytes(b"").unwrap_err();
@@ -789,10 +787,10 @@ fn asy_empty_file_reports_missing_version_line_1() {
     assert_eq!(msg, "line 1: missing required Version line");
 }
 
-/// `PINATTR` ohne vorhergehendes `PIN` → `OrphanedPinAttr` mit exakter Zeilennummer.
+/// `PINATTR` without a preceding `PIN` → `OrphanedPinAttr` with the exact line number.
 #[test]
 fn asy_orphaned_pinattr_reports_line() {
-    // `PINATTR` ist hier Zeile 5; kein `PIN` davor → orphan.
+    // `PINATTR` is on line 5 here; no `PIN` before it → orphan.
     let bytes =
         b"Version 4\nSymbolType CELL\nSYMATTR Value R\nSYMATTR Prefix R\nPINATTR PinName A\n";
     let err = webspice::parse_asy_bytes(bytes).unwrap_err();
@@ -803,7 +801,7 @@ fn asy_orphaned_pinattr_reports_line() {
     );
 }
 
-/// BOM am Datei-Anfang wird ignoriert (`.asy`-Pfad).
+/// BOM at the start of the file is ignored (`.asy` path).
 #[test]
 fn asy_bom_is_tolerated() {
     let bytes = b"\xEF\xBB\xBFVersion 4\nSymbolType CELL\nSYMATTR Value R\nPIN 16 16 NONE 0\nPINATTR PinName A\n";

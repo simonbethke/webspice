@@ -1,12 +1,12 @@
 /**
- * Web-SVG-Renderer: wandelt den Schematic-AST (types/ast.ts) plus optional
- * aufgelöste .asy-Symbole in ein SVG auf dem Host-Element um.
+ * Web SVG renderer: converts the Schematic AST (types/ast.ts) plus optional
+ * resolved .asy symbols into an SVG on the host element.
  *
- * Reine Logik: kein I/O, kein Browser-API außer DOM-Generierung,
- * deterministisch.
+ * Pure logic: no I/O, no browser API beyond DOM generation,
+ * deterministic.
  *
- * Theme/Typos/Toggles: `RenderConfig` (Default = `render-config.json`,
- * `defaultConfig`). Siehe docs/documentation.md "Auflösung & Rendering (Web)".
+ * Theme/typography/toggles: `RenderConfig` (default = `render-config.json`,
+ * `defaultConfig`). See docs/documentation.md "Resolution & Rendering (Web)".
  */
 
 import type {
@@ -27,19 +27,19 @@ import renderConfigJson from './render-config.json';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-/** FLAG-Name, der das LTspice-Erd-Symbol bedeutet (Task 10). */
+/** FLAG name that means the LTspice ground symbol (Task 10). */
 function flagIsGround(name: string): boolean {
   return name.trim() === '0';
 }
 
-/** Erd-Symbol: Stange unterhalb der Flag-Position (LE). */
+/** Ground symbol: bar below the flag position (LE). */
 const GROUND_H = 18;
-/** Unverdrahtete-Pins: Draht-Endpunkt-Distanz-Schwelle (LE). */
+/** Unconnected pins: wire endpoint distance threshold (LE). */
 const PIN_TOLERANCE = 1;
 
 /**
- * Render-Konfiguration (Task 10): Theme, Typos und Display-Toggles.
- * Werte come aus `render-config.json` (Default-Config `defaultConfig`).
+ * Render configuration (Task 10): theme, typography, and display toggles.
+ * Values come from `render-config.json` (default config `defaultConfig`).
  */
 export interface RenderConfig {
   fontFamily: string;
@@ -54,23 +54,22 @@ export interface RenderConfig {
   gridPointSize: number;
   gridPointColor: string;
   unconnectedPinColor: string;
-  showTitleBlocks: boolean;
   markUnconnectedPins: boolean;
   showGridPoints: boolean;
 }
 
-/** Default-Config: eingebettete `render-config.json`. */
+/** Default config: embedded `render-config.json`. */
 export const defaultConfig: RenderConfig = renderConfigJson as RenderConfig;
 
 // ---------------------------------------------------------------------------
-// Content-Box / viewBox
+// Content box / viewBox
 // ---------------------------------------------------------------------------
 
-// Platzhalter-Symbol-Box (Task 08): 32×14 um den Symbol-Anchor (±16 / ±7).
+// Placeholder symbol box (Task 08): 32×14 around the symbol anchor (±16 / ±7).
 const PLACEHOLDER_HALF_W = 16;
 const PLACEHOLDER_HALF_H = 7;
 
-/** Axis-aligned Bounding-Box (Leinheiten). */
+/** Axis-aligned bounding box (LE units). */
 export interface Box {
   minX: number;
   minY: number;
@@ -78,7 +77,7 @@ export interface Box {
   maxY: number;
 }
 
-/** Bounding-Box aller Content-Elemente (ohne SHEET-Rahmen), `null` wenn leer. */
+/** Bounding box of all content elements (excluding the SHEET frame), `null` if empty. */
 export function contentBox(ast: Schematic): Box | null {
   let minX = Infinity;
   let minY = Infinity;
@@ -100,7 +99,7 @@ export function contentBox(ast: Schematic): Box | null {
   for (const f of ast.flags) {
     upd(f.x, f.y);
     if (flagIsGround(f.name)) {
-      // Erd-Symbol erstreckt sich 18 LE unter die Flag-Position (Task 10).
+      // Ground symbol extends 18 LE below the flag position (Task 10).
       if (f.y + GROUND_H > maxY) maxY = f.y + GROUND_H;
     }
   }
@@ -111,7 +110,7 @@ export function contentBox(ast: Schematic): Box | null {
     upd(s.x - PLACEHOLDER_HALF_W, s.y - PLACEHOLDER_HALF_H);
     upd(s.x + PLACEHOLDER_HALF_W, s.y + PLACEHOLDER_HALF_H);
     for (const w of s.windows) {
-      // Task 11: Window-Label-Positionen sind Content (keine Clipping).
+      // Task 11: window label positions are content (no clipping).
       const p = toWorld(s, w.x, w.y);
       upd(p.x, p.y);
     }
@@ -127,7 +126,7 @@ export function contentBox(ast: Schematic): Box | null {
   return { minX, minY, maxX, maxY };
 }
 
-/** viewBox-String: Content-Box ±10, sonst SHEET-Größe, sonst 100×100. */
+/** viewBox string: content box ±10, otherwise SHEET size, otherwise 100×100. */
 export function viewBoxFor(ast: Schematic): string {
   const box = contentBox(ast);
   if (box) {
@@ -144,13 +143,13 @@ export function viewBoxFor(ast: Schematic): string {
 }
 
 // ---------------------------------------------------------------------------
-// Transformationen
+// Transformations
 // ---------------------------------------------------------------------------
 
 /**
- * Orientation → lokale Koordinaten-Matrix `[a b c d]` für
- * `Welt = (x + a·px + b·py, y + c·px + d·py)`. Empirisch abgeleitet
- * (docs "Geometrie"), identisch für aufgelöste .asy und Fallback-Symbole.
+ * Orientation → local coordinate matrix `[a b c d]` for
+ * `world = (x + a·px + b·py, y + c·px + d·py)`. Derived empirically
+ * (docs "Geometry"), identical for resolved .asy and fallback symbols.
  */
 const ORIENT_MATRIX: Record<Orientation, [number, number, number, number]> = {
   R0: [1, 0, 0, 1],
@@ -163,13 +162,29 @@ const ORIENT_MATRIX: Record<Orientation, [number, number, number, number]> = {
   M270: [0, -1, -1, 0],
 };
 
-/** Lokale Symbol-Koordinate `(px,py)` → Welt-`(x,y)` inkl. Positions-Verschiebung. */
-function toWorld(s: Symbol, px: number, py: number): { x: number; y: number } {
+/** Local symbol coordinate `(px,py)` → world `(x,y)` incl. position offset. */
+export function toWorld(s: Symbol, px: number, py: number): { x: number; y: number } {
   const [a, b, c, d] = ORIENT_MATRIX[s.orientation];
   return { x: s.x + a * px + b * py, y: s.y + c * px + d * py };
 }
 
-/** SVG-`transform` des Symbol-Gruppen-Elements (Grafik + Pins). */
+/**
+ * Lookup key for a `.asc` `SYMBOL` name (Bugfix 2026-12-04): LTspice files
+ * often qualify symbol names with a path (`Misc\\triode`, single backslash
+ * or `/` also possible), while the symbol library is indexed by basename
+ * (`triode`). Takes the last path segment after `\` or `/`; an empty last
+ * segment falls back to the full trimmed name (defensive). Callers lowercase
+ * the result for the map key (library keys are lowercased).
+ */
+export function symbolLookupKey(name: string): string {
+  const trimmed = name.trim();
+  const segment = trimmed.slice(
+    Math.max(trimmed.lastIndexOf('\\'), trimmed.lastIndexOf('/')) + 1
+  );
+  return segment === '' ? trimmed : segment;
+}
+
+/** SVG `transform` of the symbol group element (graphics + pins). */
 function symbolTransform(s: Symbol): string {
   const rot: Record<Orientation, string> = {
     R0: '',
@@ -187,9 +202,9 @@ function symbolTransform(s: Symbol): string {
 }
 
 /**
- * Gegenrotation der Text-Wrapper (Task 10 Upright-Text): Inverses der
- * Orientation-Rotation, damit Text lesbar bleibt. `M`-Spiegelung ohne
- * Rotation → reine Spiegelung; `M` mit Rotation → Matrix.
+ * Counter-rotation of the text wrapper (Task 10 upright text): inverse of the
+ * orientation rotation so text stays readable. `M` mirror without
+ * rotation → pure mirror; `M` with rotation → matrix.
  */
 const COUNTER_ROT: Record<Orientation, string> = {
   R0: '',
@@ -202,7 +217,7 @@ const COUNTER_ROT: Record<Orientation, string> = {
   M270: 'matrix(0 -1 -1 0 0 0)',
 };
 
-/** Text-Wrapper `transform` an lokaler Position `(lx,ly)` im Symbol-Local-Frame. */
+/** Text wrapper `transform` at local position `(lx,ly)` in the symbol local frame. */
 function textWrapper(
   s: Symbol,
   lx: number,
@@ -218,7 +233,7 @@ function textWrapper(
 }
 
 // ---------------------------------------------------------------------------
-// SVG-Element-Helfer
+// SVG element helpers
 // ---------------------------------------------------------------------------
 
 function el(
@@ -235,9 +250,9 @@ function el(
 }
 
 /**
- * Font-Attribute aus der Config: `font-family`, `font-size`, `weight`.
- * Gewicht: `bold`-Override wenn gesetzt (Task 11: SpiceLine/`.asy`-TEXT
- * non-bold), sonst Config `fontBold`.
+ * Font attributes from the config: `font-family`, `font-size`, `weight`.
+ * Weight: `bold` override when set (Task 11: SpiceLine/`.asy` TEXT
+ * non-bold), otherwise config `fontBold`.
  */
 function fontAttrs(cfg: RenderConfig, bold?: boolean): Record<string, string> {
   const a: Record<string, string> = {
@@ -248,13 +263,13 @@ function fontAttrs(cfg: RenderConfig, bold?: boolean): Record<string, string> {
   return a;
 }
 
-/** `.asc`-TEXT Größe: `fontSize·size/3` gerundet auf 1 Dezimale (Task 10). */
+/** `.asc` TEXT size: `fontSize·size/3` rounded to 1 decimal (Task 10). */
 function ascTextSize(cfg: RenderConfig, size: number): string {
   const v = (cfg.fontSize * size) / 3;
   return String(Math.round(v * 10) / 10);
 }
 
-/** Strich-Attribute je LineStyle (Bold = 2×, Config-Strichstärke/Farben). */
+/** Stroke attributes per LineStyle (Bold = 2×, config stroke width/colors). */
 function lineAttrs(
   style: LineStyle,
   cfg: RenderConfig,
@@ -271,7 +286,7 @@ function lineAttrs(
   };
 }
 
-/** Bounding-Box einer Grafik-Primitive (für Content-Box). */
+/** Bounding box of a graphic primitive (for content box). */
 function graphicBBox(
   g: GraphicPrimitive,
   upd: (x: number, y: number) => void
@@ -287,9 +302,9 @@ function graphicBBox(
   }
   if ('Arc' in g) {
     const arc = g.Arc;
-    // Task 18 (Redo): das wörtliche BBox-Rechteck fließt in die Bounds ein
-    // (wie bei CIRCLE); degeneriert (Null-Breite oder Null-Höhe) →
-    // Sehnen-Endpunkte (Geraden-Fallback).
+    // Task 18 (Redo): the literal BBox rectangle feeds into the bounds
+    // (like CIRCLE); degenerate (zero width or zero height) →
+    // chord endpoints (line fallback).
     if (arc.x1 !== arc.x2 && arc.y1 !== arc.y2) {
       upd(Math.min(arc.x1, arc.x2), Math.min(arc.y1, arc.y2));
       upd(Math.max(arc.x1, arc.x2), Math.max(arc.y1, arc.y2));
@@ -300,7 +315,7 @@ function graphicBBox(
   }
 }
 
-/** .asy-TEXT-Justification → SVG `text-anchor`: `Left*`→start, `Center*`→middle, `Right*`→end. */
+/** .asy TEXT justification → SVG `text-anchor`: `Left*`→start, `Center*`→middle, `Right*`→end. */
 function anchorFor(justification: string): 'start' | 'middle' | 'end' {
   const j = justification.toUpperCase();
   if (j.startsWith('CENTER') || j.startsWith('V-CENTER')) return 'middle';
@@ -308,7 +323,7 @@ function anchorFor(justification: string): 'start' | 'middle' | 'end' {
   return 'start';
 }
 
-/** Task 11: Window-Slot auflösen — Instanz-`WINDOW` zuerst, dann `WINDOW` im `.asy`. */
+/** Task 11: resolve window slot — instance `WINDOW` first, then `WINDOW` in the `.asy`. */
 function windowFor(
   s: Symbol,
   asy: AsySymbol,
@@ -321,12 +336,12 @@ function windowFor(
 }
 
 /**
- * Window-Justification → SVG `text-anchor` (edge-Modell, Task 14):
- * Plain-Horizontal-Tokens benennen die Textkante am Ankerpunkt
- * (`Left` → rechte Kante am Anker = `end`, `Right` → linke Kante =
- * `start`), `V`-Tokens die Welt-Kante des Textblocks (`VLeft` → `start`,
- * `VRight` → `end`). `Top`/`VTop`, `Bottom`/`VBottom` und `Center`/
- * `VCenter` sind dadurch horizontal zentriert (`middle`).
+ * Window justification → SVG `text-anchor` (edge model, Task 14):
+ * plain horizontal tokens name the text edge at the anchor point
+ * (`Left` → right edge at the anchor = `end`, `Right` → left edge =
+ * `start`), `V` tokens name the world edge of the text block (`VLeft` → `start`,
+ * `VRight` → `end`). `Top`/`VTop`, `Bottom`/`VBottom`, and `Center`/
+ * `VCenter` are therefore horizontally centered (`middle`).
  */
 function windowAnchor(name: string): 'start' | 'middle' | 'end' {
   const j = name.toUpperCase();
@@ -340,9 +355,9 @@ function windowAnchor(name: string): 'start' | 'middle' | 'end' {
 }
 
 /**
- * Window-Justification → SVG `dominant-baseline`: `Top`/`VTop` → Text über
- * dem Anker (`text-after-edge`), `Bottom`/`VBottom` → Text unter dem Anker
- * (`text-before-edge`), sonst `central`.
+ * Window justification → SVG `dominant-baseline`: `Top`/`VTop` → text above
+ * the anchor (`text-after-edge`), `Bottom`/`VBottom` → text below the anchor
+ * (`text-before-edge`), otherwise `central`.
  */
 function windowBaseline(name: string): string {
   const j = name.toUpperCase();
@@ -351,13 +366,13 @@ function windowBaseline(name: string): string {
   return 'central';
 }
 
-/** Window `Invisible` → Slot-Label wird nicht gerendert (kein Fallback). */
+/** Window `Invisible` → slot label is not rendered (no fallback). */
 function windowInvisible(name: string): boolean {
   return name.trim().toUpperCase() === 'INVISIBLE';
 }
 
 // ---------------------------------------------------------------------------
-// Einzel-Elemente
+// Single elements
 // ---------------------------------------------------------------------------
 
 /** Wire → `<line>` (wireColor). */
@@ -373,15 +388,15 @@ function wireEl(w: Wire, cfg: RenderConfig): SVGElement {
 }
 
 /**
- * FLAG → Erd-Symbol (Name `0`) oder Netlabel-Text (Task 10).
+ * FLAG → ground symbol (name `0`) or netlabel text (Task 10).
  */
 function flagEl(name: string, x: number, y: number, cfg: RenderConfig): SVGElement {
   if (flagIsGround(name)) {
     const g = document.createElementNS(SVG_NS, 'g');
     const a = lineAttrs('Normal', cfg, cfg.symbolColor);
-    // Stange: (x,y) → (x,y+18)
+    // Bar: (x,y) → (x,y+18)
     g.appendChild(el('line', { ...a, x1: String(x), y1: String(y), x2: String(x), y2: String(y + GROUND_H) }));
-    // Drei abnehmende Balken (Halbweiten 9/6/3), y+6, y+12, y+18.
+    // Three decreasing bars (half-widths 9/6/3), y+6, y+12, y+18.
     const bars: Array<[number, number]> = [
       [y + 6, 9],
       [y + 12, 6],
@@ -394,7 +409,7 @@ function flagEl(name: string, x: number, y: number, cfg: RenderConfig): SVGEleme
     }
     return g;
   }
-  // Netlabel: Name als Text in netlabelColor.
+  // Netlabel: name as text in netlabelColor.
   return el(
     'text',
     {
@@ -410,7 +425,7 @@ function flagEl(name: string, x: number, y: number, cfg: RenderConfig): SVGEleme
   );
 }
 
-/** BUSTAP → gefülltes 4×4-Quadrat (pinColor). */
+/** BUSTAP → filled 4×4 square (pinColor). */
 function bustapEl(x: number, y: number, cfg: RenderConfig): SVGElement {
   return el('rect', {
     x: String(x - 2),
@@ -422,10 +437,10 @@ function bustapEl(x: number, y: number, cfg: RenderConfig): SVGElement {
   });
 }
 
-/** `.asc`-TEXT → `<text>` (Größenregel Task 10, textColor). */
+/** `.asc` TEXT → `<text>` (size rule Task 10, textColor). */
 function ascTextEl(t: TextDirective, cfg: RenderConfig): SVGElement {
   let text = t.text;
-  // Task 11: führendes `;`/`!` wird bei der Anzeige gestrippt (AST unverändert).
+  // Task 11: leading `;`/`!` is stripped for display (AST unchanged).
   const head = text.charAt(0);
   if (head === ';' || head === '!') text = text.slice(1);
   const anchor =
@@ -450,8 +465,8 @@ function ascTextEl(t: TextDirective, cfg: RenderConfig): SVGElement {
 }
 
 /**
- * Task 18 (Redo): `.asy`-ARC = Bogen einer Ellipse (LTspice-Spezifikation):
- * `(x1,y1)/(x2,y2)` = Bounding-Box der Ellipse → Mittelpunkt = Box-Mitte,
+ * Task 18 (Redo): `.asy` ARC = arc of an ellipse (LTspice specification):
+ * `(x1,y1)/(x2,y2)` = bounding box of the ellipse → center = box middle,
  * `rx = |x2−x1|/2`, `ry = |y2−y1|/2`.
  */
 function arcEllipse(a: ArcGraphic): {
@@ -469,9 +484,9 @@ function arcEllipse(a: ArcGraphic): {
 }
 
 /**
- * Task 18 (Redo): Bogenpunkt auf der Ellipse in Vektorrichtung — nur die
- * Richtung von `(px,py)` vom Mittelpunkt zählt (die Länge wird ignoriert):
- * `θ = atan2`, Punkt = `(cx + rx·cosθ, cy + ry·sinθ)`.
+ * Task 18 (Redo): arc point on the ellipse in the vector direction — only the
+ * direction of `(px,py)` from the center matters (the length is ignored):
+ * `θ = atan2`, point = `(cx + rx·cosθ, cy + ry·sinθ)`.
  */
 function arcPoint(
   e: { cx: number; cy: number; rx: number; ry: number },
@@ -483,13 +498,12 @@ function arcPoint(
 }
 
 /**
- * Task 18 (Redo): SVG-`large-arc`/`sweep`-Flags — Konvention (an den 7
- * LED/ind-Arcs gegen die LTspice-Referenzimages `ref-led2.png`/`ref-ind.png`
- * fixiert): der Bogen verläuft vom Start- zum Endvektor **gegen den
- * Uhrzeigersinn (Screen, y-down)** → `sweep = 0`; `large = 1` genau dann,
- * wenn der gezeichnete CCW-Winkelbereich > 180° ist. Beide Werte werden
- * aus den Daten berechnet (keine Arc-weise Flag-Tabelle). Screen
- * y-down: sinkender `atan2`-Winkel = CCW → Bereich = θ3 − θ4 (mod 2π).
+ * Task 18 (Redo): SVG `large-arc`/`sweep` flags — convention (pinned by the 7
+ * LED/ind arcs against the LTspice reference images `ref-led2.png`/`ref-ind.png`):
+ * the arc runs from the start to the end vector **counterclockwise (screen, y-down)**
+ * → `sweep = 0`; `large = 1` exactly when the drawn CCW angle range > 180°.
+ * Both values are computed from the data (no per-arc flag table). Screen
+ * y-down: decreasing `atan2` angle = CCW → range = θ3 − θ4 (mod 2π).
  */
 function arcFlags(
   e: { cx: number; cy: number },
@@ -507,7 +521,7 @@ function arcFlags(
   return { large: span > Math.PI ? 1 : 0, sweep: 0 };
 }
 
-/** .asc-Graphic-Primitive → SVG-Element (symbolColor). */
+/** .asc graphic primitive → SVG element (symbolColor). */
 function graphicEl(g: GraphicPrimitive, cfg: RenderConfig): SVGElement {
   if ('Line' in g) {
     const L = g.Line;
@@ -541,9 +555,9 @@ function graphicEl(g: GraphicPrimitive, cfg: RenderConfig): SVGElement {
   }
   if ('Arc' in g) {
     const A = g.Arc;
-    // Task 18 (Redo): ARC = Bogen der BBox-Ellipse; P3/P4 =
-    // Start-/End-Winkelvektoren (nur die Richtung zählt); degenerierte
-    // BBox (Null-Breite oder Null-Höhe) → Sehne als Gerade.
+    // Task 18 (Redo): ARC = arc of the BBox ellipse; P3/P4 =
+    // start/end angle vectors (only the direction counts); degenerate
+    // BBox (zero width or zero height) → chord as a line.
     const e = arcEllipse(A);
     if (e.rx === 0 || e.ry === 0) {
       return el('path', {
@@ -563,21 +577,21 @@ function graphicEl(g: GraphicPrimitive, cfg: RenderConfig): SVGElement {
 }
 
 // ---------------------------------------------------------------------------
-// Symbole
+// Symbols
 // ---------------------------------------------------------------------------
 
 /**
- * Text-Wrapper-Gruppierung (Upright, Task 10): `<g transform="translate(lx ly)
- * [Counter] [rotate(-90)]">` plus `<text x=0 y=0>` — Text bleibt bei jeder
- * Orientation lesbar; Grafik/Pins bleiben im Orientation-Transform.
+ * Text wrapper grouping (upright, Task 10): `<g transform="translate(lx ly)
+ * [Counter] [rotate(-90)]">` plus `<text x=0 y=0>` — text stays readable at
+ * any orientation; graphics/pins stay in the orientation transform.
  */
-/** Task 11: `uprightText`-Optionen (Gewicht/Baseline-Override). */
+/** Task 11: `uprightText` options (weight/baseline override). */
 interface UprightTextOpts {
-  /** Vertikaler Text (`.asy`-`*V`-Justification). */
+  /** Vertical text (`.asy` `*V` justification). */
   vertical?: boolean;
-  /** Gewicht-Override (`undefined` = Config `fontBold`). */
+  /** Weight override (`undefined` = config `fontBold`). */
   bold?: boolean;
-  /** `dominant-baseline` (Default: `central`). */
+  /** `dominant-baseline` (default: `central`). */
   baseline?: string;
 }
 
@@ -609,8 +623,8 @@ function uprightText(
 }
 
 /**
- * Aufgelöstes `.asy`-Symbol (Local-Frame): Grafik, Pins, .asy-TEXT,
- * InstName + Value — Upright-Text (Task 10).
+ * Resolved `.asy` symbol (local frame): graphics, pins, .asy TEXT,
+ * InstName + Value — upright text (Task 10).
  */
 function asySymbolEl(
   s: Symbol,
@@ -620,13 +634,13 @@ function asySymbolEl(
   const g = document.createElementNS(SVG_NS, 'g');
   g.setAttribute('transform', symbolTransform(s));
 
-  // Grafik (Local-Frame, Orientation-Transform via Gruppen-Transform).
+  // Graphics (local frame, orientation transform via group transform).
   for (const gr of asy.graphics) {
     g.appendChild(graphicEl(gr, cfg));
   }
 
-  // .asy-TEXT (upright, Anchor-Mapping; `*V`-Justification → rotiert).
-  // Task 11: Gewicht non-bold (Override, Config `fontBold` ignorieren).
+  // .asy TEXT (upright, anchor mapping; `*V` justification → rotated).
+  // Task 11: weight non-bold (override, ignore config `fontBold`).
   for (const t of asy.texts as AsyText[]) {
     const vertical = t.justification.toUpperCase().includes('V');
     g.appendChild(
@@ -642,10 +656,10 @@ function asySymbolEl(
     );
   }
 
-  // Window-Slots (Task 11): Slot 0 → InstName, Slot 3 → Value,
-  // Slot 39 → SpiceLine. Positionsauflösung pro Slot:
-  // Instanz-`WINDOW` → `.asy`-`WINDOW` (InstName ohne Window: Default (0,0)).
-  // Auflöstes `Invisible` → Slot-Label wird nicht gerendert (kein Fallback).
+  // Window slots (Task 11): slot 0 → InstName, slot 3 → Value,
+  // slot 39 → SpiceLine. Position resolution per slot:
+  // instance `WINDOW` → `.asy` `WINDOW` (InstName without window: default (0,0)).
+  // Resolved `Invisible` → slot label is not rendered (no fallback).
   const w0 = windowFor(s, asy, 0);
   if (w0 === undefined || !windowInvisible(w0.name)) {
     g.appendChild(
@@ -700,7 +714,7 @@ function asySymbolEl(
   return g;
 }
 
-/** Fallback-Box (32×14) + Upright-Label (Task 08/10). */
+/** Fallback box (32×14) + upright label (Task 08/10). */
 function fallbackSymbolEl(s: Symbol, cfg: RenderConfig): SVGElement {
   const g = document.createElementNS(SVG_NS, 'g');
   g.setAttribute('transform', symbolTransform(s));
@@ -719,15 +733,15 @@ function fallbackSymbolEl(s: Symbol, cfg: RenderConfig): SVGElement {
 }
 
 // ---------------------------------------------------------------------------
-// Grid-Punkte + Unverdrahtete Pins (Task 10)
+// Grid points + unconnected pins (Task 10)
 // ---------------------------------------------------------------------------
 
 /**
- * Grid-Punkte = Junctions (LTspice-Abgleich): gefüllte 3×3-Quadrate
- * (gridPointColor), nur bei > 2 Verbindungsenden am exakten Punkt.
- * Verbindungsenden = beide Wire-Endpunkte + aufgelöste Pin-World-Enden
- * (Pins über das Orientation-Mapping); Flag/BUSTAP/Text werden nicht
- * gezählt. 2-Draht-Ecke und Pin+1 Draht (je 2 Enden) → kein Punkt.
+ * Grid points = junctions (LTspice parity): filled 3×3 squares
+ * (gridPointColor), only when > 2 connection ends at the exact point.
+ * Connection ends = both wire endpoints + resolved pin world ends
+ * (pins via the orientation mapping); flag/BUSTAP/text are not
+ * counted. 2-wire corner and pin+1 wire (2 ends each) → no point.
  */
 function gridPointEls(
   ast: Schematic,
@@ -757,7 +771,7 @@ function gridPointEls(
   }
   if (symbols !== undefined) {
     for (const s of ast.symbols) {
-      const asy = symbols.get(s.name.trim().toLowerCase());
+      const asy = symbols.get(symbolLookupKey(s.name).toLowerCase());
       if (asy === undefined) continue;
       for (const p of asy.pins) {
         const w = toWorld(s, p.x, p.y);
@@ -784,7 +798,7 @@ function gridPointEls(
   return els;
 }
 
-/** Draht-Endpunkt innerhalb von Toleranz (LE) an Punkt `(x,y)`? */
+/** Wire endpoint within tolerance (LE) of point `(x,y)`? */
 function wireEndpointNear(
   wires: Wire[],
   x: number,
@@ -802,10 +816,10 @@ function wireEndpointNear(
 }
 
 /**
- * Unverdrahtete Pins (Task 10, Kreise Task 11): gefüllter Kreis (Radius 2,
- * unconnectedPinColor) an jedem Pin-Endpunkt eines aufgelösten .asy-Symbols,
- * an dem kein Wire-Endpunkt innerhalb von PIN_TOLERANCE LE liegt.
- * Pin→Welt über Orientation-Mapping.
+ * Unconnected pins (Task 10, circles Task 11): filled circle (radius 2,
+ * unconnectedPinColor) at every pin endpoint of a resolved .asy symbol
+ * that has no wire endpoint within PIN_TOLERANCE LE.
+ * Pin→world via orientation mapping.
  */
 function unconnectedPinEls(
   ast: Schematic,
@@ -814,7 +828,7 @@ function unconnectedPinEls(
 ): SVGElement[] {
   const els: SVGElement[] = [];
   for (const s of ast.symbols) {
-    const key = s.name.trim().toLowerCase();
+    const key = symbolLookupKey(s.name).toLowerCase();
     const asy = symbols.get(key);
     if (!asy) continue;
     for (const p of asy.pins) {
@@ -836,27 +850,26 @@ function unconnectedPinEls(
 }
 
 // ---------------------------------------------------------------------------
-// Haupt-Renderer
+// Main renderer
 // ---------------------------------------------------------------------------
 
 /**
- * Render den Schematic-AST ins Host-Element (SVG-Rahmen) — der Inhalt wird
- * in ein einzelnes `<g class="viewport">` unter dem Host gelegt und **das**
- * wird zurückgegeben. Der Viewer wendet den Pan/Zoom-Transform
- * (`translate(…) scale(k)`) auf dieses `<g>` an (Task 17); so bleibt die
- * `getScreenCTM()` des SVG-Roots ein reines viewBox-Mapping
- * (keine Viewport-Transformation) und Pan/Zoom/Anker-Mathematik sind
- * unabhängig vom Zoom-Faktor 1:1 mit der Maus (docs „Verhalten").
+ * Render the Schematic AST into the host element (SVG frame) — the content is
+ * placed in a single `<g class="viewport">` under the host and **that** is
+ * returned. The viewer applies the pan/zoom transform
+ * (`translate(…) scale(k)`) to this `<g>` (Task 17); this keeps the
+ * `getScreenCTM()` of the SVG root a pure viewBox mapping
+ * (no viewport transformation) so pan/zoom/anchor math is
+ * 1:1 with the mouse regardless of the zoom factor (docs "Behavior").
  *
- * Reihenfolge: (1) SHEET-Rahmen (bei `showTitleBlocks`, hinten), (2) Wires,
- * (3) Flags (Erd-Symbol/Netlabel), (4) BUSTAPs, (5) `.asc`-TEXTs, (6)
- * `.asc`-Grafik, (7) Symbole (aufgelöst .asy oder Fallback-Box), (8)
- * Grid-Punkte, (9) Unverdrahtete-Pin-Markers.
+ * Order: (1) wires, (2) flags (ground symbol/netlabel), (3) BUSTAPs,
+ * (4) `.asc` TEXTs, (5) `.asc` graphics, (6) symbols (resolved .asy or
+ * fallback box), (7) grid points, (8) unconnected pin markers.
  *
- * - `symbols`: aufgelöste .asy-Symbole (Key = Basename, case-insensiv);
- *   fehlende Keys → Fallback-Box.
- * - `config`: Render-Konfiguration (Default = `defaultConfig`,
- *   d. h. `render-config.json`).
+ * - `symbols`: resolved .asy symbols (key = basename, case-insensitive);
+ *   missing keys → fallback box.
+ * - `config`: render configuration (default = `defaultConfig`,
+ *   i.e. `render-config.json`).
  */
 export function renderSchematic(
   ast: Schematic,
@@ -868,51 +881,38 @@ export function renderSchematic(
   host.innerHTML = '';
   host.setAttribute('viewBox', viewBoxFor(ast));
 
-  // Viewport-`<g>` (Task 17): einziges Kind des Hosts, Träger des
-  // Pan/Zoom-Transforms — `svg.getScreenCTM()` bleibt rein (viewBox).
+  // Viewport `<g>` (Task 17): only child of the host, carrier of the
+  // pan/zoom transform — `svg.getScreenCTM()` stays pure (viewBox).
   const viewport = el('g', { class: 'viewport' });
 
-  // (1) SHEET-Rahmen (Task 10): wireColor, hinten, nicht in viewBox.
-  if (cfg.showTitleBlocks && ast.sheet) {
-    viewport.appendChild(
-      el('rect', {
-        ...lineAttrs('Normal', cfg, cfg.wireColor),
-        x: '0',
-        y: '0',
-        width: String(ast.sheet.width),
-        height: String(ast.sheet.height),
-      })
-    );
-  }
-
-  // (2) Wires.
+  // (1) Wires.
   for (const w of ast.wires) viewport.appendChild(wireEl(w, cfg));
 
-  // (3) Flags (Erd-Symbol oder Netlabel).
+  // (2) Flags (ground symbol or netlabel).
   for (const f of ast.flags) viewport.appendChild(flagEl(f.name, f.x, f.y, cfg));
 
-  // (4) BUSTAPs.
+  // (3) BUSTAPs.
   for (const b of ast.bustaps) viewport.appendChild(bustapEl(b.x, b.y, cfg));
 
-  // (5) .asc-TEXTs.
+  // (4) .asc-TEXTs.
   for (const t of ast.texts) viewport.appendChild(ascTextEl(t, cfg));
 
-  // (6) .asc-Grafik.
+  // (5) .asc graphics.
   for (const g of ast.graphics) viewport.appendChild(graphicEl(g, cfg));
 
-  // (7) Symbole (aufgelöst .asy oder Fallback-Box).
+  // (6) Symbols (resolved .asy or fallback box).
   for (const s of ast.symbols) {
-    const key = s.name.trim().toLowerCase();
+    const key = symbolLookupKey(s.name).toLowerCase();
     const asy = symbols?.get(key);
     viewport.appendChild(asy ? asySymbolEl(s, asy, cfg) : fallbackSymbolEl(s, cfg));
   }
 
-  // (8) Grid-Punkte (nur bei > 2 Verbindungsenden: Wire-Enden + Pins).
+  // (7) Grid points (only when > 2 connection ends: wire ends + pins).
   if (cfg.showGridPoints) {
     for (const e of gridPointEls(ast, symbols, cfg)) viewport.appendChild(e);
   }
 
-  // (9) Unverdrahtete Pins.
+  // (8) Unconnected pins.
   if (cfg.markUnconnectedPins && symbols) {
     for (const e of unconnectedPinEls(ast, symbols, cfg)) viewport.appendChild(e);
   }
@@ -922,27 +922,27 @@ export function renderSchematic(
 }
 
 // ---------------------------------------------------------------------------
-// Symbol-Vorschau (Task 27, Bibliotheks-Fenster)
+// Symbol preview (Task 27, library window)
 // ---------------------------------------------------------------------------
 
-/** Vorschau-`viewBox`-Rand um die Geometrie (docs „Required test cases“). */
+/** Preview `viewBox` padding around the geometry (docs "Required test cases"). */
 const PREVIEW_PAD = 10;
-/** `viewBox` ohne Geometrie: 100×100 bei (0,0). */
+/** `viewBox` without geometry: 100×100 at (0,0). */
 const PREVIEW_EMPTY_W = 100;
 const PREVIEW_EMPTY_H = 100;
 
 /**
- * Vorschau eines einzelnen `.asy`-Symbols (Task 27, Bibliotheks-Fenster):
- * Geometrie wie das Schematic-Symbol-Rendering — `graphicEl` pro Primitive
- * (Local-Frame, **ohne** Rotierung/Orientation-Transform) — plus `.asy`-
- * `TEXT` als standalone `<text>` an `(x, y)` (kein `uprightText`, der ein
- * Schematic-`Symbol`-Instanz-Kontext braucht). Pins/Window-Slots werden
- * **nicht** gerendert (Vorschau = Form + Beschriftung des Symbols).
+ * Preview of a single `.asy` symbol (Task 27, library window):
+ * geometry like the schematic symbol rendering — `graphicEl` per primitive
+ * (local frame, **without** rotation/orientation transform) — plus `.asy`
+ * `TEXT` as standalone `<text>` at `(x, y)` (no `uprightText`, which needs a
+ * schematic `Symbol` instance context). Pins/window slots are
+ * **not** rendered (preview = shape + label of the symbol).
  *
- * `viewBox` = Bounding-Box der **Geometrie** ± `PREVIEW_PAD` px; ohne
- * Geometrie `0 0 100 100` (docs „Required test cases“ → „Ab Task 27“).
+ * `viewBox` = bounding box of the **geometry** ± `PREVIEW_PAD` px; without
+ * geometry `0 0 100 100` (docs "Required test cases" → "From Task 27").
  *
- * @returns Viewport-`<g>` (einziges Kind des `host`)
+ * @returns viewport `<g>` (only child of `host`)
  */
 export function renderSymbolPreview(
   asy: AsySymbol,
@@ -952,7 +952,7 @@ export function renderSymbolPreview(
   const cfg = config;
   host.innerHTML = '';
 
-  // BBox der Geometrie (nur `graphics`; Texte fließen nicht ein).
+  // BBox of the geometry (`graphics` only; text does not contribute).
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -974,14 +974,14 @@ export function renderSymbolPreview(
 
   const viewport = el('g', { class: 'viewport' });
 
-  // Geometrie (Local-Frame; ohne Rotierung — Vorschau zeigt das Symbol
-  // in seiner `.asy`-Definition).
+  // Geometry (local frame; without rotation — preview shows the symbol
+  // in its `.asy` definition).
   for (const g of asy.graphics) {
     viewport.appendChild(graphicEl(g, cfg));
   }
 
-  // `.asy`-TEXT: standalone `<text>` ohne Rotierung, non-bold wie im
-  // Schematic (Task 11), `textColor`.
+  // `.asy` TEXT: standalone `<text>` without rotation, non-bold like in
+  // the schematic (Task 11), `textColor`.
   for (const t of asy.texts as AsyText[]) {
     viewport.appendChild(
       el(

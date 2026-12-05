@@ -1,14 +1,14 @@
 /**
- * Unit-Tests der Viewport-Mathematik (Task 17) + `pinchStep` (Task 21).
+ * Unit tests for the viewport math (Task 17) + `pinchStep` (Task 21).
  *
- * Modell: `screen = S * (k * x + t)` (S = CTM-Skala, k = Zoom, t =
- * Translation in viewBox-Einheiten). Daraus folgen die drei
- * Invarianten, die hier abgesichert werden (docs „Required test
- * cases" → Aufgabe 17):
- *   1. Pann: `Δt = Δclient / S` — 1:1 mit der Maus, unabhängig von `k`.
- *   2. Wheel-Zoom-Anker: `(r − t)/k` ist invariant.
- *   3. 1:1/Fit: Content-Mittelpunkt landet im viewBox-Mittelpunkt;
- *      Fit-Faktor = `min(vb.w/cw, vb.h/ch)`.
+ * Model: `screen = S * (k * x + t)` (S = CTM scale, k = zoom, t =
+ * translation in viewBox units). This yields the three invariants
+ * asserted here (docs "Required test
+ * cases" → Task 17):
+ *   1. Pan: `Δt = Δclient / S` — 1:1 with the mouse, independent of `k`.
+ *   2. Wheel zoom anchor: `(r − t)/k` is invariant.
+ *   3. 1:1/Fit: content center lands in the viewBox center;
+ *      fit factor = `min(vb.w/cw, vb.h/ch)`.
  */
 
 import {
@@ -43,18 +43,18 @@ describe('viewport-Mathematik (Task 17)', () => {
 
   it('panDelta: Δt = Δclient/S — unabhängig vom Zoom-Faktor (1:1)', () => {
     /**
-     * Pann-Regression (Task 17): 100 px Mausegang bei CTM-Skala 2
-     * ⇒ Δt = 50 viewBox-Einheiten ⇒ Screen-Wege S·Δt = 100 px,
-     * bei JEDEM k (k=0.5 und k=2).
-     * Der alte Bug teilte zusätzlich durch k (Δt = Δclient/(S·k)) —
-     * hier abgesichert: panDelta kennt kein `k`.
+     * Pan regression (Task 17): 100 px mouse movement at CTM scale 2
+     * ⇒ Δt = 50 viewBox units ⇒ screen distances S·Δt = 100 px,
+     * at EVERY k (k=0.5 and k=2).
+     * The old bug additionally divided by k (Δt = Δclient/(S·k)) —
+     * asserted here: panDelta knows no `k`.
      */
     expect(panDelta(100, 100, 2)).toEqual({ x: 50, y: 50 });
-    /** Skala 1 (1 px = 1 Einheit): 1:1 direkt. */
+    /** Scale 1 (1 px = 1 unit): 1:1 directly. */
     expect(panDelta(100, -50, 1)).toEqual({ x: 100, y: -50 });
-    /** Skala 0.5 (Herauszoomt-Bild, z. B. 100 viewBox-Einheiten auf 50 px). */
+    /** Scale 0.5 (zoomed-out image, e.g. 100 viewBox units on 50 px). */
     expect(panDelta(100, 100, 0.5)).toEqual({ x: 200, y: 200 });
-    /** Degenerat: Skala 0 (keine CTM) → kein Divide-by-zero, S=1. */
+    /** Degenerate: scale 0 (no CTM) → no divide-by-zero, S=1. */
     expect(panDelta(10, -10, 0)).toEqual({ x: 10, y: -10 });
   });
 
@@ -62,20 +62,20 @@ describe('viewport-Mathematik (Task 17)', () => {
     const t0 = { x: 3, y: -4 };
     const r = { x: 50, y: 20 };
 
-    /** Zoom hinein k0=1 → k1=2. */
+    /** Zoom in k0=1 → k1=2. */
     const t1 = zoomTarget(t0, 1, 2, r);
-    /** Invariante: (r−t)/k bleibt konstant (Anker `r` fix). */
+    /** Invariant: (r−t)/k stays constant (anchor `r` fixed). */
     expect((r.x - t1.x) / 2).toBeCloseTo((r.x - t0.x) / 1);
     expect((r.y - t1.y) / 2).toBeCloseTo((r.y - t0.y) / 1);
-    /** Explizit: t' = r − (k1/k0)·(r − t0). */
+    /** Explicit: t' = r − (k1/k0)·(r − t0). */
     expect(t1.x).toBe(r.x - 2 * (r.x - t0.x));
     expect(t1.y).toBe(r.y - 2 * (r.y - t0.y));
 
-    /** Zoom heraus k=2 → k=0.5 (nicht-1-k0-Regression, Task 17). */
+    /** Zoom out k=2 → k=0.5 (not-k0=1 regression, Task 17). */
     const t2 = zoomTarget(t1, 2, 0.5, r);
     expect((r.x - t2.x) / 0.5).toBeCloseTo((r.x - t0.x) / 1);
     expect((r.y - t2.y) / 0.5).toBeCloseTo((r.y - t0.y) / 1);
-    /** Zwei Schritte additiv: k1/k0=2 dann k2/k1=0.25 ⇒ netto 0.5. */
+    /** Two steps additive: k1/k0=2 then k2/k1=0.25 ⇒ net 0.5. */
     expect(t2.x).toBeCloseTo(r.x - 0.5 * (r.x - t0.x));
   });
 
@@ -85,7 +85,7 @@ describe('viewport-Mathematik (Task 17)', () => {
     const ccx = 60;
     const ccy = 40;
     const t = centerContent(vbCx, vbCy, 2, ccx, ccy);
-    /** k·cc + t = vbCenter (bei k=1 und k=3 beide). */
+    /** k·cc + t = vbCenter (for both k=1 and k=3). */
     expect(2 * ccx + t.x).toBe(vbCx);
     expect(2 * ccy + t.y).toBe(vbCy);
     const t3 = centerContent(vbCx, vbCy, 3, ccx, ccy);
@@ -97,9 +97,9 @@ describe('viewport-Mathematik (Task 17)', () => {
     const vb = { x: 0, y: 0, w: 200, h: 100 };
     expect(fitZoom(vb, { w: 50, h: 50 })).toBe(2);
     expect(fitZoom(vb, { w: 400, h: 100 })).toBe(0.5);
-    /** Breit-zu-hoch vs. hoch-zu-breit: jeweils die kleinere Achse gewinnt. */
+    /** Wide-to-tall vs. tall-to-wide: the smaller axis wins in each case. */
     expect(fitZoom(vb, { w: 100, h: 400 })).toBe(0.25);
-    /** Degenerate Box (0×0) → als 1×1 behandelt (kein NaN), dann klemmen. */
+    /** Degenerate box (0×0) → treated as 1×1 (no NaN), then clamped. */
     expect(fitZoom(vb, { w: 0, h: 0 })).toBe(100);
     expect(clampK(fitZoom(vb, { w: 0, h: 0 }))).toBe(MAX_K);
   });
@@ -110,10 +110,10 @@ describe('pinchStep (Task 21)', () => {
     const t0 = { x: 5, y: -3 };
     const mid = { x: 40, y: 30 };
     const t1 = pinchStep(t0, 2, mid, mid, 5);
-    // Invariante: (mid − t)/k konstant über den Zoom-Schritt (k0 = 2 → k1 = 5).
+    // Invariant: (mid − t)/k constant across the zoom step (k0 = 2 → k1 = 5).
     expect((mid.x - t1.x) / 5).toBeCloseTo((mid.x - t0.x) / 2, 10);
     expect((mid.y - t1.y) / 5).toBeCloseTo((mid.y - t0.y) / 2, 10);
-    // Handrechnung: t' = mid − (5/2)·(mid − t0) = (40 − 87.5, 30 − 82.5).
+    // Hand calculation: t' = mid − (5/2)·(mid − t0) = (40 − 87.5, 30 − 82.5).
     expect(t1.x).toBeCloseTo(-47.5, 10);
     expect(t1.y).toBeCloseTo(-52.5, 10);
   });
@@ -132,23 +132,23 @@ describe('pinchStep (Task 21)', () => {
     const prevMid = { x: 20, y: 10 };
     const mid = { x: 23, y: 11 };
     const t1 = pinchStep(t0, 1, prevMid, mid, 2);
-    // Handrechnung: Zoom-Anteil (Anker prevMid, Ratio 2) = (−8, −14);
-    // Plus Mittelpunkts-Delta (3, 1) ⇒ (−5, −13).
+    // Hand calculation: zoom part (anchor prevMid, ratio 2) = (−8, −14);
+    // plus midpoint delta (3, 1) ⇒ (−5, −13).
     expect(t1.x).toBeCloseTo(-5, 10);
     expect(t1.y).toBeCloseTo(-13, 10);
-    // Anker-Invariante gilt für den gesamten Schritt (k 1 → 2).
+    // Anchor invariant holds for the entire step (k 1 → 2).
     expect((mid.x - t1.x) / 2).toBeCloseTo((prevMid.x - t0.x) / 1, 10);
     expect((mid.y - t1.y) / 2).toBeCloseTo((prevMid.y - t0.y) / 1, 10);
   });
 
   it('(d) Klemm-Grenzen: Anker gilt für den tatsächlichen k-Verhältniswert', () => {
-    // k1 = 1000 → clampK → MAX_K: Verhältnis = 50/1 (kein 1000).
+    // k1 = 1000 → clampK → MAX_K: ratio = 50/1 (not 1000).
     const prevMid = { x: 10, y: 0 };
     const t0 = { x: 0, y: 0 };
     const t1 = pinchStep(t0, 1, prevMid, prevMid, 1000);
     expect(t1.x).toBeCloseTo(10 - MAX_K * 10, 10);
     expect((prevMid.x - t1.x) / MAX_K).toBeCloseTo(prevMid.x, 10);
-    // k1 = 0.001 → clampK → MIN_K, k0 = 50: Verhältnis = 0.1/50.
+    // k1 = 0.001 → clampK → MIN_K, k0 = 50: ratio = 0.1/50.
     const t2 = pinchStep({ x: 0, y: 0 }, 50, prevMid, prevMid, 0.001);
     const ratio = MIN_K / 50;
     expect(t2.x).toBeCloseTo(prevMid.x - ratio * prevMid.x, 10);
@@ -159,14 +159,14 @@ describe('pinchStep (Task 21)', () => {
     const t0 = { x: 1, y: 2 };
     const mid = { x: 5, y: 6 };
     const t1 = pinchStep(t0, Number.NaN, mid, mid, Number.POSITIVE_INFINITY);
-    // clampK normalisiert *jeden* nicht-finiten Wert (NaN/±Inf) auf 1
-    // ⇒ Ratio = 1/1 = 1, endliches Ergebnis; mit mid === prevMid ist
-    // t' = t0 (keine Bewegung).
+    // clampK normalizes *every* non-finite value (NaN/±Inf) to 1
+    // ⇒ ratio = 1/1 = 1, finite result; with mid === prevMid,
+    // t' = t0 (no movement).
     expect(Number.isFinite(t1.x)).toBe(true);
     expect(Number.isFinite(t1.y)).toBe(true);
     expect(t1.x).toBe(1);
     expect(t1.y).toBe(2);
-    // NaN in k1 → 1: Verhältnis = 1/k0.
+    // NaN in k1 → 1: ratio = 1/k0.
     const t2 = pinchStep(t0, 2, mid, mid, Number.NaN);
     expect(Number.isFinite(t2.x)).toBe(true);
     expect(t2.x).toBeCloseTo(5 - (1 / 2) * (5 - 1), 10);
@@ -183,7 +183,7 @@ describe('gridRect (2026-11-29, User-Request: Grid wandert mit dem Plan)', () =>
     const t = { x: 30, y: -10 };
     const k = 2;
     const r = gridRect(vb, t, k);
-    /** Ohne Rand: x0 = (0−30)/2 = −15, y0 = (0+10)/2 = 5, w = 50, h = 30. */
+    /** Without margin: x0 = (0−30)/2 = −15, y0 = (0+10)/2 = 5, w = 50, h = 30. */
     const mx = 12.5; // 0.25 · (100/2)
     const my = 7.5; // 0.25 · (60/2)
     expect(r.x).toBe(-15 - mx);
@@ -206,14 +206,14 @@ describe('gridRect (2026-11-29, User-Request: Grid wandert mit dem Plan)', () =>
     const t = { x: 20, y: 8 };
     const k = 4;
     const r = gridRect(vb, t, k);
-    /** Welt-Region: x ∈ [(0−20)/4, (100−20)/4] = [−5, 20], y ∈ [−2, 23]. */
+    /** World region: x ∈ [(0−20)/4, (100−20)/4] = [−5, 20], y ∈ [−2, 23]. */
     const w = 100 / k; // 25
     const mx = w * GRID_MARGIN; // 6.25
     expect(r.x).toBe(-5 - mx);
     expect(r.w).toBe(w + 2 * mx);
     expect(r.y).toBe(-2 - 25 * GRID_MARGIN);
     expect(r.h).toBe(25 + 2 * 25 * GRID_MARGIN);
-    /** Sichtbare Region liegt ganz im Grid (mit Rand). */
+    /** Visible region lies entirely inside the grid (with margin). */
     expect(r.x <= -5 && r.x + r.w >= 20).toBe(true);
     expect(r.y <= -2 && r.y + r.h >= 23).toBe(true);
   });
@@ -221,14 +221,14 @@ describe('gridRect (2026-11-29, User-Request: Grid wandert mit dem Plan)', () =>
   it('nicht-finite Eingaben → endliche Rechteckwerte (kein NaN)', () => {
     const vb = { x: NaN, y: 0, w: Infinity, h: 60 };
     const r = gridRect(vb, { x: NaN, y: -Infinity }, Number.POSITIVE_INFINITY);
-    /** k=±Inf/NaN → 1; NaN/±Inf aus vb/t → 0 (keine NaN-Propagation). */
+    /** k=±Inf/NaN → 1; NaN/±Inf from vb/t → 0 (no NaN propagation). */
     expect(Number.isFinite(r.x)).toBe(true);
     expect(Number.isFinite(r.y)).toBe(true);
     expect(Number.isFinite(r.w)).toBe(true);
     expect(Number.isFinite(r.h)).toBe(true);
-    // k = 0 (Division durch 0) → k = 1, endliche Werte;
-    // x0 = (0−5)/1 = −5, Rand 25 ⇒ x = −30;
-    // y0 = (0−5)/1 = −5, Rand 12.5 ⇒ y = −17.5.
+    // k = 0 (division by 0) → k = 1, finite values;
+    // x0 = (0−5)/1 = −5, margin 25 ⇒ x = −30;
+    // y0 = (0−5)/1 = −5, margin 12.5 ⇒ y = −17.5.
     const r0 = gridRect({ x: 0, y: 0, w: 100, h: 50 }, { x: 5, y: 5 }, 0);
     expect(r0.x).toBe(-30);
     expect(r0.w).toBe(150);
@@ -240,7 +240,7 @@ describe('gridRect (2026-11-29, User-Request: Grid wandert mit dem Plan)', () =>
 describe('visibleViewBox (Task 30, Letterbox-Fix: Grid deckt die ganze Fläche)', () => {
   it('gleiches Element-/viewBox-Seitenverhältnis → vb unverändert', () => {
     const vb = { x: 10, y: 20, w: 100, h: 60 };
-    const r = visibleViewBox(vb, 200, 120); // 2× so groß, 5:3 wie vb
+    const r = visibleViewBox(vb, 200, 120); // 2× as large, 5:3 like vb
     expect(r.x).toBe(vb.x);
     expect(r.y).toBe(vb.y);
     expect(r.w).toBe(vb.w);
@@ -250,7 +250,7 @@ describe('visibleViewBox (Task 30, Letterbox-Fix: Grid deckt die ganze Fläche)'
   it('Hochkant-Element (100×90 über vb 100×60) → Höhe wächst, Breite gleich, zentriert', () => {
     const vb = { x: 0, y: 0, w: 100, h: 60 };
     const r = visibleViewBox(vb, 100, 90);
-    /** s = min(100/100, 90/60) = 1 → sichtbar 100×90, y-Offset −15. */
+    /** s = min(100/100, 90/60) = 1 → visible 100×90, y offset −15. */
     expect(r.x).toBe(0);
     expect(r.y).toBeCloseTo(-15);
     expect(r.w).toBeCloseTo(100);
@@ -260,7 +260,7 @@ describe('visibleViewBox (Task 30, Letterbox-Fix: Grid deckt die ganze Fläche)'
   it('Quer-Element (150×60 über vb 100×60) → Breite wächst, Höhe gleich, zentriert', () => {
     const vb = { x: 0, y: 0, w: 100, h: 60 };
     const r = visibleViewBox(vb, 150, 60);
-    /** s = min(150/100, 60/60) = 1 → sichtbar 150×60, x-Offset −25. */
+    /** s = min(150/100, 60/60) = 1 → visible 150×60, x offset −25. */
     expect(r.x).toBeCloseTo(-25);
     expect(r.y).toBe(0);
     expect(r.w).toBeCloseTo(150);
@@ -270,7 +270,7 @@ describe('visibleViewBox (Task 30, Letterbox-Fix: Grid deckt die ganze Fläche)'
   it('Hochkant-Element mit verschobener vb (x=−10, y=5, 80×50), Element 200×300', () => {
     const vb = { x: -10, y: 5, w: 80, h: 50 };
     const r = visibleViewBox(vb, 200, 300);
-    /** s = min(200/80, 300/50) = 2.5 → sichtbar 80×120, y-Offset −35. */
+    /** s = min(200/80, 300/50) = 2.5 → visible 80×120, y offset −35. */
     expect(r.x).toBeCloseTo(-10);
     expect(r.y).toBeCloseTo(5 - 35);
     expect(r.w).toBeCloseTo(80);
@@ -302,7 +302,7 @@ describe('visibleViewBox (Task 30, Letterbox-Fix: Grid deckt die ganze Fläche)'
   it('nicht-finite vb-Werte + 0×0-Element → endliche Fallback-Werte (kein NaN)', () => {
     const vb = { x: NaN, y: 0, w: Infinity, h: 60 };
     const r = visibleViewBox(vb, 0, 0);
-    /** finite() normalisiert: x → 0, w → 0 (≤ 0 → Fallback). */
+    /** finite() normalizes: x → 0, w → 0 (≤ 0 → fallback). */
     expect(Number.isFinite(r.x)).toBe(true);
     expect(Number.isFinite(r.y)).toBe(true);
     expect(Number.isFinite(r.w)).toBe(true);

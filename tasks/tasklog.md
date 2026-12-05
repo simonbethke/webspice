@@ -19,6 +19,290 @@ Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Completed
 
+### 35 — Parameter-only SpiceLines im Netlist-Generator
+2026-12-03 20:11 — User-Report (2026-12-03): `Netlist-Fehler: SpiceLine has
+fewer node references than pins for instance "C41"` — der Plan (mit
+`capmeter`-Instanz) simuliert in LTspice; webspice lieferte einen
+Generator-Fehler. Fix (`web/src/sim/netlist.ts`, Web only): erstes Token
+der gewählten `SpiceLine` klassifiziert den Pfad (`?` → Substitution,
+`=` → parameter-only, sonst explizit-namhaft); parameter-only bei
+Block-Symbolen (asy-`SpiceLine` parameter-only) → X-Zeile `X<InstName>`
++ Knoten in `pinOrder()` + (`Prefix X`: Subcircuit-Name = `Value`,
+Tokens verbatim; sonst: Symbolname + `params:`-Klausel mit `Value`
+zuerst), sonst → Synthese + angehängte Tokens. Semantik per
+LTspice-`-netlist`-Batch-Probes gegen die offizielle Library
+verifiziert (X-Präfix auch ohne `Prefix`-Attribut, `params:`-Klausel,
+`Value` zuerst, leeres Netlist ohne `InstName` → Generator-Fehler,
+Subcircuit-Körper in LTspice kompiliert → kein `.subckt`-Block,
+Simulation scheitert downstream mit `simulation: …`, S1-Grenze).
+Tests: `netlist.spec.ts` neuer `SpiceLine parameter-only (Task 35)`-
+Block (8 Tests, failing-first). GUI-Evidenz:
+`web/screenshots/task35-01-simulation-pot.png` (pot-Plan → kein
+Netlist-Fehler, rgspice `simulation: unrecognized device 'XR9'`).
+Doku: „Netlist-Generator", „Required test cases" (Ab Task 35),
+„Evidence (GUI-Abnahme)", Changelog.
+
+### 34 — SpiceLine-Synthese im Netlist-Generator (Symbole ohne `SpiceLine`)
+2026-12-03 19:01 — User-Request (2026-12-03): Simulation eigener `.asc`-Pläne
+scheitert sofort mit `Netlist-Fehler: missing SpiceLine for instance "R68"
+(symbol "res")` — Standard-LTspice-Symbole tragen keine `SpiceLine`-SYMATTR;
+LTspice synthetisiert die Zeilen zur Simulationszeit. User-Entscheidung per
+Frage: LTspice-artig synthetisieren. Umsetzung (Web only, keine
+Rust-Änderungen, keine neuen Dependencies, kein JSON/WASM-Vertrag,
+`render.ts` unverändert (pure)):
+- **`web/src/sim/netlist.ts`**: fehlendes/leeres Ergebnis der
+  Fallback-Kette `s.attributes['SpiceLine'] ?? asy.properties['SpiceLine']`
+  → Bauteil-Zeile wird **synthetisiert**: `InstName` (aus
+  `attributes['InstName']`; fehlt/leer → Fehler `SpiceLine requires an
+  InstName for instance (symbol "<name>")`, gleiche Meldung wie der
+  `?`-Fall) + Knotenreferenzen in **stabiler `SpiceOrder`-Reihenfolge**
+  (numerisches Pin-`properties['SpiceOrder']`; Fallback auf die
+  Pin-Array-Ordnung, wenn ein Pin keinen gültigen numerischen Wert hat —
+  neue Helper `pinOrder()`) + `Value` (erstes Nicht-Leere (getrimmt) von
+  Instanz-`Value`-Attribut, `.asy`-`Value`-Eigenschaft — neue Helper
+  `firstNonEmpty()` — verbatim als letztes Token; in beiden Quellen
+  leer/fehlend → Zeile **ohne** Wert-Token, SPICE-Fehler downstream, kein
+  Generator-Fehler). Entfernt: Generator-Fehler `missing SpiceLine for
+  instance …` (beide Stellen, inkl. toter `tokens[0]`-Check); explizite
+  `SpiceLine`-Zeilen (Token-Mapping, `?`-Substitution, Fewer-Tokens-Fehler)
+  unverändert.
+- **Tests**: `netlist.spec.ts` — neuer `SpiceLine-Synthese`-Block
+  (9 Tests: InstName+Knoten+Value, `Value`-Attribut-Vorrang vor
+  `.asy`-`Value`, `.asy`-`Value`-Fallback, ohne Value → parameterlos
+  ohne Fehler, fehlendes `InstName` → Fehler, SpiceOrder-Sortierung +
+  Fallback Pin-Array-Ordnung, stabile Sortierung gleicher Orders,
+  leeres Attribut → Synthese); `schematic-viewer.spec.ts` —
+  Generator-Fehler-Fixtures umgestellt (`res` ohne `SpiceLine` + Instanz
+  ohne `InstName` → `SpiceLine requires an InstName …`, de- und
+  en-Assertion) + neuer Synthese-Erfolg-Test (Netlist `V1 1 0 5\nR1
+  1 0 2k\n.op` + Ergebnis-Tabelle).
+- **Verifikation**: `npm run test` 264/264 grün (7 Suites; vorher 255),
+  `npm run build` grün (WASM + Stencil + copy-index → `web/www/`);
+  `cargo clippy --all-targets --message-format=short -q -- -D warnings`,
+  `cargo test -q`, `cargo fmt --all` sauber (keine Rust-Änderungen).
+- **GUI-Evidenz** (echter Browser, `web/www` via `http://localhost:8080`,
+  Sprache `de`): Bibliothek als Zip der **realen** `sym/res.asy` +
+  `sym/voltage.asy` importiert (SpiceLine-freie Standard-Symbole; Wizard-
+  Status `Erfolgreich: 2 Symbole aus task34-lib.zip`), `task34-synth.asc`
+  geladen (`V1`/`voltage` + `R1`/`res`, `SYMATTR Value DC 5` / `2k`, keine
+  `SpiceLine`; Status `Symbole: 2/2`) → Simulation → `.op`-Analyse
+  (echter WASM/rgspice-Lauf, synthetisiertes Netlist `V1 1 0 DC 5\nR1 1 0
+  2k\n.op`): Tabelle `v(1)=5.00000`, `v(0)=0.00000`, `i(V1)=-0.00250000`,
+  `i(R1)=0.00250000` (5 V / 2 kΩ = 2,5 mA), keine app-relevanten
+  Konsolenfehler. Hinweis: Multi-Token-`Value` `DC 5` funktioniert
+  (ein Token im Generator, rgspice-Spec `DC <v>`); ein erster
+  Evidenz-Versuch mit `DC 5V` scheiterte korrekt mit rgspice
+  `simulation: invalid value '5V' (line 1)` (keine `V`-Suffix-Grammatik
+  in rgspice `parse_value`) → Evidenz-`Value` auf `DC 5` angepasst.
+  Screenshot `task34-01-sim-synthesized.png` (Zustand programmatisch per
+  DOM-Abfrage verifiziert — das Modell kann die PNGs nicht anzeigen).
+- Doku: „Simulation (Task 33)" → „Netlist-Generator" (neuer **Synthese**-
+  Bulle, Fehlermeldung `missing SpiceLine …` entfernt), „Required test
+  cases" (Ab Task 34), „Struktur" (`netlist.spec.ts`-Kommentar),
+  „Evidence (GUI-Abnahme)" (`task34-01`), Changelog (2026-12-03) —
+  synchron.
+- Task-Datei `34-spiceline-synthese.md` mit Abschluss gelöscht.
+
+### 33 — Simulation via rgspice (.op-Analyse)
+2026-12-03 18:24 — User-Request (2026-12-02): „bitte task 33 implementieren":
+SPICE-`.op`-Simulation des geladenen `.asc`-Schaltplans via der lokalen
+`rgspice`-Crate, in-browser per WASM, neues „Simulation"-Menü,
+LTspice-artiges Ergebnisfenster (Knotenspannungen/Ströme) mit sauberer
+Fehlerbehandlung. Umsetzung:
+- **Cargo (Path-Dependency, expliziter User-Request)**: `rgspice-sim =
+  { path = "D:/rust/rgspice/rgspice-sim" }` (read-only-Integration,
+  WASM-kompatibel, keine transitiven Dependencies); neue Kernfunktion
+  `simulate_op(netlist) -> Result<String, Error>` in `src/lib.rs`
+  (`rgspice_sim::simulate` + `serde_json::to_string`), neue `Error`-Variante
+  `Simulation(String)` (Display = `simulation: <message>`, rgspice-`line`-
+  Info verbatim erhalten); WASM-Export `simulate_op` in `src/wasm.rs`
+  (bestehendes `parse`/`parse_asy`-Muster, `Err` → `JsValue::from_str`).
+- **Netlist-Generator** (neu, Web, pure): `web/src/sim/netlist.ts` —
+  `generateNetlist(ast, symbols)` → `NetlistResult`; Bauteil-Zeilen aus
+  `SpiceLine` (Attribut → `.asy`-Fallback), **das gesamte erste Token**
+  (Namenseintrag, z. B. `R?`) wird durch den InstName ersetzt
+  (LTspice-Semantik: `R?` + `R1` → `R1`, nicht `RR1`), k-ter Pin ↔ k-tes
+  Token nach dem Namenseintrag, Union-Find über Weltkoordinaten-Points
+  (lazy `ensure()` — unbekannte Keys sind eigene Wurzel, sonst lauft
+  `find()` endlos), unbeschriftete Nets auto-numeriert in
+  Erstverwendungsreihenfolge, `0` = Referenzknoten, `.op`-Synthese
+  (kein `!`-TEXT → angehängt, vorhandene Direktive → nicht dupliziert).
+- **Viewer** (`schematic-viewer.tsx`): neues Menü „Simulation" (de) /
+  „Simulate" (en) zwischen „View" und „Help", Eintrag „`.op`-Analyse
+  starten" (enabled genau bei geladenem AST, `syncSimMenu`);
+  Simulations-Ergebnisfenster `[data-sim]` (Task-28-Konventionen:
+  Header + Drag + ✕, Footer „Schließen", Escape, Backdrop schließt nicht)
+  mit Tabelle `v(…)`/`i(…)` (je ein `.op`-Sample, `toPrecision(6)`),
+  `warnings`-Sektion nur bei Einträgen und Fehler-Block: Generator-Fehler
+  (`Netlist error: …`) und rgspice-Fehler (`simulation: …`) als roter
+  Block im Fenster — nie als uncaught Exception.
+- **Tests** (34 neu): `web/src/sim/netlist.spec.ts` neu (26 Tests:
+  Referenzschaltung, Net-Benennung, `.op`-Synthese, SpiceLine/`?`-
+  Substitution, Konnektivität inkl. Orientation-Mapping, Symbol-Auflösung,
+  Fehlerfälle), `schematic-viewer.spec.ts` „Ab Task 33"-Block (8 Tests:
+  Menü-Eintrag/Enabling, Referenz-Ergebnis `v(1)=5.00000`, `v(0)=0.00000`,
+  `i(R1)=0.00500000`, `i(V1)=-0.00500000` + exakter Netlist-Vertrag,
+  `warnings`-Sektion, Generator-Fehler, rgspice-Fehler, Schließen,
+  i18n de/en), Rust: `simulate_op`-Einheitstests in `src/lib.rs`
+  (Referenzfall + Fehler-Durchreichung).
+- **Verifikation**: `cargo clippy --all-targets --message-format=short -q
+  -- -D warnings`, `cargo test -q`, `cargo fmt --all` sauber; `npx tsc
+  --noEmit` clean (inkl. Fix eines **vorbestehenden** TS-5.9-Fehlers in
+  `web/src/symbol-library/zip.ts`: `new Blob([new Uint8Array(raw)])` —
+  frisches `ArrayBuffer`-Backend als gültiges `BlobPart`); `npm run test`
+  255/255 grün (7 Suites; vorher 221); `npm run build` grün (WASM +
+  Stencil + copy-index).
+- **GUI-Evidenz** (echter Browser, `web/www` via `http://localhost:8080`,
+  Sprache `de`): (1) Bibliotheks-Import per Verzeichnis (2 Symbole
+  `res`/`volt`, Status `Bibliothek: lib · 2 Symbole`), `reference.asc`
+  gerendert (V1/R1, FLAG `1`/`0`); (2) Simulation-Menü → `.op`-Analyse
+  (echter WASM/rgspice-Lauf, Netlist `V1 1 0 5\nR1 1 0 1k\n.op`):
+  `v(1)=5.00000`, `v(0)=0.00000`, `i(R1)=0.00500000`,
+  `i(V1)=-0.00500000`, `warnings`-Sektion vorhanden/hidden, keine
+  Konsolenfehler; (3) `error.asc` (kein Referenzknoten) → Fehler-Block
+  `simulation: circuit has no reference node '0' (or 'gnd')` im
+  Ergebnisfenster, keine Exception. Screenshots
+  `task33-01-simulation-menu.png`, `task33-02-sim-results.png`,
+  `task33-03-sim-error.png` (Zustand programmatisch per DOM-Abfrage
+  verifiziert — das Modell kann die PNGs nicht anzeigen).
+- Doku: „Simulation (Task 33)" (neue Sektion: Netlist-Generator inkl.
+  InstName-Regel, JSON-Vertrag `SimulationResult`, Ergebnisfenster),
+  „Struktur", „WASM / Web-Export" (`simulate_op`), „Required test cases"
+  (Ab Task 33), „Evidence (GUI-Abnahme)" (3 Screenshots), Changelog
+  (2026-12-03) — synchron.
+- Task-Datei `33-rgspice-simulation.md` mit Abschluss gelöscht.
+
+### 32 — LTspice-Modelldateien: Import + Export/Re-Import (Models)
+2026-12-02 23:26 — User-Request (2026-12-02): LTspice-Modelldateien beim
+Verzeichnis-/Zip-Import verbatim importieren, Bibliotheks-Export v2
+(Symbole + Modelle in eine JSON-Datei), Re-Import/Round-trip inkl.
+v1-Rückwärtskompatibilität, UI-Zähler (i18n de/en) + GUI-Evidenz.
+Umsetzung (Web only, keine Rust-/WASM-Änderungen, keine neuen
+Dependencies, `render.ts`/`ast.ts` unverändert, `archive.ts` bleibt pure):
+- **`symbol-library.ts`**: Modell-Dateimenge = `lib/cmp/`
+  (`dio,bjt,jft,mos,res,cap,ind,bead`), `lib/sub/` (`sub,lib,mod,cir`),
+  **Top-Level = UNION beider Endungsmengen** (User-Entscheidung via Frage:
+  Task-§2 „gleiche Endungsmenge" + Spec-§2 „Modell- oder Subcircuit-
+  Dateien" → Union; Doku/Code sagten zuvor „wie `lib/cmp/`" → umgestellt):
+  neuer `TOP_MODEL_EXTS = new Set([...CMP_MODEL_EXTS, ...SUB_MODEL_EXTS])`;
+  `modelSection()`: `parts.length === 1` → `TOP_MODEL_EXTS.has(ext) ? 2 :
+  null`; `lib/cmp`/`lib/sub`-Zweige unverändert; Walk `lib/cmp` →
+  `lib/sub` → Top-Level (jeweils alphabetisch), späterer Eintrag gewinnt;
+  verbatim (kein SPICE-Parsing), gleiche Regel für Zip (Entry-Pfad);
+  `skipped = total − parsed` (Modell-Dateien zählen nicht als skipped).
+- **`idb.ts`**: DB `webspice-symbols` **v2** — neuer ObjectStore `models`
+  (keyPath `name` = lowercased Basename **mit** Endung;
+  `StoredModel {name, raw, source, importedAt}`), `onupgradeneeded`
+  migriert v1 → v2 (Symbole bleiben erhalten); `loadLibrary()` →
+  `{symbols, models, meta}`, `mergeLibrary(symbols, models, meta)`
+  (Upsert, eine `readwrite`-Transaction), `clearLibrary()` leert auch
+  `models`; `LibraryMeta` + `models`-Zähler (letzter Lauf).
+- **`archive.ts` (pure)**: `ARCHIVE_VERSION = 2`,
+  `libraryToArchive(symbols, models, exportedAt)` →
+  `{format:"webspice-library", version:2, exportedAt, symbols, models}`;
+  `archiveToSymbols` → `archiveToLibrary(json)` →
+  `{symbols, models, skipped}`; Import akzeptiert **v1 und v2** (v1 ohne
+  `models` → leere Modellmenge), `version` ≠ 1/2 oder 0 gültige Einträge
+  gesamt → abfängbarer `Error`, 0 Symbole + ≥ 1 gültiges Modell =
+  **gültiger** Import; Round-trip (Symbole + Modelle verbatim).
+- **`schematic-viewer.tsx`**: Zähler ` · <m> Modelle` (nur m > 0) in
+  Statuszeile, Settings-Status, Wizard-Erfolgszeile, `archiveSuccess`-
+  Zeile, Bibliotheks-Fenster-Status und Export-Status `Bibliothek
+  exportiert (N Symbole · M Modelle)`; Export-Dateiname
+  `webspice-bibliothek-v2.json`; Export-Button **enabled** bei Symbolen
+  **oder** Modellen; Hinweis-Zeile „Symbole **und Modelle** mit gleichem
+  Namen werden überschrieben".
+- **`i18n.ts` (de/en)**: `pluralModel(lang, n)` (en `1 model`/`n models`,
+  de immer `n Modelle`) + neue Strings (Wizard `wizardSuccess` mit
+  `· {model}`, `archiveSuccess` mit Modell-Zähler vor `aus`,
+  `exportedModels`/`exportedSymbolsModels`, Settings/Bibliotheks-
+  `library`-Template mit `· {model}`); String-Regressionen bleiben
+  byte-identisch (Modell=0 → kein Zähler).
+- **Tests**: `symbol-library.spec.ts` (Union: Top-Level `.cir`/`.sub`/
+  `.mod` = Modelle, `.txt` = ignoriert — „drei Orte"-Fixture `wrong.mod`
+  → `wrong.txt`; Modell-Endungen in anderen Ordnern ignoriert),
+  `idb.spec.ts`/`archive.spec.ts` (v2-Round-trip, v1-Import, Ungültiges
+  Modell-Einträge → skipped, 0 Symbole + 1 Modell gültig, v3/0 → Error,
+  v1→v2-Migration), `schematic-viewer.spec.ts` (Modell-only-Verzeichnis-
+  Import → Status `Bibliothek: mylib · 0 Symbole · 2 Modelle`, Export
+  `webspice-bibliothek-v2.json` mit `symbols: []`/`models: 2`,
+  `Bibliothek exportiert (0 Symbole · 2 Modelle)`; Zähler in Status/
+  Settings/Wizard/`archiveSuccess`; Export-Button enabled bei nur
+  Modellen).
+- **Verifikation**: `npm run test` 221/221 grün (6 Suites; vorher 220),
+  `npm run build` grün (WASM + Stencil + copy-index; Rust unverändert);
+  kein `any` in `web/src`; `web/src/symbol-library/zip.ts` unverändert
+  (git-diff-geprüft).
+- **GUI-Evidenz** (echter Browser, `web/www` via
+  `http://localhost:8080`, Sprache `de`, frisches Profil): (1) Drop eines
+  v2-JSON-Archivs (1 Symbol `diode` + 2 Modelle `standard.dio`/`opamp.sub`,
+  verbatim `raw`) auf die Canvas → Status `Erfolgreich: 1 Symbole ·
+  2 Modelle aus task32-evidence-archive.json · Bibliothek:
+  task32-evidence-archive.json · 1 Symbole · 2 Modelle`, Settings-Status
+  `Bibliothek: task32-evidence-archive.json · 1 Symbole · 2 Modelle ·
+  importiert: 2.12.2026`; (2) Bibliotheks-Fenster (File → „Bibliothek…"):
+  `Bibliothek: task32-evidence-archive.json · 1 Symbole · 2 Modelle`,
+  `diode`-Eintrag; (3) Settings „Export…": Status `Bibliothek exportiert
+  (1 Symbole · 2 Modelle)`, Download `webspice-bibliothek-v2.json`
+  (Inhalt geprüft: `version: 2`, Symbol inkl. `raw` + AST, beide Modelle
+  verbatim); (4) Re-Import der exportierten Datei (Round-trip) → `Erfolgreich:
+  1 Symbole · 2 Modelle aus webspice-bibliothek-v2.json · Bibliothek:
+  webspice-bibliothek-v2.json · 1 Symbole · 2 Modelle`. Screenshots
+  `task32-01-import-models.png`, `task32-02-library-window.png`,
+  `task32-03-export.png`, `task32-04-reimport.png` (s. Doku „Evidence
+  (GUI-Abnahme)").
+- Doku: „Nutzer-Symbolbibliothek (Web)" (Top-Level = **Union** aus cmp-
+  und sub-Endungen, Modell-Import-Regeln), „Required test cases"
+  (Modell-Endungen in anderen Ordnern und fremde Endungen an Top-Level
+  ignoriert), Wizard-Wortlaut (`Erfolgreich: 1 Symbole · 1 Modelle aus
+  mylib`), „Grenzen" (kein „kein version ≥ 2" mehr), „Evidence
+  (GUI-Abnahme)" (4 task32-Screenshots), Changelog (2026-12-02,
+  Union-Formulierung) — synchron.
+- Task-Datei `32-ltspice-model-import.md` mit Abschluss gelöscht.
+
+### 31 — i18n: Deutsch + Englisch (Web-Frontend)
+2026-12-01 08:38 — User-Request (2026-12-01): „Kannst du das frontend so
+umbauen, dass es sowohl deutsche als auch englische sprache unterstützt?"
+Umsetzung (Web only, keine Rust-Änderungen, keine neuen Dependencies,
+keine API-/WASM-Kontrakt-Änderungen, `render.ts` unverändert):
+- **`web/src/i18n.ts` (neu)**: flache Übersetzungs-Tabelle
+  (`translations: Record<Language, Translations>`, `de`/`en`),
+  `resolveLanguage()` (localStorage `webspice.language` hat Vorrang vor
+  `navigator.language`: `en*` → `en`, sonst `de`), `setLanguage()`,
+  `localeOf()` (`de-DE`/`en-US`), `pluralSymbol(lang, n)` (en: `1 symbol`/`n
+  symbols`; de: immer `n Symbole`), `format()` (`{key}`-Placeholder).
+- **`schematic-viewer.tsx`**: Sprache als Feld-Initialisierer
+  (`private language = resolveLanguage()`, vor dem ersten Render) +
+  imperatives `applyLanguage()` (alle UI-Texte: Menü, Status, Splash,
+  Wizard, Settings, Bibliotheks- & Info-Fenster, No-File, aria-labels);
+  keine `@State` (Re-Render würde das imperativ gerenderte SVG entfernen);
+  neue Settings-Sektion „Sprache" (`<select data-language-select>`,
+  persistiert); zentrale `renderStatus()` + `lastFile`-Feld (aus
+  `loadFile()`), damit der Parse-Status bei Sprachwechsel neu gebildet wird.
+- **Tests** (`schematic-viewer.spec.ts`, „Ab Task 31"-Block, 13 Tests):
+  Auto-Detection (en-US/de-DE + leeres localStorage → Menü, File-Menü,
+  Splash-Buttons, Status), Persistenz (Select → localStorage-Value;
+  gespeicherter Wert hat Vorrang über `navigator.language` in beide
+  Richtungen), Selector-Wechsel (alle UI-Texte de↔en, Select-Wert
+  synchron, Bibliotheks-Fenster folgt), SVG-Knotenidentität über
+  Sprachwechsel (kein Re-Render), Plural (en: 1 symbol/2 symbols, de:
+  1 Symbole/2 Symbole), Datumsformat (de-DE vs. en-US in Settings-Status +
+  Bibliotheks-Liste).
+- **Verifikation**: `npm run test` 199/199 grün (186 + 13 neu),
+  `npm run build` grün. GUI-Evidenz: `web/screenshots/task31-01-german.png`
+  (Auto-Detect `de-DE`: Menü `Datei · Bearbeiten · Anzeige · Hilfe`, Splash
+  „Schematic öffnen"/„Bibliothek einrichten"/„Später", Status
+  `keine Symbol-Bibliothek`), `web/screenshots/task31-02-english.png`
+  (Selector `en`: Menü `File · Edit · View · Help`, Splash „Open schematic"/
+  „Set up library"/„Later", Status `no symbol library`),
+  `web/screenshots/task31-03-settings-language.png` (Settings mit Sektion
+  „Sprache", `data-language-select` mit Optionen „Deutsch"/„English",
+  Bibliotheks-Sektion). Programmatische DOM-Verifikation der Texte
+  (a11y-Snapshot/Evaluate) für alle drei Screenshots. Doku: „Changelog"
+  (2026-12-01), „Struktur" (i18n.ts), „Verhalten" (i18n-Bulle, Settings,
+  `localeOf`), „Required test cases" (Ab Task 31), „Evidence (GUI-Abnahme)"
+  (task31-01/02/03).
+
 ### 30 — Hintergrund-Grid deckt die gesamte Canvas-Fläche (Hochkant/Letterbox-Fix)
 2026-11-30 23:18 — User-Request (2026-11-30): „Bei hochkant
 Bildschirmen wird das Grid im Hintergrund nur 4:3 gerendert."

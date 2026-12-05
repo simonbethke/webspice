@@ -1,6 +1,6 @@
-// Kopiert index.html nach www/ (Stencil www-Ziel kopiert es in dieser
-// Projekt-Konfiguration nicht automatisch; wir machen es explizit,
-// deterministisch und Cross-Plattform).
+// Copies index.html to www/ (the Stencil www output directory does not
+// copy it automatically in this project configuration; we do it
+// explicitly, deterministically and cross-platform).
 const fs = require('fs');
 const path = require('path');
 const from = path.join(__dirname, 'index.html');

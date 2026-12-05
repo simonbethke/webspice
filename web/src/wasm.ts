@@ -1,15 +1,16 @@
 /**
- * Lazy WASM-Loader: lädt das Glue-Modul und das Wasm-Binary zur Laufzeit
- * relativ zur Site-Wurzel (document.baseURI) und initialisiert genau einmal.
+ * Lazy WASM loader: loads the glue module and the wasm binary at runtime
+ * relative to the site root (document.baseURI) and initializes exactly once.
  *
- * Das Glue wird bewusst NICHT gebundelt (dynamischer Import einer
- * Laufzeit-URL): so bleibt die Binär-URL stabil unter
- * `<site>/wasm/wasm_bg.wasm`, unabhängig vom Bundle-Standort.
+ * The glue is deliberately NOT bundled (dynamic import of a
+ * runtime URL): this keeps the binary URL stable at
+ * `<site>/wasm/wasm_bg.wasm`, independent of the bundle location.
  */
 
 interface WasmApi {
   parse: (bytes: Uint8Array | number[]) => string;
   parse_asy: (bytes: Uint8Array | number[]) => string;
+  simulate_op: (netlist: string) => string;
 }
 
 interface WasmModule extends WasmApi {
@@ -23,7 +24,7 @@ function resolveUrl(pathName: string): string {
   return new URL(pathName, base).href;
 }
 
-/** Lädt + initialisiert die WASM-API genau einmal (gecacht). */
+/** Loads + initializes the WASM API exactly once (cached). */
 export function ensureWasm(): Promise<WasmApi> {
   if (ready === null) {
     ready = (async () => {
@@ -37,18 +38,28 @@ export function ensureWasm(): Promise<WasmApi> {
 }
 
 /**
- * Parst die Bytes einer `.asc`-Datei und liefert das Schematic
- * als JSON-String (Wurzel-Objekt, Felder laut `types/ast.ts`).
+ * Parses the bytes of an `.asc` file and returns the schematic
+ * as a JSON string (root object, fields per `types/ast.ts`).
  */
 export function parseAsc(bytes: Uint8Array | number[]): Promise<string> {
   return ensureWasm().then((api) => api.parse(bytes));
 }
 
 /**
- * Parst die Bytes einer `.asy`-Datei (LTspice-Symboldefinition) und liefert
- * das `AsySymbol` als JSON-String (Felder laut `types/ast.ts`);
- * Fehler werfen den `Display`-String der WASM-Seite (z. B. `line 5: …`).
+ * Parses the bytes of an `.asy` file (LTspice symbol definition) and
+ * returns the `AsySymbol` as a JSON string (fields per `types/ast.ts`);
+ * errors throw the `Display` string from the WASM side (e. g. `line 5: …`).
  */
 export function parseAsy(bytes: Uint8Array | number[]): Promise<string> {
   return ensureWasm().then((api) => api.parse_asy(bytes));
+}
+
+/**
+ * Runs the `.op` simulation of a SPICE netlist (Task 33) and
+ * returns the `SimulationResult` as a JSON string (fields per
+ * `types/sim.ts`); errors throw the `Display` string from the WASM
+ * side (starts with `simulation: …`).
+ */
+export function simulateOp(netlist: string): Promise<string> {
+  return ensureWasm().then((api) => api.simulate_op(netlist));
 }

@@ -6,10 +6,10 @@ export const config: Config = {
     {
       type: 'www',
       serviceWorker: null,
-      // Committed WASM-Paket web/wasm/ nach www/wasm/ kopieren
-      // (wird zur Laufzeit über document.baseURI geladen);
-      // Splash-Hero-Bild web/splash/ nach www/splash/ (Task 25).
-      // `src` wird relativ zu web/src/, `dest` relativ zu web/www/ aufgelöst.
+      // Copy the committed WASM package web/wasm/ to www/wasm/
+      // (loaded at runtime via document.baseURI);
+      // Splash hero image web/splash/ to www/splash/ (Task 25).
+      // `src` is resolved relative to web/src/, `dest` relative to web/www/.
       copy: [{ src: '../wasm', dest: 'wasm' }, { src: '../splash', dest: 'splash' }],
     },
   ],

@@ -4,10 +4,16 @@ import {
   contentBox,
   renderSchematic,
   renderSymbolPreview,
+  symbolLookupKey,
 } from '../../../render/render';
 import { libraryToArchive } from '../../../symbol-library/archive';
 import {
+  groupLibraryForExport,
+  type ExportGroup,
+} from '../../../symbol-library/export';
+import {
   LibraryMeta,
+  StoredModel,
   StoredSymbol,
   clearLibrary,
   loadLibrary,
@@ -19,7 +25,21 @@ import {
   importFromZip,
 } from '../../../symbol-library/symbol-library';
 import { AsySymbol, Schematic } from '../../../types/ast';
-import { parseAsc, parseAsy } from '../../../wasm';
+import type { SimulationResult } from '../../../types/sim';
+import { generateNetlist } from '../../../sim/netlist';
+import { extractBlockSubckts } from '../../../sim/block-extract';
+import { ensureWasm, parseAsc, parseAsy, simulateOp } from '../../../wasm';
+import {
+  format,
+  localeOf,
+  modelCounter,
+  pluralSymbol,
+  resolveLanguage,
+  setLanguage,
+  translations,
+  type Language,
+  type Translations,
+} from '../../../i18n';
 import {
   Point,
   ViewBox,
@@ -35,10 +55,9 @@ import {
 
 /**
  * `window.showDirectoryPicker()` (File System Access API; Chromium —
- * Secure Context). `null`, wenn nicht verfügbar (dann ist der
- * „Verzeichnis…" Button ausgeblendet; die Datei-Import-Aktion ist
- * immer verfügbar, docs „Nutzer-Symbolbibliothek (Web)" → „Quellen
- * (Import)").
+ * Secure Context). `null` when unavailable (then the „Verzeichnis…"
+ * button is hidden; the file import action is always available, docs
+ * „Nutzer-Symbolbibliothek (Web)" → „Quellen (Import)").
  */
 function pickDirectory(): Promise<FileSystemDirectoryHandle> | null {
   if (typeof window === 'undefined') return null;
@@ -49,20 +68,20 @@ function pickDirectory(): Promise<FileSystemDirectoryHandle> | null {
 }
 
 /**
- * Schematic-Viewer: `.asc`-Datei laden (Picker/Drag&Drop), parsen via WASM,
- * als SVG rendern. `.asy`-Symbol-Dateien (Picker/Drag&Drop) ersetzen den
- * Kurzbibliotheks-Eintrag mit demselben Basenamen (höhere Priorität) und
- * lösen damit echte Symbol-Geometrien statt Platzhalter-Boxen (docs
- * „Web-Frontend“). Pan (freies Drag mit Maus/Stift/Touch, primäre
- * Button, ohne Space; Cursor `grab`→`grabbing`; 1:1 zu jedem
- * Zoom-Faktor) + Zoom (Wheel um den Cursor, `+`/`−`/`1:1`/`Fit`) über
- * einen `transform: translate scale` auf `<g class="viewport">`
- * (Task 17, Space-Gating in Task 19 rückgebaut).
+ * Schematic viewer: load a `.asc` file (picker/drag & drop), parse via WASM,
+ * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
+ * library entry with the same base name (higher priority) and thus
+ * resolve real symbol geometries instead of placeholder boxes (docs
+ * „Web-Frontend“). Pan (free drag with mouse/stylus/touch, primary
+ * button, no Space; cursor `grab`→`grabbing`; 1:1 at every
+ * zoom factor) + zoom (wheel around the cursor, `+`/`−`/`1:1`/`Fit`) via
+ * a `transform: translate scale` on `<g class="viewport">`
+ * (Task 17; Space gating removed in Task 19).
  *
- * Hinweis: Status/Error-Domänen werden imperativ aktualisiert, nicht über
- * `@State`. Ein Re-Render würde den imperativ in das `<svg>` gerenderten
- * Inhalt entfernen (Stencil patcht nur deklarative VNodes); so bleibt das
- * zuletzt erfolgreiche Rendering bei Fehlern sichtbar.
+ * Note: the status/error domains are updated imperatively, not via
+ * `@State`. A re-render would remove the content rendered imperatively
+ * into the `<svg>` (Stencil only patches declarative VNodes); this keeps
+ * the last successful rendering visible on errors.
  */
 @Component({
   tag: 'schematic-viewer',
@@ -75,9 +94,9 @@ export class SchematicViewer {
   private svgEl: SVGSVGElement | null = null;
   private viewportEl: SVGElement | null = null;
   /**
-   * Plan-Grid-`<rect>` (User-Request 2026-11-29): erste Kinder im
-   * Viewport-`<g>` (Pattern + Rechteck), damit Grid und Plan dasselbe
-   * Transform tragen; Bounds setzt `applyTransform` per `gridRect`.
+   * Plan grid `<rect>` (User-Request 2026-11-29): first children in the
+   * viewport `<g>` (pattern + rect), so grid and plan carry the same
+   * transform; bounds set by `applyTransform` via `gridRect`.
    */
   private gridRectEl: SVGRectElement | null = null;
   private box: Box | null = null;
@@ -86,19 +105,19 @@ export class SchematicViewer {
   private ty = 0;
   private panning = false;
   /**
-   * Alle aktiven Pointer (Task 21): `pointerId →` letzte Position
-   * (Client-Pixel). Einfüge-Reihenfolge = Reihenfolge der Berührung —
-   * die **ersten beiden** bilden den Pinch-Gestus (docs „Verhalten"
-   * → Pinch-Zoom); drei+ Pointer sind für `k`/`t` wirkungslos.
+   * All active pointers (Task 21): `pointerId →` last position
+   * (client pixels). Insertion order = touch order — the **first two**
+   * form the pinch gesture (docs „Verhalten" → Pinch-Zoom); three or
+   * more pointers have no effect on `k`/`t`.
    */
   private pointers = new Map<number, Point>();
-  /** Position des ältesten aktiven Pointer (Pan-Startreferenz, Bestand). */
+  /** Position of the oldest active pointer (pan start reference, kept). */
   private lastClient: Point | null = null;
   /**
-   * Pinch-Referenz des laufenden 2-Pointer-Gestus (Task 21):
-   * Mittelpunkt (viewBox-Einheiten), Distanz (Client-Pixel) und `k`
-   * des letzten Schritts — beim 2. Finger-Down gesetzt, bei jedem
-   * Pinch-Schritt fortgeschrieben, `null` außerhalb eines Pinchs.
+   * Pinch reference of the running 2-pointer gesture (Task 21):
+   * midpoint (viewBox units), distance (client pixels) and `k`
+   * of the last step — set on the 2nd finger down, updated on every
+   * pinch step, `null` outside a pinch.
    */
   private pinchState: {
     prevMid: Point;
@@ -108,96 +127,125 @@ export class SchematicViewer {
   private statusEl: HTMLElement | null = null;
   private errorEl: HTMLElement | null = null;
   /**
-   * Einziger Auflösungszugriff des Renderers (`render.ts` bleibt pure):
-   * Bibliothek (IndexedDB) + Session-Überschreibung; Priorität laut docs
+   * The renderer's only symbol-resolution access (`render.ts` stays
+   * pure): library (IndexedDB) + session override; priority per docs
    * „Nutzer-Symbolbibliothek (Web)".
    */
   private symbols = new Map<string, AsySymbol>();
-  /** Speicherstand der Bibliothek (IndexedDB `webspice-symbols`). */
+  /** Library state from storage (IndexedDB `webspice-symbols`). */
   private librarySymbols: StoredSymbol[] = [];
-  /** `meta` der Bibliothek (Import-Label/`parsed`) — `null` = leere DB. */
+  /** Stored LTspice models (Task 32, `models` store) — counters/export. */
+  private libraryModels: StoredModel[] = [];
+  /** Library `meta` (import label/`parsed`) — `null` = empty DB. */
   private libraryMeta: LibraryMeta | null = null;
   /**
-   * Einzel-`.asy`-Upload (Session, höchste Priorität; docs „Quellen
-   * (Import)"); ersetzt den Bibliotheks-Eintrag mit demselben Namen.
+   * Single `.asy` upload (session, highest priority; docs „Quellen
+   * (Import)"); replaces the library entry with the same name.
    */
   private sessionSymbol: { name: string; symbol: AsySymbol } | null = null;
-  /** File System Access API vorhanden? (Chromium, Secure Context). */
+  /** File System Access API available? (Chromium, Secure Context). */
   private readonly canPickDirectory: boolean =
     typeof window !== 'undefined' &&
     typeof (window as Window & { showDirectoryPicker?: unknown }).showDirectoryPicker ===
       'function';
-  /** Verstecktes Datei-Import-Input der Settings (Task 29, `.zip`/`.json`). */
+  /** Hidden file-import input of Settings (Task 29, `.zip`/`.json`). */
   private importFileInputEl: HTMLInputElement | null = null;
-  /** Verstecktes File-Input für „Open…" im File-Menü (`.asc`, Task 22). */
+  /** Hidden file input for „Open…" in the File menu (`.asc`, Task 22). */
   private ascInputEl: HTMLInputElement | null = null;
-  /** Verstecktes File-Input für „Open Symbol…" im File-Menü (`.asy`, Task 22). */
+  /** Hidden file input for „Open Symbol…" in the File menu (`.asy`, Task 22). */
   private asyInputEl: HTMLInputElement | null = null;
-  /** Splash-Karte (Task 25, `data-splash`), imperativ per `hidden` umgeschaltet. */
+  /** Splash card (Task 25, `data-splash`), toggled imperatively via `hidden`. */
   private splashEl: HTMLElement | null = null;
-  /** Hero-Strip (Task 25): bei `<img>`-Fehlschlag (onerror) `hidden`. */
+  /** Hero strip (Task 25): `hidden` on `<img>` failure (onerror). */
   private splashHeroEl: HTMLElement | null = null;
-  /** Primäre Splash-CTA (Task 25, „Schematic öffnen"; A11y-Fokus bei Anzeige). */
+  /** Primary splash CTA (Task 25, „Schematic öffnen"; A11y focus when shown). */
   private splashCtaEl: HTMLButtonElement | null = null;
-  /** „Bibliothek einrichten" (Task 25): sichtbar, wenn keine Bibliothek vorliegt. */
+  /** „Bibliothek einrichten" (Task 25): visible when no library exists. */
   private setupBtnEl: HTMLButtonElement | null = null;
-  /** Setup-Wizard über dem Splash (Task 25, `data-wizard`), imperativ per `hidden`. */
+  /** Setup wizard over the splash (Task 25, `data-wizard`), imperatively via `hidden`. */
   private wizardEl: HTMLElement | null = null;
-  /** Aktueller Wizard-Schritt (1 = Begrüßung, 2 = Quelle, 3 = Fortschritt/Ergebnis). */
+  /** Current wizard step (1 = welcome, 2 = source, 3 = progress/result). */
   private wizardStep = 1;
-  /** Gewählte Import-Quelle in Schritt 2 (Verzeichnispfad); Zip startet sofort. */
+  /** Import source chosen in step 2 (directory path); zip starts immediately. */
   private wizardSource: {
     kind: 'dir';
     handle: FileSystemDirectoryHandle;
     name: string;
   } | null = null;
   /**
-   * Task 26: display-only-Label der gewählten Quelle (`dir.name` bzw.
-   * Zip-`file.name`) — sichtbar als „Quelle: …"-Zeile in Schritt 2
-   * (`data-wizard-source`) und als erste Zeile von Schritt 3; in
-   * `openWizard`/`closeWizard` zurückgesetzt.
+   * Task 26: display-only label of the chosen source (`dir.name` or
+   * zip `file.name`) — shown as the „Quelle: …" line in step 2
+   * (`data-wizard-source`) and as the first line of step 3; reset in
+   * `openWizard`/`closeWizard`.
    */
   private wizardSourceLabel: string | null = null;
-  /** Schritt-3-Zustand: `null` = „Import läuft…", sonst Ergebnis (Erfolg/Fehler). */
-  private wizardResult: { ok: boolean; text: string } | null = null;
-  /** Wizard Schritt 3: Status-Zeile (`data-wizard-status`). */
+  /** Step-3 state: `null` = „Import läuft…", otherwise result (success/error). */
+  private wizardResult: {
+    ok: boolean;
+    text: string;
+    parsed?: number;
+    /** Model count of the import run (Task 32, for the `applyLanguage` rebuild). */
+    models?: number;
+    source?: string;
+  } | null = null;
+  /** Wizard step 3: status line (`data-wizard-status`). */
   private wizardStatusEl: HTMLElement | null = null;
-  /** Wizard Schritt 3: rote Fehler-Zeile (`data-wizard-error`). */
+  /** Wizard step 3: red error line (`data-wizard-error`). */
   private wizardErrorEl: HTMLElement | null = null;
-  /** Wizard Schritt 3: Footer (sichtbar nur im Fehlerfall). */
+  /** Wizard step 3: footer (visible only on error). */
   private wizardFoot3El: HTMLElement | null = null;
   /**
-   * Task 26: Wizard-Schritt-3-„Fertig"-Footer (`data-wizard-foot-ok`),
-   * sichtbar nur bei Erfolg; `onWizardDone` schließt nur den Wizard.
+   * Task 26: wizard step-3 „Fertig" footer (`data-wizard-foot-ok`),
+   * visible only on success; `onWizardDone` closes only the wizard.
    */
   private wizardFootOkEl: HTMLElement | null = null;
   /**
-   * Task 26: Throbber (Schritt 3, `.wizard-throbber`): `.is-active`
-   * genau, solange `wizardStep === 3` und `wizardResult === null`.
+   * Task 26: throbber (step 3, `.wizard-throbber`): `.is-active`
+   * exactly while `wizardStep === 3` and `wizardResult === null`.
    */
   private wizardThrobberEl: HTMLElement | null = null;
-  /** Button „Import starten" (Wizard Schritt 2; aktiv mit gewählter Quelle). */
+  /**
+   * Task 36: progress state of the running directory import
+   * (wizard step 3): `done`/`total` from the `onProgress` callback of
+   * `importFromDirectory()`; `null` before the first callback and after
+   * completion — the bar shows the Zip path instead
+   * (throbber; `wizardSource === null`).
+   */
+  private wizardProgress: { done: number; total: number } | null = null;
+  /** Task 36: progress bar container (step 3, `[data-wizard-progress]`). */
+  private wizardProgressEl: HTMLElement | null = null;
+  /** Task 36: bar fill (`.wizard-progress-fill`; `width: %`). */
+  private wizardProgressFillEl: HTMLElement | null = null;
+  /** Task 36: progress text (`.wizard-progress-text`; `done/total (pct %)`). */
+  private wizardProgressTextEl: HTMLElement | null = null;
+  /**
+   * Task 36: wizard opened from Settings → „Verzeichnis…" — closing it
+   * („Fertig"/„Später"/✕) only closes the wizard, Settings stays open,
+   * and „Später" does **not** end the start experience.
+   */
+  private wizardFromSettings = false;
+  /** „Import starten" button (wizard step 2; enabled with a chosen source). */
   private wizardStartBtnEl: HTMLButtonElement | null = null;
-  /** Eigener, versteckter Zip-Input des Wizards (Task 25; separat von Settings). */
+  /** Wizard's own hidden Zip input (Task 25; separate from Settings). */
   private wizardZipInputEl: HTMLInputElement | null = null;
-  /** „keine Datei geladen"-Wasserzeichen auf der Canvas (Task 25). */
+  /** „keine Datei geladen" watermark on the canvas (Task 25). */
   private noFileEl: HTMLElement | null = null;
-  /** Menüleiste (Task 22, `.menubar`): Träger der 4 Menüpanels. */
+  /** Menubar (Task 22, `.menubar`): carrier of the 4 menu panels. */
   private menubarEl: HTMLElement | null = null;
-  /** Settings-Fenster (Task 22, `data-settings`), imperativ per `hidden`. */
+  /** Settings window (Task 22, `data-settings`), imperative via `hidden`. */
   private settingsEl: HTMLElement | null = null;
-  /** Statuszeile der „Bibliothek"-Sektion (Task 22, `data-settings-status`). */
+  /** Status line of the „Bibliothek" section (Task 22, `data-settings-status`). */
   private settingsStatusEl: HTMLElement | null = null;
-  /** Info-Fenster (Task 22, Help → „Info", `data-info`), imperativ per `hidden`. */
+  /** Info window (Task 22, Help → „Info", `data-info`), imperative via `hidden`. */
   private infoEl: HTMLElement | null = null;
-  /** Bibliotheks-Fenster (Task 27, `data-library`), imperativ per `hidden`. */
+  /** Library window (Task 27, `data-library`), imperative via `hidden`. */
   private libraryEl: HTMLElement | null = null;
   /**
-   * Task 28: Drag-Offset der Dialog-Karten (je Karte; beim Schließen
-   * zurückgesetzt — s. „Verhalten" → „Dialog-Header").
+   * Task 28: drag offset of the dialog cards (per card; reset on close
+   * — see „Verhalten" → „Dialog-Header").
    */
   private dialogOffsets = new Map<Element, { x: number; y: number }>();
-  /** Task 28: laufender Header-Drag (`pointerdown` → Window-`pointerup`/Cancel). */
+  /** Task 28: ongoing header drag (`pointerdown` → window `pointerup`/cancel). */
   private dialogDrag: {
     card: HTMLElement;
     overlay: HTMLElement;
@@ -206,57 +254,85 @@ export class SchematicViewer {
     baseX: number;
     baseY: number;
   } | null = null;
-  /** Statuszeile des Bibliotheks-Fensters (Task 27, `data-library-status`). */
+  /** Status line of the library window (Task 27, `data-library-status`). */
   private libraryStatusEl: HTMLElement | null = null;
-  /** Suchfeld des Bibliotheks-Fensters (Task 27, `data-library-search`). */
+  /** Search field of the library window (Task 27, `data-library-search`). */
   private librarySearchEl: HTMLInputElement | null = null;
-  /** Symbol-Liste des Bibliotheks-Fensters (Task 27, `data-library-list`). */
+  /** Symbol list of the library window (Task 27, `data-library-list`). */
   private libraryListEl: HTMLElement | null = null;
-  /** Vorschau-SVG des Bibliotheks-Fensters (Task 27, `[data-library-preview]`). */
+  /** Preview SVG of the library window (Task 27, `[data-library-preview]`). */
   private libraryPreviewEl: SVGSVGElement | null = null;
-  /** „Export…" (Task 27, Task 29 umbenannt): `disabled` bei leerer Bibliothek. */
+  /** „Export…" (Task 27, renamed in Task 29): `disabled` when the library is empty. */
   private libraryExportBtnEl: HTMLButtonElement | null = null;
-  /** Suchfilter-Text des Bibliotheks-Fensters (Task 27, live bei `input`). */
+  /** Search filter text of the library window (Task 27, live on `input`). */
   private libraryQuery = '';
-  /** Ausgewählter Bibliotheks-Eintrag (Task 27; Zeilen-Klick → Vorschau). */
+  /** Selected library entry (Task 27; row click → preview). */
   private librarySelected: string | null = null;
-  /** Zuletzt erfolgreich geladenes Schematic (Re-Render bei `.asy`-Austausch). */
+  /** Last successfully loaded schematic (re-render on `.asy` swap). */
   private ast: Schematic | null = null;
+  /**
+   * Active language (Task 31, i18n): field initializer — set before the
+   * first render (`resolveLanguage()`); switching is imperative
+   * (`applyLanguage()`), not a `@State`.
+   */
+  private language: Language = resolveLanguage();
+  /**
+   * Last successfully loaded schematic (Task 31): data for
+   * `renderStatus()` so the parse status can be rebuilt on language change.
+   */
+  private lastFile: { name: string; bytes: number; ms: number } | null = null;
+  /** Settings language select (Task 31, `data-language-select`). */
+  private languageSelectEl: HTMLSelectElement | null = null;
+  /** Simulation results window (Task 33, `data-sim`), imperative via `hidden`. */
+  private simEl: HTMLElement | null = null;
+  /** Results body of the simulation window (Task 33, `[data-sim-body]`). */
+  private simBodyEl: HTMLElement | null = null;
+  /** „`.op`-Analyse starten" (Task 33): `disabled` until a schematic is loaded. */
+  private simMenuBtnEl: HTMLButtonElement | null = null;
+  /** Export window (Task 36, `data-export`), imperative via `hidden`. */
+  private exportEl: HTMLElement | null = null;
+  /** Category list of the export window (Task 36, `[data-export-list]`). */
+  private exportListEl: HTMLElement | null = null;
+  /** „Exportieren" (Task 36, `[data-export-run]`); `disabled` without a selection. */
+  private exportRunBtnEl: HTMLButtonElement | null = null;
+  /** Last rendered export groups (Task 36; rebuild on language change). */
+  private exportGroups: ExportGroup[] = [];
 
   /**
-   * App-Start: Bibliothek aus IndexedDB vor dem ersten Render laden
-   * (docs „Nutzer-Symbolbibliothek (Web)" → „Import-Semantik"); leere DB
-   * ist kein Fehlerzustand (Platzhalter-Boxen).
+   * App start: load the library from IndexedDB before the first render
+   * (docs „Nutzer-Symbolbibliothek (Web)" → „Import-Semantik"); an empty DB
+   * is not an error state (placeholder boxes).
    */
   private async startLibrary(): Promise<void> {
     try {
       await this.reloadLibrary();
-      // Ausgangszustand (docs „Verhalten"): Bibliotheks-Label bzw.
-      // „keine Symbol-Bibliothek" (leere DB ist kein Fehlerzustand).
+      // Initial state (docs „Verhalten"): library label resp.
+      // „keine Symbol-Bibliothek" (empty DB is not an error state).
       this.setStatus(this.libraryTail() + this.resolutionTail());
-      // Start-Erlebnis (Task 25, docs „Start-Erlebnis (Task 25)"): Splash
-      // immer am App-Start; Setup-Wizard zusätzlich darüber, wenn keine
-      // Bibliothek importiert ist.
+      // Start experience (Task 25, docs „Start-Erlebnis (Task 25)"): splash
+      // always at app start; setup wizard on top additionally when no
+      // library has been imported.
       this.showSplash();
       this.syncSetupButton();
       if (this.libraryMeta === null) {
         this.openWizard(1);
       }
     } catch (err) {
-      // IDB-/I/O-Fehler: bestehendes Fehler-Panel; vorheriger Zustand bleibt.
-      // Start-Erlebnis konnte nicht aufgehen → No-File-Zustand anzeigen.
+      // IDB/I/O error: existing error panel; previous state stays.
+      // Start experience could not come up → show no-file state.
       this.setError(typeof err === 'string' ? err : String(err));
       this.showNoFile();
     }
   }
 
   /**
-   * Lädt die Bibliothek (IndexedDB) neu in die `symbols`-Map (Session-
-   * Überschreibung bleibt wirksam) und rendert ein geladenes Schematic neu.
+   * Reloads the library (IndexedDB) into the `symbols` map (session
+   * override stays in effect) and re-renders a loaded schematic.
    */
   private async reloadLibrary(): Promise<void> {
     const load = await loadLibrary();
     this.librarySymbols = load.symbols;
+    this.libraryModels = load.models;
     this.libraryMeta = load.meta;
     this.symbols = buildSymbolsMap(load.symbols, this.sessionSymbol);
     this.refreshSchematic();
@@ -265,19 +341,18 @@ export class SchematicViewer {
   }
 
   /**
-   * Gemeinsamer Abschluss eines Imports (docs „Bibliotheks-Aktionen"):
-   * Merge-Schreibvorgang (Upsert, Task 27) → Bibliothek neu laden →
-   * Statuszeile `Bibliothek: <source> · <n> Symbole` (`<n>` =
-   * Bibliotheks-Größe; bei Archiv-Import stattdessen die
-   * `success`-Zeile). Fehler (defekte Datei, IDB, I/O):
-   * bestehendes Fehler-Panel **immer**; der vorherige Zustand (Bibliothek,
-   * letztes Rendering) bleibt sichtbar. `fromWizard` (Task 25/26): der
-   * Wizard-Pfad zeigt **zuerst** Schritt 3 „Import läuft…" + Throbber
-   * (`wizardResult === null`; wird von den Wizard-Handlern gesetzt), dann
-   * hier das Ergebnis: Erfolg → Erfolgs-Zeile + „Fertig"-Footer
-   * (`data-wizard-foot-ok`; **kein Auto-Close** — „Fertig" schließt nur
-   * den Wizard); Fehler → rote Schritt-3-Zeile, Wizard bleibt in Schritt 3
-   * offen („Zurück" → Schritt 2, „Später" beendet das Erlebnis).
+   * Shared completion of an import (docs „Bibliotheks-Aktionen"):
+   * merge write (upsert, Task 27) → reload library →
+   * status line `Bibliothek: <source> · <n> Symbole` (`<n>` =
+   * library size; for archive import the `success` line instead).
+   * Errors (broken file, IDB, I/O): existing error panel **always**;
+   * the previous state (library, last rendering) stays visible.
+   * `fromWizard` (Task 25/26): the wizard path shows **first** step 3
+   * „Import läuft…" + throbber (`wizardResult === null`; set by the
+   * wizard handlers), then the result here: success → success line +
+   * „Fertig" footer (`data-wizard-foot-ok`; **no auto-close** — „Fertig"
+   * only closes the wizard); error → red step-3 line, wizard stays open
+   * at step 3 („Zurück" → step 2, „Später" ends the experience).
    */
   private async finalizeImport(
     importRun: () => Promise<LibraryMeta>,
@@ -292,41 +367,45 @@ export class SchematicViewer {
       this.syncSetupButton();
       this.hideNoFile();
       if (success !== undefined) {
-        // Pfad-eigene Erfolgs-Zeile (Task 27: Archiv-Import).
+        // Path-specific success line (Task 27: archive import).
         this.setStatus(success(meta) + this.resolutionTail());
       } else {
-        // `<n>` = Bibliotheks-Größe (Union aller Importe, Task 27) — bei
-        // frischem Import in die leere Bibliothek identisch zu `meta.parsed`.
-        this.setStatus(
-          `Bibliothek: ${meta.source} · ${this.librarySymbols.length} Symbole` +
-            this.resolutionTail()
-        );
+        // `<n>` = library size (union of all imports, Task 27) — for a fresh
+        // import into the empty library identical to `meta.parsed`.
+        this.setStatus(this.libraryTail() + this.resolutionTail());
       }
       if (fromWizard) {
-        // Wizard (Task 26): Schritt 3 (vom Handler gesetzt) zeigt jetzt
-        // die Erfolgs-Zeile + „Fertig"-Footer; **kein Auto-Close** —
-        // „Fertig" schließt nur den Wizard, Splash bleibt offen
+        // Wizard (Task 26): step 3 (set by the handler) now shows
+        // the success line + „Fertig" footer; **no auto-close** —
+        // „Fertig" only closes the wizard, splash stays open
         // (docs „Start-Erlebnis (Task 25)").
         this.wizardResult = {
           ok: true,
-          text: `Erfolgreich: ${meta.parsed} Symbole aus ${meta.source}`,
+          text: this.fmt('wizardSuccess', {
+            symbol: pluralSymbol(this.language, meta.parsed),
+            model: modelCounter(this.language, meta.models),
+            source: meta.source,
+          }),
+          parsed: meta.parsed,
+          models: meta.models,
+          source: meta.source,
         };
         this.renderWizard();
       } else {
-        // Nicht-Wizard-Pfade (Settings, Task 22/23): Fenster schließen.
+        // Non-wizard paths (Settings, Task 22/23): close the window.
         this.hideSplash();
         this.closeSettings();
         this.closeWizard();
       }
     } catch (err) {
-      // Kein harter Fehlerzustand für den Viewer (docs „Import-Semantik");
-      // das Haupt-Fehler-Panel wird immer gesetzt.
+      // No hard error state for the viewer (docs „Import-Semantik");
+      // the main error panel is always set.
       const message = typeof err === 'string' ? err : String(err);
       this.setError(message);
       if (fromWizard) {
-        // Wizard (Task 26) bleibt bei Schritt 3 offen: rote Fehler-Zeile
-        // + „Zurück"/„Später"; Throbber inaktiv (Ergebnis vorhanden),
-        // „Fertig"-Footer bleibt unsichtbar (docs „Start-Erlebnis").
+        // Wizard (Task 26) stays open at step 3: red error line
+        // + „Zurück"/„Später"; throbber inactive (result present),
+        // „Fertig" footer stays hidden (docs „Start-Erlebnis").
         this.wizardResult = { ok: false, text: message };
         this.renderWizard();
       }
@@ -334,9 +413,11 @@ export class SchematicViewer {
   }
 
   /**
-   * „Verzeichnis…": Ordner-Import via File System Access API (rekursiv,
-   * nur `.asy`; docs „Quellen (Import)"). Abbruch durch den Nutzer ist
-   * kein Fehler.
+   * „Verzeichnis…" (Settings, Task 36): choose a directory via the File
+   * System Access API and open the import wizard at step 2 with the
+   * chosen source (`z-index:40`, above Settings; import + progress bar
+   * run inside the wizard). Cancellation by the user
+   * is not an error (wizard stays closed, silently).
    */
   private async chooseDirectory(): Promise<void> {
     const pick = pickDirectory();
@@ -349,34 +430,38 @@ export class SchematicViewer {
       this.setError(typeof err === 'string' ? err : String(err));
       return;
     }
-    await this.finalizeImport(() => importFromDirectory(dir));
+    this.openWizard(2, { kind: 'dir', handle: dir, name: dir.name }, true);
   }
 
   /**
-   * Bibliotheks-Label für die Statuszeile (docs „Verhalten" + „UI"):
-   * `Bibliothek: <source> · <n> Symbole` bzw. `keine Symbol-Bibliothek`,
-   * wenn keine importiert. `<n>` = Bibliotheks-Größe (Union aller
-   * gespeicherten Symbole, Task 27 — `meta.parsed` zählte nur den
-   * letzten Import-Lauf).
+   * Library label for the status line (docs „Verhalten" + „UI"):
+   * `Bibliothek: <source> · <n> Symbole` resp. `keine Symbol-Bibliothek`
+   * when none imported. `<n>` = library size (union of all
+   * stored symbols, Task 27 — `meta.parsed` only counted the
+   * last import run).
    */
   private libraryTail(): string {
     const meta = this.libraryMeta;
-    if (meta === null) return 'keine Symbol-Bibliothek';
-    return `Bibliothek: ${meta.source} · ${this.librarySymbols.length} Symbole`;
+    if (meta === null) return this.tr('libraryNone');
+    return this.fmt('library', {
+      source: meta.source,
+      symbol: pluralSymbol(this.language, this.librarySymbols.length),
+      model: modelCounter(this.language, this.libraryModels.length),
+    });
   }
 
-  /** „Datei importieren…" (Task 29): klickt das versteckte Datei-Import-Input. */
+  /** „Datei importieren…" (Task 29): clicks the hidden file import input. */
   private openImportFilePicker(): void {
     this.importFileInputEl?.click();
   }
 
   /**
-   * „Datei importieren…" (Task 29, Settings): ein Input für `.zip`
-   * **und** `.json` (`accept=".zip,.json"`, `data-import-file-input`),
-   * Routing per Dateiendung (docs „Quellen (Import)"): `.zip` →
-   * `importFromZip`, `.json` → `importFromArchive` (Merge,
-   * `archiveSuccess`-Zeile wie der `.json`-Drop-Pfad), andere Endungen
-   * → ignoriert (kein Import, kein Fehler).
+   * „Datei importieren…" (Task 29, Settings): one input for `.zip`
+   * **and** `.json` (`accept=".zip,.json"`, `data-import-file-input`),
+   * routing by file extension (docs „Quellen (Import)"): `.zip` →
+   * `importFromZip`, `.json` → `importFromArchive` (merge,
+   * `archiveSuccess` line like the `.json` drop path), other extensions
+   * → ignored (no import, no error).
    */
   private onImportFileChange = (ev: Event): void => {
     const input = ev.target as HTMLInputElement;
@@ -398,22 +483,23 @@ export class SchematicViewer {
   };
 
   /**
-   * „Bibliothek entfernen": leert beide ObjectStores (docs „Cache");
-   * die Session-Überschreibung bleibt erhalten (eigene Ebene).
+   * „Bibliothek entfernen": empties both object stores (docs „Cache");
+   * the session override is preserved (its own layer).
    */
   private async removeLibrary(): Promise<void> {
     try {
       await clearLibrary();
       this.librarySymbols = [];
+      this.libraryModels = [];
       this.libraryMeta = null;
       this.symbols = buildSymbolsMap([], this.sessionSymbol);
       this.refreshSchematic();
       this.setError(null);
-      this.setStatus(`Bibliothek entfernt` + this.resolutionTail());
+      this.setStatus(this.tr('libraryRemoved') + this.resolutionTail());
       this.updateSettingsStatus();
       this.syncLibraryExportButton();
-      // Task 25: „Bibliothek einrichten" wieder sichtbar (kein Auto-Reopen
-      // des Splash; der Button öffnet den Wizard neu ab Schritt 1).
+      // Task 25: „Bibliothek einrichten" visible again (no auto-reopen
+      // of the splash; the button reopens the wizard starting at step 1).
       this.syncSetupButton();
     } catch (err) {
       this.setError(typeof err === 'string' ? err : String(err));
@@ -427,7 +513,7 @@ export class SchematicViewer {
     this.svgEl = svg !== null ? (svg as SVGSVGElement) : null;
     this.statusEl = root.querySelector('.status');
     this.errorEl = root.querySelector('.error-panel');
-    // Start-Erlebnis (Task 25): Splash + Setup-Wizard + No-File-Wasserzeichen.
+    // Start experience (Task 25): splash + setup wizard + no-file watermark.
     this.splashEl = root.querySelector('[data-splash]');
     this.splashHeroEl = root.querySelector('.splash-hero');
     this.splashCtaEl = root.querySelector('[data-splash] .splash-primary') as HTMLButtonElement | null;
@@ -438,14 +524,21 @@ export class SchematicViewer {
     this.wizardFoot3El = root.querySelector('[data-wizard-foot3]');
     this.wizardFootOkEl = root.querySelector('[data-wizard-foot-ok]');
     this.wizardThrobberEl = root.querySelector('[data-wizard-throbber]');
+    // Task 36: progress bar (step 3, directory import).
+    this.wizardProgressEl = root.querySelector('[data-wizard-progress]');
+    this.wizardProgressFillEl = root.querySelector('.wizard-progress-fill');
+    this.wizardProgressTextEl = root.querySelector('.wizard-progress-text');
     this.wizardStartBtnEl = root.querySelector('[data-wizard-start]') as HTMLButtonElement | null;
     this.wizardZipInputEl = root.querySelector('input[data-wizard-zip]') as HTMLInputElement | null;
     this.noFileEl = root.querySelector('.no-file');
     this.menubarEl = root.querySelector('.menubar');
     this.settingsEl = root.querySelector('[data-settings]');
     this.settingsStatusEl = root.querySelector('[data-settings-status]');
+    this.languageSelectEl = root.querySelector(
+      'select[data-language-select]'
+    ) as HTMLSelectElement | null;
     this.infoEl = root.querySelector('[data-info]');
-    // Task 27: Bibliotheks-Fenster (imperativ, wie Settings).
+    // Task 27: library window (imperative, like Settings).
     this.libraryEl = root.querySelector('[data-library]');
     this.libraryStatusEl = root.querySelector('[data-library-status]');
     this.librarySearchEl = root.querySelector('[data-library-search]') as
@@ -456,12 +549,24 @@ export class SchematicViewer {
     this.libraryExportBtnEl = root.querySelector('[data-library-export]') as
       | HTMLButtonElement
       | null;
-    // Task 22 (docs „Menüleiste"): Klick außerhalb + Escape schließen —
-    // Dokument-Listener, bei Abzug wieder entfernt.
+    // Task 33: simulation results window (imperative, like Settings).
+    this.simEl = root.querySelector('[data-sim]');
+    this.simBodyEl = root.querySelector('[data-sim-body]');
+    // Task 36: export window (imperative, like Settings).
+    this.exportEl = root.querySelector('[data-export]');
+    this.exportListEl = root.querySelector('[data-export-list]');
+    this.exportRunBtnEl = root.querySelector('[data-export-run]') as
+      | HTMLButtonElement
+      | null;
+    this.syncSimMenu();
+    // Task 22 (docs „Menüleiste"): click outside + Escape close —
+    // document listener, removed again on detach.
     document.addEventListener('click', this.onDocClick);
     document.addEventListener('keydown', this.onDocKeydown);
-    // Task 30: Grid-Bounds bei Fenster-Resize/Rotation neu setzen.
+    // Task 30: reset grid bounds on window resize/rotation.
     window.addEventListener('resize', this.onWindowResize);
+    // Task 31: apply the resolved language (select sync + dynamic texts).
+    this.applyLanguage();
     void this.startLibrary();
   }
 
@@ -469,7 +574,7 @@ export class SchematicViewer {
     document.removeEventListener('click', this.onDocClick);
     document.removeEventListener('keydown', this.onDocKeydown);
     window.removeEventListener('resize', this.onWindowResize);
-    // Task 28: laufender Dialog-Drag beenden (Window-Listener abhängen).
+    // Task 28: end ongoing dialog drag (detach window listeners).
     if (this.dialogDrag !== null) this.onDialogDragEnd();
   }
 
@@ -488,29 +593,140 @@ export class SchematicViewer {
   }
 
   /* ------------------------------------------------------------------ *
-   * Start-Erlebnis: Splash + Setup-Wizard + No-File (Task 25)
+   * Language / i18n (Task 31)
    * ------------------------------------------------------------------ */
 
-  /** „Bibliothek einrichten" sichtbar, solange keine Bibliothek (Task 25). */
+  /** Translate a key (Task 31). */
+  private tr(key: keyof Translations): string {
+    return translations[this.language][key];
+  }
+
+  /** Translate a key and fill `{key}` placeholders (Task 31). */
+  private fmt(key: keyof Translations, values: Record<string, string>): string {
+    return format(translations[this.language][key], values);
+  }
+
+  /**
+   * Central status line (Task 31): derived from the current state —
+   * schematic loaded → full parse status from the stored
+   * `lastFile`, otherwise `libraryTail() + resolutionTail()`.
+   */
+  private renderStatus(): void {
+    if (this.statusEl === null) return;
+    let text: string;
+    if (this.ast !== null && this.lastFile !== null) {
+      const r = this.resolution();
+      text = this.fmt('parseStatus', {
+        name: this.lastFile.name,
+        bytes: String(this.lastFile.bytes),
+        ms: String(this.lastFile.ms),
+        wires: String(this.ast.wires.length),
+        flags: String(this.ast.flags.length),
+        bustaps: String(this.ast.bustaps.length),
+        symbols: String(this.ast.symbols.length),
+        texts: String(this.ast.texts.length),
+        graphics: String(this.ast.graphics.length),
+        resolved: String(r.resolved),
+        total: String(r.total),
+        library: this.libraryTail(),
+      });
+    } else {
+      text = this.libraryTail() + this.resolutionTail();
+    }
+    this.setStatus(text);
+  }
+
+  /**
+   * Apply the active language (Task 31): all static UI texts
+   * (`data-i18n`), aria-labels (`data-i18n-aria`), search placeholder;
+   * rebuild dynamic texts (status, settings status, library
+   * status and list, wizard); sync the language select.
+   * No re-render — the imperatively rendered SVG is preserved.
+   */
+  private applyLanguage(): void {
+    const root = this.el.shadowRoot;
+    if (root !== null) {
+      for (const el of Array.from(root.querySelectorAll<HTMLElement>(
+        '[data-i18n]'
+      ))) {
+        const key = el.getAttribute('data-i18n');
+        if (key !== null) el.textContent = this.tr(key as keyof Translations);
+      }
+      for (const el of Array.from(
+        root.querySelectorAll<HTMLElement>('[data-i18n-aria]')
+      )) {
+        const key = el.getAttribute('data-i18n-aria');
+        if (key !== null) el.setAttribute('aria-label', this.tr(key as keyof Translations));
+      }
+    }
+    if (this.librarySearchEl !== null) {
+      this.librarySearchEl.placeholder = this.tr('librarySearchPlaceholder');
+    }
+    // Rebuild the wizard result text (success) for the current language.
+    if (this.wizardResult !== null && this.wizardResult.ok) {
+      const parsed = this.wizardResult.parsed ?? 0;
+      const models = this.wizardResult.models ?? 0;
+      this.wizardResult.text = this.fmt('wizardSuccess', {
+        symbol: pluralSymbol(this.language, parsed),
+        model: modelCounter(this.language, models),
+        source: this.wizardResult.source ?? '',
+      });
+    }
+    // Dynamic texts.
+    this.renderStatus();
+    this.updateSettingsStatus();
+    this.renderLibraryStatus();
+    this.renderLibraryList();
+    this.renderWizard();
+    // Task 36: re-render the open export window (labels/counters) in the
+    // new language — existing checkbox selection is preserved.
+    if (this.exportEl !== null && !this.exportEl.hidden) {
+      this.renderExport(true);
+    }
+    // Sync the language select.
+    if (this.languageSelectEl !== null) {
+      this.languageSelectEl.value = this.language;
+    }
+  }
+
+  /**
+   * Language select (Task 31): persist the new language and apply it
+   * immediately (all UI texts, no re-render).
+   */
+  private onLanguageChange = (ev: Event): void => {
+    const input = ev.target as HTMLSelectElement;
+    const lang = input.value;
+    if (lang === 'de' || lang === 'en') {
+      this.language = lang;
+      setLanguage(lang);
+      this.applyLanguage();
+    }
+  };
+
+  /* ------------------------------------------------------------------ *
+   * Start experience: splash + setup wizard + no-file (Task 25)
+   * ------------------------------------------------------------------ */
+
+  /** „Bibliothek einrichten" visible as long as there is no library (Task 25). */
   private syncSetupButton(): void {
     const btn = this.setupBtnEl;
     if (btn !== null) btn.hidden = this.libraryMeta !== null;
   }
 
   /**
-   * Splash einblenden (Task 25); A11y (docs „Start-Erlebnis (Task 25)"):
-   * Fokus auf die primäre CTA.
+   * Show the splash (Task 25); A11y (docs „Start-Erlebnis (Task 25)"):
+   * focus on the primary CTA.
    */
   private showSplash(): void {
     if (this.splashEl !== null) {
       this.splashEl.hidden = false;
     }
-    // Während Splash/Wizard sichtbar sind bleibt das Wasserzeichen weg.
+    // While splash/wizard are visible the watermark stays away.
     this.showNoFile();
     if (this.splashCtaEl !== null) this.splashCtaEl.focus();
   }
 
-  /** Splash ausblenden („Später", Datei-Erfolg, Import-Erfolg). */
+  /** Hide the splash („Später", file success, import success). */
   private hideSplash(): void {
     if (this.splashEl !== null) {
       this.splashEl.hidden = true;
@@ -518,40 +734,50 @@ export class SchematicViewer {
   }
 
   /**
-   * Setup-Wizard auf Schritt `step` (1 = Begrüßung) öffnen — über dem
-   * Splash (`z-index:20`), imperativ, kein `@State`, kein
-   * Escape-/Backdrop-Schließen (docs „Start-Erlebnis (Task 25)").
+   * Open the setup wizard at step `step` (1 = welcome) — above the
+   * splash **and** Settings (`z-index:40`, Task 36), imperative, no
+   * `@State`, no Escape/backdrop close (docs „Start-Erlebnis
+   * (Task 25)"). Task 36: optionally with a preselected directory source
+   * (`source`; step 2) and `fromSettings` (Settings „Verzeichnis…").
    */
-  private openWizard(step: number): void {
+  private openWizard(
+    step: number,
+    source?: { kind: 'dir'; handle: FileSystemDirectoryHandle; name: string },
+    fromSettings = false,
+  ): void {
     this.wizardStep = step;
-    this.wizardSource = null;
-    this.wizardSourceLabel = null;
+    this.wizardSource = source ?? null;
+    this.wizardSourceLabel = source !== undefined ? source.name : null;
     this.wizardResult = null;
+    this.wizardProgress = null;
+    this.wizardFromSettings = fromSettings;
     if (this.wizardEl !== null) this.wizardEl.hidden = false;
     this.renderWizard();
     this.focusWizardCta();
   }
 
-  /** Setup-Wizard schließen und auf Schritt 1 zurücksetzen (Frischstart). */
+  /** Close the setup wizard and reset to step 1 (fresh start). */
   private closeWizard(): void {
     const overlay = this.wizardEl;
     if (overlay !== null) {
       overlay.hidden = true;
-      // Task 28: Drag-Offset der Karte zurücksetzen (nächste Öffnung zentriert).
+      // Task 28: reset the card drag offset (next opening centered).
       this.resetDialogOffset(overlay.querySelector('.wizard'));
     }
     this.wizardStep = 1;
     this.wizardSource = null;
     this.wizardSourceLabel = null;
     this.wizardResult = null;
+    this.wizardProgress = null;
+    this.wizardFromSettings = false;
     this.renderWizard();
   }
 
   /**
-   * Wizard imperativ rendern: Schritt-Sichtbarkeit, „Import starten"
-   * (aktiv mit gewählter Quelle), Schritt-3-Zustand (läuft/Erfolg/Fehler),
-   * Quell-Anzeige (`data-wizard-source`), Throbber (`data-wizard-throbber`)
-   * und „Fertig"-Footer (`data-wizard-foot-ok`) — Task 26.
+   * Render the wizard imperatively: step visibility, „Import starten"
+   * (enabled with a chosen source), step-3 state (running/success/error),
+   * source display (`data-wizard-source`), throbber (`data-wizard-throbber`)
+   * and „Fertig" footer (`data-wizard-foot-ok`) — Task 26.
    */
   private renderWizard(): void {
     const root = this.wizardEl;
@@ -563,12 +789,12 @@ export class SchematicViewer {
     if (this.wizardStartBtnEl !== null) {
       this.wizardStartBtnEl.disabled = this.wizardSource === null;
     }
-    // Task 26: Quell-Anzeige — Schritt 2 (unter den Auswahl-Buttons) und
-    // erste Zeile von Schritt 3; ohne Auswahl: Platzhalter.
+    // Task 26: source display — step 2 (below the selection buttons) and
+    // first line of step 3; without a selection: placeholder.
     const sourceText =
       this.wizardSourceLabel !== null
-        ? `Quelle: ${this.wizardSourceLabel}`
-        : 'Noch keine Quelle gewählt';
+        ? this.fmt('wizardSource', { name: this.wizardSourceLabel })
+        : this.tr('wizardSourceNone');
     for (const el of Array.from(root.querySelectorAll<HTMLElement>(
       '[data-wizard-source]'
     ))) {
@@ -577,23 +803,27 @@ export class SchematicViewer {
     const result = this.wizardResult;
     if (this.wizardStatusEl !== null) {
       if (result === null) {
-        this.wizardStatusEl.textContent = 'Import läuft…';
+        this.wizardStatusEl.textContent = this.tr('wizardImporting');
       } else if (result.ok) {
         this.wizardStatusEl.textContent = result.text;
       } else {
         this.wizardStatusEl.textContent = '';
       }
     }
-    // Task 26: Throbber aktiv genau bei Schritt 3 + laufender Import
-    // (`wizardResult === null`); Erfolg/Fehler → inaktiv.
+    // Task 36: throbber active only at step 3 + running **Zip** import
+    // (`wizardResult === null` and **no** directory source — the Zip path
+    // cleans up `wizardSource`); directory import shows the
+    // progress bar (`renderWizardProgress()`).
     if (this.wizardThrobberEl !== null) {
       this.wizardThrobberEl.classList.toggle(
         'is-active',
-        this.wizardStep === 3 && result === null
+        this.wizardStep === 3 && result === null && this.wizardSource === null
       );
     }
-    // Rote Fehler-Zeile + Footer („Zurück"/„Später") **nur** im
-    // Fehlerfall; Erfolg → „Fertig"-Footer (Task 26, kein Auto-Close).
+    // Task 36: keep the progress bar (directory import) in sync.
+    this.renderWizardProgress();
+    // Red error line + footer („Zurück"/„Später") **only** on error;
+    // success → „Fertig" footer (Task 26, no auto-close).
     const showError =
       this.wizardStep === 3 && result !== null && result.ok === false;
     const showOk =
@@ -612,10 +842,10 @@ export class SchematicViewer {
   }
 
   /**
-   * A11y: Fokus auf die primäre CTA des sichtbaren Wizard-Schritts.
-   * Task 26: Schritt 3 hat **zwei** CTAs („Fertig"/„Später") — die
-   * erste wählen, die nicht disabled ist und kein `[hidden]`-Vorfahren
-   * hat (sonst würde z. B. der versteckte „Fertig" fokussiert).
+   * A11y: focus on the primary CTA of the visible wizard step.
+   * Task 26: step 3 has **two** CTAs („Fertig"/„Später") — pick the
+   * first one that is not disabled and has no `[hidden]` ancestors
+   * (otherwise e.g. the hidden „Fertig" would be focused).
    */
   private focusWizardCta(): void {
     const root = this.wizardEl;
@@ -646,9 +876,9 @@ export class SchematicViewer {
   }
 
   /**
-   * Start-Erlebnis beenden (Task 25, „Später" bzw. Datei-Erfolg):
-   * Splash + Wizard schließen; No-File-Wasserzeichen, wenn noch keine
-   * Schematic geladen ist. Session-only — kein IDB-Schreiben.
+   * End the start experience (Task 25, „Später" or file success):
+   * close splash + wizard; no-file watermark if no schematic is loaded
+   * yet. Session-only — no IDB write.
    */
   private endStartExperience(): void {
     this.hideSplash();
@@ -662,9 +892,9 @@ export class SchematicViewer {
   }
 
   /**
-   * No-File-Wasserzeichen (Task 25, docs „Start-Erlebnis (Task 25)"):
-   * sichtbar genau dann, wenn keine Schematic geladen ist **und** das
-   * Start-Erlebnis (Splash + Wizard) geschlossen ist.
+   * No-file watermark (Task 25, docs „Start-Erlebnis (Task 25)"):
+   * visible exactly when no schematic is loaded **and** the
+   * start experience (splash + wizard) is closed.
    */
   private showNoFile(): void {
     const el = this.noFileEl;
@@ -676,14 +906,14 @@ export class SchematicViewer {
     el.hidden = !visible;
   }
 
-  /** No-File-Wasserzeichen ausblenden (Schematic geladen / Erlebnis offen). */
+  /** Hide the no-file watermark (schematic loaded / experience open). */
   private hideNoFile(): void {
     if (this.noFileEl !== null) this.noFileEl.hidden = true;
   }
 
   /**
-   * „Bibliothek einrichten" (Splash, Task 25): öffnet den Setup-Wizard
-   * (Reset auf Schritt 1) über dem Splash — statt des Settings-Fensters
+   * „Bibliothek einrichten" (splash, Task 25): opens the setup wizard
+   * (reset to step 1) above the splash — instead of the settings window
    * (docs „Start-Erlebnis (Task 25)").
    */
   private onSplashSetup = (): void => {
@@ -691,30 +921,37 @@ export class SchematicViewer {
   };
 
   /**
-   * „Schematic öffnen" (Splash, Task 25): primäre CTA; derselbe Pfad wie
-   * File→„Open…" (`onFileOpen`) — verstecktes `.asc`-`<input>` + `loadFile`.
+   * „Schematic öffnen" (splash, Task 25): primary CTA; same path as
+   * File→„Open…" (`onFileOpen`) — hidden `.asc` `<input>` + `loadFile`.
    */
   private onSplashOpenSchematic = (): void => {
     this.onFileOpen();
   };
 
   /**
-   * „Später" (Splash-Fußzeile + Wizard, Task 25): Start-Erlebnis beenden
-   * — Splash + Wizard schließen; Wasserzeichen bei `ast === null`.
-   * Session-only — kein IDB-Schreibzugriff: nächster App-Start zeigt es
-   * erneut.
+   * „Später" (splash footer + wizard, Task 25): end the start
+   * experience — close splash + wizard; watermark when `ast === null`.
+   * Session-only — no IDB write access: the next app start shows it
+   * again. Task 36: if the wizard was opened from Settings → „Verzeichnis…"
+   * (`wizardFromSettings`), „Später" closes **only the wizard** —
+   * Settings stays open and the start experience (splash) is
+   * not ended (docs „Start-Erlebnis (Task 25)" → Schließen/Reopen).
    */
   private onSplashSkip = (): void => {
+    if (this.wizardFromSettings) {
+      this.closeWizard();
+      return;
+    }
     this.endStartExperience();
   };
 
-  /** „Weiter" (Wizard Schritt 1): zu Schritt 2 (Quelle wählen). */
+  /** „Weiter" (wizard step 1): go to step 2 (choose source). */
   private onWizardNext = (): void => {
     this.wizardStep = 2;
     this.renderWizard();
   };
 
-  /** „Zurück" (Wizard): Schritt 2 → 1; Fehler-Schritt 3 → 2. */
+  /** „Zurück" (wizard): step 2 → 1; error step 3 → 2. */
   private onWizardBack = (): void => {
     this.wizardStep = this.wizardStep === 3 ? 2 : 1;
     this.wizardResult = null;
@@ -722,9 +959,9 @@ export class SchematicViewer {
   };
 
   /**
-   * „Verzeichnis wählen…" (Wizard Schritt 2, nur `canPickDirectory`):
-   * File System Access API (wie Settings-Pfad); Abbruch → **still**,
-   * Wizard bleibt in Schritt 2, kein Fehler (docs „Start-Erlebnis").
+   * „Verzeichnis wählen…" (wizard step 2, only `canPickDirectory`):
+   * File System Access API (like the Settings path); cancel → **silent**,
+   * wizard stays at step 2, no error (docs „Start-Erlebnis").
    */
   private onWizardPickDir = async (): Promise<void> => {
     const pick = pickDirectory();
@@ -732,8 +969,8 @@ export class SchematicViewer {
     try {
       const dir = await pick;
       this.wizardSource = { kind: 'dir', handle: dir, name: dir.name };
-      this.wizardSourceLabel = dir.name; // Task 26: Quell-Anzeige
-      this.renderWizard(); // „Import starten" wird aktiv
+      this.wizardSourceLabel = dir.name; // Task 26: source display
+      this.renderWizard(); // „Import starten" becomes active
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
@@ -746,17 +983,17 @@ export class SchematicViewer {
   };
 
   /**
-   * „Zip-Datei wählen…" (Wizard Schritt 2): klickt den **eigenen**
-   * versteckten Zip-Input des Wizards (separat vom Settings-Zip-Input).
+   * „Zip-Datei wählen…" (wizard step 2): clicks the wizard's **own**
+   * hidden Zip input (separate from the Settings Zip input).
    */
   private openWizardZipPicker = (): void => {
     if (this.wizardZipInputEl !== null) this.wizardZipInputEl.click();
   };
 
   /**
-   * Wizard-Zip (Task 25): Datei gewählt → Import **sofort** starten;
-   * Schritt 3 zeigt davor „Import läuft…" + Throbber (Task 26),
-   * Erfolg/Fehler wie `finalizeImport`.
+   * Wizard Zip (Task 25): file chosen → start the import **immediately**;
+   * step 3 shows „Import läuft…" + throbber beforehand (Task 26),
+   * success/error like `finalizeImport`.
    */
   private onWizardZipChange = (ev: Event): void => {
     const input = ev.target as HTMLInputElement;
@@ -764,55 +1001,110 @@ export class SchematicViewer {
       input.files !== null && input.files.length > 0 ? input.files[0] : null;
     input.value = '';
     if (file !== null) {
-      this.wizardSourceLabel = file.name; // Task 26: Quell-Anzeige (Schritt 3)
-      this.enterWizardPending(); // Schritt 3 „Import läuft…" + Throbber
+      // Task 36: Zip import shows the throbber (`wizardSource === null`)
+      // — we clean up a previously chosen directory source.
+      this.wizardSource = null;
+      this.wizardSourceLabel = file.name; // Task 26: source display (step 3)
+      this.enterWizardPending(); // Step 3 „Import läuft…" + throbber
       void this.finalizeImport(() => importFromZip(file), { fromWizard: true });
     }
   };
 
   /**
-   * „Import starten" (Wizard Schritt 2): nur mit gewählter Quelle
-   * (Verzeichnispfad); Import läuft im Schritt 3 (Throbber, Task 26),
-   * Ergebnis/Erfolg wie `finalizeImport` (docs „Start-Erlebnis (Task 25)").
+   * „Import starten" (wizard step 2): only with a chosen source
+   * (directory path); the import runs at step 3 — Task 36:
+   * progress bar (`onProgress(done, total)` from
+   * `importFromDirectory()`); result/success like `finalizeImport`
+   * (docs „Start-Erlebnis (Task 25)").
    */
   private onWizardStartImport = (): void => {
     const source = this.wizardSource;
     if (source === null) return;
-    this.enterWizardPending(); // Schritt 3 „Import läuft…" + Throbber
-    void this.finalizeImport(() => importFromDirectory(source.handle), {
-      fromWizard: true,
-    });
+    this.enterWizardPending(); // Step 3 „Import läuft…" + progress
+    void this.finalizeImport(
+      () =>
+        importFromDirectory(source.handle, (done, total) => {
+          this.updateWizardProgress(done, total);
+        }),
+      { fromWizard: true },
+    );
   };
 
   /**
-   * Task 26: Wizard in den Schritt-3-Pending-Zustand versetzen
-   * (während der Import läuft): Schritt 3 aktiv, `wizardResult === null`
-   * → Status „Import läuft…" + Throbber `.is-active`; die Quell-Zeile
-   * bleibt erhalten (`wizardSourceLabel`).
+   * Task 26: put the wizard into the step-3 pending state
+   * (while the import runs): step 3 active, `wizardResult === null`
+   * → status „Import läuft…" + progress (Task 36: throbber `.is-active`
+   * only for the Zip import; directory import → progress bar); the
+   * source line is preserved (`wizardSourceLabel`).
    */
   private enterWizardPending(): void {
     this.wizardStep = 3;
     this.wizardResult = null;
+    this.wizardProgress = null;
     this.renderWizard();
   }
 
   /**
-   * „Fertig" (Wizard Schritt 3, Erfolg, Task 26): schließt **nur den
-   * Wizard** (`closeWizard()`); das Splash bleibt offen. „Bibliothek
-   * einrichten" ist bereits ausgeblendet (`syncSetupButton`).
+   * Task 36: take over the progress of a running directory import
+   * (`onProgress(done, total)` from `importFromDirectory()`) and update
+   * the step-3 bar.
+   */
+  private updateWizardProgress(done: number, total: number): void {
+    this.wizardProgress = { done, total };
+    this.renderWizardProgress();
+  }
+
+  /**
+   * Task 36: step-3 progress bar (`[data-wizard-progress]`):
+   * visible exactly at step 3 + `wizardResult === null` + chosen
+   * **directory** source + progress present (the Zip import shows
+   * the throbber); fill `width: %` + text `done/total (pct %)`
+   * (i18n `wizardProgress`).
+   */
+  private renderWizardProgress(): void {
+    const bar = this.wizardProgressEl;
+    const progress = this.wizardProgress;
+    if (bar === null) return;
+    const show =
+      this.wizardStep === 3 &&
+      this.wizardResult === null &&
+      this.wizardSource !== null &&
+      progress !== null;
+    bar.hidden = !show;
+    if (!show || progress === null) return;
+    const percent =
+      progress.total > 0
+        ? Math.round((progress.done / progress.total) * 100)
+        : 0;
+    if (this.wizardProgressFillEl !== null) {
+      this.wizardProgressFillEl.style.width = `${percent}%`;
+    }
+    if (this.wizardProgressTextEl !== null) {
+      this.wizardProgressTextEl.textContent = this.fmt('wizardProgress', {
+        done: String(progress.done),
+        total: String(progress.total),
+        percent: String(percent),
+      });
+    }
+  }
+
+  /**
+   * „Fertig" (wizard step 3, success, Task 26): closes **only the
+   * wizard** (`closeWizard()`); the splash stays open. „Bibliothek
+   * einrichten" is already hidden (`syncSetupButton`).
    */
   private onWizardDone = (): void => {
     this.closeWizard();
   };
 
   /* ------------------------------------------------------------------ *
-   * Menüleiste + Settings/Info-Fenster (Task 22)
+   * Menubar + Settings/Info windows (Task 22)
    * ------------------------------------------------------------------ */
 
   /**
-   * Menü `name` (file/edit/view/help) umschalten: bereits offen →
-   * schließen; sonst öffnen und alle anderen Menüs schließen. Nicht
-   * modal — die Canvas bleibt bedienbar (docs „Menüleiste (Task 22)").
+   * Toggle menu `name` (file/edit/view/help): already open →
+   * close; otherwise open and close all other menus. Not
+   * modal — the canvas stays usable (docs „Menüleiste (Task 22)").
    */
   private openMenu(name: string): void {
     const bar = this.menubarEl;
@@ -826,7 +1118,7 @@ export class SchematicViewer {
     }
   }
 
-  /** Alle offenen Menüs schließen (Klick außerhalb / nach Menü-Aktion). */
+  /** Close all open menus (click outside / after a menu action). */
   private closeMenus(): void {
     const bar = this.menubarEl;
     if (bar === null) return;
@@ -836,10 +1128,10 @@ export class SchematicViewer {
   }
 
   /**
-   * Klick außerhalb der Menüleiste → offenes Menü schließen (Task 22).
-   * Am `document`-Listener ist `ev.target` durch die Schatten-DOM
-   * *retargeted* (Host-Element), nicht der wirkliche Klick-Punkt:
-   * der liegt an `composedPath()[0]` — der wird daher geprüft.
+   * Click outside the menubar → close the open menu (Task 22).
+   * On the `document` listener `ev.target` is *retargeted* by the
+   * shadow DOM (host element), not the real click point:
+   * that one is at `composedPath()[0]` — which is therefore checked.
    */
   private onDocClick = (ev: Event): void => {
     const bar = this.menubarEl;
@@ -852,12 +1144,20 @@ export class SchematicViewer {
   };
 
   /**
-   * Escape (Task 22, Task 27): Bibliothek → Settings → Info → Menü — in
-   * dieser Priorität (das Bibliotheks-Fenster kann über geöffnetem
-   * Settings liegen).
+   * Escape (Task 22, Task 27, Task 33, Task 36): simulation → export →
+   * library → Settings → Info → menu — in this priority (the export
+   * and library windows can sit above an open Settings).
    */
   private onDocKeydown = (ev: Event): void => {
     if ((ev as Event & { key?: string }).key !== 'Escape') return;
+    if (this.simEl !== null && !this.simEl.hidden) {
+      this.closeSim();
+      return;
+    }
+    if (this.exportEl !== null && !this.exportEl.hidden) {
+      this.closeExport();
+      return;
+    }
     if (this.libraryEl !== null && !this.libraryEl.hidden) {
       this.closeLibrary();
       return;
@@ -874,119 +1174,253 @@ export class SchematicViewer {
   };
 
   /**
-   * Fenster-Resize/Rotation (Task 30): die Element-Größe (und damit
-   * das sichtbare viewBox-Maß unter `xMidYMid meet`) ändert sich —
-   * das Grid-Rechteck deckt die gesamte Canvas-Fläche ab, daher
-   * World-Bounds neu setzen (kein Re-Render nötig).
+   * Window resize/rotation (Task 30): the element size (and thus
+   * the visible viewBox extent under `xMidYMid meet`) changes —
+   * the grid rect covers the whole canvas area, so
+   * reset the world bounds (no re-render needed).
    */
   private onWindowResize = (): void => {
     this.applyGridRect();
   };
 
-  /** „Open…“ (File-Menü): verstecktes `.asc`-`<input>` (bestehender `onFileChange`-Pfad). */
+  /** „Open…" (File menu): hidden `.asc` `<input>` (existing `onFileChange` path). */
   private onFileOpen = (): void => {
     if (this.ascInputEl !== null) this.ascInputEl.click();
     this.closeMenus();
   }
 
-  /** „Open Symbol…“ (File-Menü): verstecktes `.asy`-`<input>` (bestehender `loadAsyFile`-Pfad). */
+  /** „Open Symbol…" (File menu): hidden `.asy` `<input>` (existing `loadAsyFile` path). */
   private onFileOpenSymbol = (): void => {
     if (this.asyInputEl !== null) this.asyInputEl.click();
     this.closeMenus();
   }
 
-  /** „Settings…“ (File-Menü): Settings-Fenster öffnen. */
+  /** „Settings…" (File menu): open the Settings window. */
   private onFileSettings = (): void => {
     this.openSettings();
     this.closeMenus();
   }
 
-  /** „Bibliothek…" (File-Menü, Task 27): Bibliotheks-Fenster öffnen. */
+  /** „Bibliothek…" (File menu, Task 27): open the library window. */
   private onFileLibrary = (): void => {
     this.closeMenus();
     void this.openLibrary();
   }
 
-  /** „Hinein zoomen“ (View-Menü, ersetzt den alten Zoom-Button `+`). */
+  /** „Hinein zoomen" (View menu, replaces the old zoom button `+`). */
   private onViewZoomIn = (): void => {
     this.zoomCenter(1.25);
     this.closeMenus();
   }
 
-  /** „Heraus zoomen“ (View-Menü, ersetzt den alten Zoom-Button `−`). */
+  /** „Heraus zoomen" (View menu, replaces the old zoom button `−`). */
   private onViewZoomOut = (): void => {
     this.zoomCenter(1 / 1.25);
     this.closeMenus();
   }
 
-  /** „1:1“ (View-Menü). */
+  /** „1:1" (View menu). */
   private onViewReset = (): void => {
     this.resetView(1);
     this.closeMenus();
   }
 
-  /** „An Fenster anpassen“ (View-Menü, ersetzt den alten Zoom-Button `Fit`). */
+  /** „An Fenster anpassen" (View menu, replaces the old zoom button `Fit`). */
   private onViewFit = (): void => {
     this.fitView();
     this.closeMenus();
   }
 
-  /** „Info“ (Help-Menü): kleines Fenster mit Projekt-Info. */
+  /** „Info" (Help menu): small window with project info. */
   private onHelpInfo = (): void => {
     this.openInfo();
     this.closeMenus();
   }
 
-  /** Settings-Fenster öffnen; zuvor „Bibliothek“-Statuszeile aktualisieren. */
+  /* ------------------------------------------------------------------ *
+   * Simulation (Task 33): `.op` analysis via `rgspice` (WASM)
+   * ------------------------------------------------------------------ */
+
+  /**
+   * Menu entry enabled exactly when a schematic is loaded (Task 33;
+   * imperative — the viewer does not re-render, docs „Menüleiste").
+   */
+  private syncSimMenu(): void {
+    const btn = this.simMenuBtnEl;
+    if (btn !== null) btn.disabled = this.ast === null;
+  }
+
+  /**
+   * „`.op`-Analyse starten" (simulation menu, Task 33): block-symbol
+   * extraction → netlist generator → WASM `simulateOp()` → results
+   * window. Errors (extraction, generator or rgspice) are shown as a
+   * clear error block in the window — never as an uncaught exception
+   * (docs „Simulations-Ergebnisfenster", „Hierarchie (Block-Symbole)").
+   */
+  private onSimulateOp = async (): Promise<void> => {
+    this.closeMenus();
+    const ast = this.ast;
+    if (ast === null) return;
+    // Models from the library (IDB `models` store) → inline expansion of
+    // `.include`/`.inc`/`.lib` directives (docs „Simulation (Task 33)"
+    // → „Datei-Einbindung"); keys are already lowercased basenames.
+    const models = new Map(this.libraryModels.map((m) => [m.name, m.raw]));
+    try {
+      // Block-symbol extraction (docs „Hierarchie (Block-Symbole)"):
+      // `.asc` model plans (e. g. `lib/sim/pot_log.asc`) become `.subckt`
+      // texts before netlist generation; the IDB stays untouched. The
+      // pure core gets the WASM `parse` injected (parse failure → entry
+      // verbatim).
+      const api = await ensureWasm();
+      const parsePlan = (raw: string): Schematic | null => {
+        try {
+          return JSON.parse(api.parse(new TextEncoder().encode(raw))) as Schematic;
+        } catch {
+          return null;
+        }
+      };
+      const extracted = extractBlockSubckts(models, this.symbols, parsePlan);
+      if (extracted.ok === false) {
+        // Stable English error from the pure core, framed by the UI.
+        this.showSimError(`${this.tr('simNetlistError')} ${extracted.error}`);
+        return;
+      }
+      const gen = generateNetlist(ast, this.symbols, extracted.models);
+      if (gen.ok === false) {
+        this.showSimError(`${this.tr('simNetlistError')} ${gen.error}`);
+        return;
+      }
+      const json = await simulateOp(gen.netlist);
+      const result = JSON.parse(json) as SimulationResult;
+      this.showSimResult(result);
+    } catch (err) {
+      // Error contract (docs): the thrown string starts with `simulation: …`.
+      this.showSimError(typeof err === 'string' ? err : String(err));
+    }
+  };
+
+  /** Success: build the `v(…)`/`i(…)` table (+ `warnings` section). */
+  private showSimResult(result: SimulationResult): void {
+    const body = this.simBodyEl;
+    if (body === null) return;
+    body.innerHTML = '';
+    const table = document.createElement('table');
+    table.classList.add('sim-table');
+    table.setAttribute('data-sim-table', '');
+    for (const w of result.waveforms) {
+      const tr = document.createElement('tr');
+      tr.classList.add('sim-row');
+      tr.setAttribute('data-sim-row', '');
+      tr.setAttribute('data-name', w.name);
+      const sample = w.points.length > 0 ? w.points[0] : NaN;
+      const valueText = Number.isFinite(sample) ? sample.toPrecision(6) : '';
+      tr.setAttribute('data-value', valueText);
+      const tdName = document.createElement('td');
+      tdName.textContent = w.name;
+      const tdValue = document.createElement('td');
+      tdValue.textContent = valueText;
+      tr.append(tdName, tdValue);
+      table.append(tr);
+    }
+    body.append(table);
+    const warnings = document.createElement('section');
+    warnings.classList.add('sim-warnings');
+    warnings.setAttribute('data-sim-warnings', '');
+    if (result.warnings.length === 0) {
+      warnings.hidden = true;
+    } else {
+      const heading = document.createElement('h3');
+      heading.setAttribute('data-i18n', 'simWarnings');
+      heading.textContent = this.tr('simWarnings');
+      const list = document.createElement('ul');
+      for (const warning of result.warnings) {
+        const item = document.createElement('li');
+        item.textContent = warning;
+        list.append(item);
+      }
+      warnings.append(heading, list);
+    }
+    body.append(warnings);
+    if (this.simEl !== null) this.simEl.hidden = false;
+  }
+
+  /** Error: red error block in the window (no separate panel). */
+  private showSimError(message: string): void {
+    const body = this.simBodyEl;
+    if (body === null) return;
+    body.innerHTML = '';
+    const error = document.createElement('div');
+    error.classList.add('sim-error');
+    error.setAttribute('data-sim-error', '');
+    error.textContent = message;
+    body.append(error);
+    if (this.simEl !== null) this.simEl.hidden = false;
+  }
+
+  /** „Schließen" (simulation window, ✕ + footer). */
+  private onSimClose = (): void => {
+    this.closeSim();
+  };
+
+  /** Close the simulation window (✕ / footer / Escape — backdrop does not close). */
+  private closeSim(): void {
+    const overlay = this.simEl;
+    if (overlay === null) return;
+    overlay.hidden = true;
+    // Task 28: reset the card drag offset (next opening centered).
+    this.resetDialogOffset(overlay.querySelector('.sim-window'));
+  }
+
+  /** Open the Settings window; update the „Bibliothek" status line first. */
   private openSettings(): void {
     this.updateSettingsStatus();
     if (this.settingsEl !== null) this.settingsEl.hidden = false;
   }
 
-  /** Settings-Fenster schließen (Button oder Escape — Backdrop-Klick schließt nicht). */
+  /** Close the Settings window (button or Escape — backdrop click does not close). */
   private closeSettings(): void {
     const overlay = this.settingsEl;
     if (overlay === null) return;
     overlay.hidden = true;
-    // Task 28: Drag-Offset der Karte zurücksetzen (nächste Öffnung zentriert).
+    // Task 28: reset the card drag offset (next opening centered).
     this.resetDialogOffset(overlay.querySelector('.settings'));
   }
 
-  /** „Schließen“ (Settings-Fenster). */
+  /** „Schließen" (Settings window). */
   private onSettingsClose = (): void => {
     this.closeSettings();
   }
 
-  /** Info-Fenster öffnen (Help → „Info“). */
+  /** Open the Info window (Help → „Info"). */
   private openInfo(): void {
     if (this.infoEl !== null) this.infoEl.hidden = false;
   }
 
-  /** Info-Fenster schließen. */
+  /** Close the Info window. */
   private closeInfo(): void {
     const overlay = this.infoEl;
     if (overlay === null) return;
     overlay.hidden = true;
-    // Task 28: Drag-Offset der Karte zurücksetzen (nächste Öffnung zentriert).
+    // Task 28: reset the card drag offset (next opening centered).
     this.resetDialogOffset(overlay.querySelector('.info'));
   }
 
-  /** „Schließen“ (Info-Fenster). */
+  /** „Schließen" (Info window). */
   private onInfoClose = (): void => {
     this.closeInfo();
   }
 
   /**
   /* ------------------------------------------------------------------ *
-   * Task 28: Dialog-Header (Drag + ✕)
+   * Task 28: dialog header (drag + ✕)
    * ------------------------------------------------------------------ */
 
   /**
-   * Task 28 (docs „Verhalten“ → „Dialog-Header“): `pointerdown` in der
-   * `.dialog-header` startet den Drag der Dialog-Karte — primärer Button,
-   * **nicht** auf dem ✕-Button. Window-level `pointermove`/`pointerup`/
-   * `pointercancel` führen/beenden den Drag (kein `setPointerCapture` —
-   * auch in jsdom testbar).
+   * Task 28 (docs „Verhalten" → „Dialog-Header"): `pointerdown` in the
+   * `.dialog-header` starts the drag of the dialog card — primary button,
+   * **not** on the ✕ button. Window-level `pointermove`/`pointerup`/
+   * `pointercancel` carry/end the drag (no `setPointerCapture` —
+   * testable in jsdom too).
    */
   private onDialogHeaderPointerDown = (ev: Event): void => {
     const target = ev.target as Element | null;
@@ -1014,9 +1448,9 @@ export class SchematicViewer {
   };
 
   /**
-   * Task 28: Drag-Bewegung — neuer Offset = Basis-Offset + Pointer-Delta,
-   * an die Overlay-Grenzen geklemmt (max. Versatz = halbe
-   * Overlay−Karten-Differenz je Achse); `transform: translate3d(…)`.
+   * Task 28: drag movement — new offset = base offset + pointer delta,
+   * clamped to the overlay bounds (max offset = half of the
+   * overlay−card difference per axis); `transform: translate3d(…)`.
    */
   private onDialogDragMove = (ev: Event): void => {
     const drag = this.dialogDrag;
@@ -1032,7 +1466,7 @@ export class SchematicViewer {
     drag.card.style.transform = `translate3d(${x}px, ${y}px, 0)`;
   };
 
-  /** Task 28: Drag beenden (`pointerup`/`pointercancel`); Offset bleibt. */
+  /** Task 28: end drag (`pointerup`/`pointercancel`); offset stays. */
   private onDialogDragEnd = (): void => {
     const drag = this.dialogDrag;
     if (drag !== null) {
@@ -1044,7 +1478,7 @@ export class SchematicViewer {
     window.removeEventListener('pointercancel', this.onDialogDragEnd);
   };
 
-  /** Task 28: Drag-Offset einer Dialog-Karte zurücksetzen (beim Schließen). */
+  /** Task 28: reset the drag offset of a dialog card (on close). */
   private resetDialogOffset(card: Element | null): void {
     if (!(card instanceof HTMLElement)) return;
     this.dialogOffsets.delete(card);
@@ -1052,35 +1486,40 @@ export class SchematicViewer {
     card.classList.remove('is-dragging');
   }
 
-  /** Task 28: „✕“ im Wizard-Header — gleicher Close-Pfad wie „Später“/„Fertig“. */
+  /** Task 28: „✕" in the wizard header — same close path as „Später"/„Fertig". */
   private onWizardCloseX = (): void => {
     this.closeWizard();
   };
 
   /**
-   * Statuszeile der Settings-Sektion „Bibliothek“ (Task 22, docs
+   * Status line of the Settings section „Bibliothek" (Task 22, docs
    * „Settings-Fenster (Task 22)"): `Bibliothek: <source> · <n> Symbole`
-   * inkl. Importdatum, sonst `keine Symbol-Bibliothek` (leere DB).
+   * incl. import date, otherwise `keine Symbol-Bibliothek` (empty DB).
    */
   private updateSettingsStatus(): void {
     const el = this.settingsStatusEl;
     if (el === null) return;
     const meta = this.libraryMeta;
     if (meta === null) {
-      el.textContent = 'keine Symbol-Bibliothek';
+      el.textContent = this.tr('settingsNone');
       return;
     }
-    const date = new Date(meta.importedAt).toLocaleDateString('de-DE');
-    el.textContent =
-      `Bibliothek: ${meta.source} · ${this.librarySymbols.length} Symbole · ` +
-      `importiert: ${date}`;
+    const date = new Date(meta.importedAt).toLocaleDateString(
+      localeOf(this.language)
+    );
+    el.textContent = this.fmt('settingsStatus', {
+      source: meta.source,
+      symbol: pluralSymbol(this.language, this.librarySymbols.length),
+      model: modelCounter(this.language, this.libraryModels.length),
+      date: String(date),
+    });
   }
 
   /**
-   * Bibliotheks-Fenster öffnen (Task 27, File → „Bibliothek…" und
-   * Settings → „Bibliothek ansehen…"): zuerst den IDB-Stand neu laden;
-   * bei Lade-Fehler bleibt das Fenster **geschlossen** (Fehler-Panel).
-   * Filter und Auswahl werden zurückgesetzt.
+   * Open the library window (Task 27, File → „Bibliothek…" and
+   * Settings → „Bibliothek ansehen…"): first reload the IDB state;
+   * on load error the window stays **closed** (error panel).
+   * Filter and selection are reset.
    */
   private async openLibrary(): Promise<void> {
     try {
@@ -1099,28 +1538,28 @@ export class SchematicViewer {
     if (this.libraryEl !== null) this.libraryEl.hidden = false;
   }
 
-  /** Bibliotheks-Fenster schließen (Button oder Escape — Backdrop-Klick schließt nicht). */
+  /** Close the library window (button or Escape — backdrop click does not close). */
   private closeLibrary(): void {
     const overlay = this.libraryEl;
     if (overlay === null) return;
     overlay.hidden = true;
-    // Task 28: Drag-Offset der Karte zurücksetzen (nächste Öffnung zentriert).
+    // Task 28: reset the card drag offset (next opening centered).
     this.resetDialogOffset(overlay.querySelector('.library-window'));
   }
 
-  /** „Schließen" (Bibliotheks-Fenster). */
+  /** „Schließen" (library window). */
   private onLibraryClose = (): void => {
     this.closeLibrary();
   };
 
-  /** Suchfeld des Bibliotheks-Fensters: live-Filter bei `input` (Task 27). */
+  /** Search field of the library window: live filter on `input` (Task 27). */
   private onLibrarySearch = (ev: Event): void => {
     const input = ev.target as HTMLInputElement;
     this.libraryQuery = input.value.trim().toLowerCase();
     this.renderLibraryList();
   };
 
-  /** Zeilen-Klick: Eintrag auswählen, Liste (Hervorhebung) + Vorschau aktualisieren. */
+  /** Row click: select entry, update list (highlight) + preview. */
   private onLibraryRowClick = (name: string): void => {
     this.librarySelected = name;
     this.renderLibraryList();
@@ -1128,8 +1567,8 @@ export class SchematicViewer {
   };
 
   /**
-   * Statuszeile des Bibliotheks-Fensters (Task 27): Wortlaut wie die
-   * Statusleiste (`libraryTail()`); `<n>` = Bibliotheks-Größe.
+   * Status line of the library window (Task 27): wording like the
+   * status bar (`libraryTail()`); `<n>` = library size.
    */
   private renderLibraryStatus(): void {
     const el = this.libraryStatusEl;
@@ -1138,11 +1577,11 @@ export class SchematicViewer {
   }
 
   /**
-   * Symbol-Liste (Task 27): je Eintrag eine Zeile `[data-library-row]`
-   * (Daten per `data-name`/`data-source`/`data-imported`), sortiert nach
-   * Name aufsteigend; live-Suchfilter (case-insensitive Teilzeichen-
-   * kette auf den Namen); leere Bibliothek → Platzhalter-Zeile
-   * „keine Symbole" (ohne `data-library-row`).
+   * Symbol list (Task 27): one row `[data-library-row]` per entry
+   * (data via `data-name`/`data-source`/`data-imported`), sorted by
+   * name ascending; live search filter (case-insensitive substring
+   * match on the name); empty library → placeholder row
+   * „keine Symbole" (without `data-library-row`).
    */
   private renderLibraryList(): void {
     const list = this.libraryListEl;
@@ -1155,7 +1594,7 @@ export class SchematicViewer {
     if (entries.length === 0) {
       const empty = document.createElement('li');
       empty.className = 'library-row library-row-empty';
-      empty.textContent = 'keine Symbole';
+      empty.textContent = this.tr('libraryEmpty');
       list.appendChild(empty);
       return;
     }
@@ -1180,15 +1619,17 @@ export class SchematicViewer {
       source.textContent = s.source;
       const date = document.createElement('span');
       date.className = 'library-row-date';
-      date.textContent = new Date(s.importedAt).toLocaleDateString('de-DE');
+      date.textContent = new Date(s.importedAt).toLocaleDateString(
+        localeOf(this.language)
+      );
       row.append(name, source, date);
       list.appendChild(row);
     }
   }
 
   /**
-   * Vorschau (Task 27): ausgewähltes Symbol per `renderSymbolPreview()`
-   * (pure, `render.ts`); ohne Auswahl leeres SVG (viewBox `0 0 100 100`).
+   * Preview (Task 27): selected symbol via `renderSymbolPreview()`
+   * (pure, `render.ts`); without a selection an empty SVG (viewBox `0 0 100 100`).
    */
   private renderLibraryPreview(): void {
     const svg = this.libraryPreviewEl;
@@ -1205,54 +1646,199 @@ export class SchematicViewer {
   }
 
   /**
-   * „Export…" (Task 27, Task 29 umbenannt; Settings): JSON-Archiv-
-   * Download (`webspice-bibliothek-v1.json`, s. docs „Export (JSON-
-   * Bibliotheks-Archiv)"); bei leerer Bibliothek ist der Button
-   * disabled (`syncLibraryExportButton()`).
+   * „Export…" (Task 27, renamed in Task 29, Task 32: v2; Settings):
+   * opens the **export window** with the category groups (Task 36,
+   * see docs „Export (JSON-Bibliotheks-Archiv)"); with 0 symbols
+   * **and** 0 models the button is disabled (`syncLibraryExportButton()`).
    */
   private onLibraryExport = (): void => {
-    if (this.librarySymbols.length === 0) return;
-    const json = libraryToArchive(this.librarySymbols, Date.now());
+    if (this.librarySymbols.length === 0 && this.libraryModels.length === 0) return;
+    this.openExport();
+  };
+
+  /* ------------------------------------------------------------------ *
+   * Export window (Task 36, docs „Export (JSON-Bibliotheks-Archiv)")
+   * ------------------------------------------------------------------ */
+
+  /**
+   * Open the export window: categories from `groupLibraryForExport()`
+   * (`export.ts`, pure) as checkbox rows (**checked by default**) +
+   * counters; sits above the Settings window (`z-index:40`).
+   */
+  private openExport(): void {
+    this.exportGroups = groupLibraryForExport(
+      this.librarySymbols,
+      this.libraryModels
+    );
+    this.renderExport(true);
+    if (this.exportEl !== null) this.exportEl.hidden = false;
+  }
+
+  /** Close the export window (button, ✕ or Escape — backdrop click does not close). */
+  private closeExport(): void {
+    const overlay = this.exportEl;
+    if (overlay === null) return;
+    overlay.hidden = true;
+    // Task 28: reset the card drag offset (next opening centered).
+    this.resetDialogOffset(overlay.querySelector('.export-window'));
+  }
+
+  /** „Schließen" (export window). */
+  private onExportClose = (): void => {
+    this.closeExport();
+  };
+
+  /** „✕" (export window header) — same close path as „Schließen". */
+  private onExportCloseX = (): void => {
+    this.closeExport();
+  };
+
+  /**
+   * Render the category list of the export window: one row per group
+   * (checkbox `data-export-check` + label + counter `N symbols ·
+   * M models`); `keepChecked` = keep the existing selection
+   * (language change), otherwise all checked.
+   */
+  private renderExport(keepChecked: boolean): void {
+    const list = this.exportListEl;
+    if (list === null) return;
+    const previous = new Map<string, boolean>();
+    if (keepChecked) {
+      for (const cb of Array.from(
+        list.querySelectorAll<HTMLInputElement>('[data-export-check]')
+      )) {
+        const key = cb.getAttribute('data-export-key');
+        if (key !== null) previous.set(key, cb.checked);
+      }
+    }
+    list.innerHTML = '';
+    for (const group of this.exportGroups) {
+      const row = document.createElement('li');
+      row.className = 'export-row';
+      row.setAttribute('data-export-row', group.key);
+      const label = document.createElement('label');
+      label.className = 'export-row-label';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'export-check';
+      cb.setAttribute('data-export-check', group.key);
+      cb.setAttribute('data-export-key', group.key);
+      cb.checked = keepChecked ? previous.get(group.key) ?? true : true;
+      cb.addEventListener('change', () => this.syncExportRunButton());
+      const title = document.createElement('span');
+      title.className = 'export-row-name';
+      title.textContent =
+        group.kind === 'models'
+          ? this.tr('exportModels')
+          : group.kind === 'other'
+            ? this.tr('exportOther')
+            : group.key.toUpperCase();
+      const count = document.createElement('span');
+      count.className = 'export-row-count';
+      count.textContent = this.fmt('exportCount', {
+        symbol: pluralSymbol(this.language, group.symbols.length),
+        model: modelCounter(this.language, group.models.length),
+      });
+      label.append(cb, title, count);
+      row.appendChild(label);
+      list.appendChild(row);
+    }
+    this.syncExportRunButton();
+  }
+
+  /** „Exportieren" `disabled` when no category is checked. */
+  private syncExportRunButton(): void {
+    const btn = this.exportRunBtnEl;
+    if (btn === null) return;
+    const list = this.exportListEl;
+    let any = false;
+    if (list !== null) {
+      for (const cb of Array.from(
+        list.querySelectorAll<HTMLInputElement>('[data-export-check]')
+      )) {
+        if (cb.checked) {
+          any = true;
+          break;
+        }
+      }
+    }
+    btn.disabled = !any;
+  }
+
+  /**
+   * „Exportieren": `libraryToArchive()` **only the selected**
+   * categories (their symbols + models) → `webspice-bibliothek-v2.json`
+   * (Blob + `a[download]`, v2 format unchanged — categories are
+   * pure UI selection) + export status `Bibliothek exportiert (…)`.
+   */
+  private onExportRun = (): void => {
+    const list = this.exportListEl;
+    if (list === null) return;
+    const checked = new Set<string>();
+    for (const cb of Array.from(
+      list.querySelectorAll<HTMLInputElement>('[data-export-check]')
+    )) {
+      if (cb.checked) {
+        const key = cb.getAttribute('data-export-key');
+        if (key !== null) checked.add(key);
+      }
+    }
+    const symbols: StoredSymbol[] = [];
+    const models: StoredModel[] = [];
+    for (const group of this.exportGroups) {
+      if (!checked.has(group.key)) continue;
+      for (const s of group.symbols) symbols.push(s);
+      for (const m of group.models) models.push(m);
+    }
+    const json = libraryToArchive(symbols, models, Date.now());
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'webspice-bibliothek-v1.json';
+    a.download = 'webspice-bibliothek-v2.json';
     a.click();
     URL.revokeObjectURL(url);
     this.setStatus(
-      `Bibliothek exportiert (${this.librarySymbols.length} Symbole)` +
-        this.resolutionTail()
+      this.fmt('libraryExported', {
+        symbol: pluralSymbol(this.language, symbols.length),
+        model: modelCounter(this.language, models.length),
+      }) + this.resolutionTail()
     );
   };
 
   /**
-   * Erfolg-Zeile des Archiv-Imports (Task 27; „Datei importieren…"
-   * (`.json`) **und** `.json`-Drop, gleicher Wortlaut): `Erfolgreich: N
-   * Symbole aus <Dateiname>` (N = gültige Archiv-Einträge) + neue
-   * Bibliotheks-Größe.
+   * Success line of the archive import (Task 27, Task 32; „Datei
+   * importieren…" (`.json`) **and** `.json` drop, same wording):
+   * `Erfolgreich: N Symbole aus <Dateiname>` (N = valid
+   * symbol entries; Task 32: ` · M Modelle` additionally) + new
+   * library size (incl. model counter).
    */
   private archiveSuccess = (meta: LibraryMeta): string => {
-    return (
-      `Erfolgreich: ${meta.parsed} Symbole aus ${meta.source} · ` +
-      `Bibliothek: ${meta.source} · ${this.librarySymbols.length} Symbole`
-    );
+    return this.fmt('archiveSuccess', {
+      symbol: pluralSymbol(this.language, meta.parsed),
+      model: modelCounter(this.language, meta.models),
+      library:
+        pluralSymbol(this.language, this.librarySymbols.length) +
+        modelCounter(this.language, this.libraryModels.length),
+      source: meta.source,
+    });
   };
 
   /**
-   * „Export…"-Button (Task 27, Task 29 umbenannt): `disabled` genau dann,
-   * wenn die Bibliothek leer ist; nach jeder Bibliotheks-Änderung
-   * aufgerufen (`reloadLibrary()`, `removeLibrary()`).
+   * „Export…"-button (Task 27, renamed in Task 29, Task 32): `disabled`
+   * exactly when the library is **empty** (0 symbols **and**
+   * 0 models); called after every library change
+   * (`reloadLibrary()`, `removeLibrary()`).
    */
   private syncLibraryExportButton(): void {
     const btn = this.libraryExportBtnEl;
     if (btn === null) return;
-    btn.disabled = this.librarySymbols.length === 0;
+    btn.disabled = this.librarySymbols.length === 0 && this.libraryModels.length === 0;
   }
 
   /**
-   * Laufenden Pan/Pinch beenden: `panning`-Klasse entfernen,
-   * Pointer-State leeren.
+   * End the running pan/pinch: remove the `panning` class,
+   * clear the pointer state.
    */
   private endPan(): void {
     if (!this.panning) return;
@@ -1265,9 +1851,9 @@ export class SchematicViewer {
   }
 
   /**
-   * Die ersten beiden aktiven Pointer (Einfüge-Reihenfolge) = der
-   * Pinch-Gestus (Task 21); `null`, wenn weniger als zwei Pointer
-   * aktiv sind (dann: freies Ein-Finger-Pan).
+   * The first two active pointers (insertion order) = the
+   * pinch gesture (Task 21); `null` when fewer than two pointers
+   * are active (then: free one-finger pan).
    */
   private pinchPair(): [Point, Point] | null {
     const it = this.pointers.keys();
@@ -1291,7 +1877,7 @@ export class SchematicViewer {
     return { x: 0, y: 0, w: 100, h: 100 };
   }
 
-  /** Client-Pixel → viewBox-Koordinaten (vor dem Viewport-Transform). */
+  /** Client pixels → viewBox coordinates (before the viewport transform). */
   private clientToViewBox(p: Point): Point {
     const svg = this.svgEl;
     const ctm = svg !== null ? svg.getScreenCTM() : null;
@@ -1311,23 +1897,23 @@ export class SchematicViewer {
   }
 
   /**
-   * Plan-Grid-Bounds anwenden (User-Request 2026-11-29; Task 30): das
-   * Grid-`<rect>` deckt die sichtbare Weltregion (sichtbare
-   * viewBox-Region minus `t`, geteilt durch `k`) plus je 25 % Rand
-   * aus (`gridRect` in `viewport.ts`) — es liegt im Viewport-`<g>`
-   * und wandert dadurch automatisch mit dem Plan, hier werden nur
-   * die World-Bounds neu gesetzt. Ohne Grid (kein Schematic geladen)
-   * ist es ein No-Op.
+   * Apply the plan-grid bounds (user request 2026-11-29; Task 30): the
+   * grid `<rect>` covers the visible world region (visible
+   * viewBox region minus `t`, divided by `k`) plus 25 % margin on
+   * each side (`gridRect` in `viewport.ts`) — it lives inside the
+   * viewport `<g>` and therefore moves automatically with the plan;
+   * here only the world bounds are re-set. Without a grid (no
+   * schematic loaded) this is a no-op.
    *
-   * Task 30 (Letterbox-Fix): Das SVG rendert mit
-   * `preserveAspectRatio="xMidYMid meet"` — weicht das
-   * Element-Seitenverhältnis vom viewBox ab, zeigt das Element in
-   * der längeren Dimension mehr (Letterbox). Die sichtbare Region
-   * wird daher aus der Client-Größe des SVG-Elements berechnet
-   * (`visibleViewBox`); Fallback (Element-Größe 0×0/nicht-finit,
-   * z. B. jsdom ohne Layout) = das gesetzte `viewBox` (altes
-   * Verhalten). Das Grid deckt damit die **gesamte** sichtbare
-   * Canvas-Fläche in jedem Seitenverhältnis.
+   * Task 30 (letterbox fix): The SVG renders with
+   * `preserveAspectRatio="xMidYMid meet"` — if the element aspect
+   * ratio deviates from the viewBox, the element shows more in the
+   * longer dimension (letterbox). The visible region is therefore
+   * computed from the client size of the SVG element
+   * (`visibleViewBox`); fallback (element size 0×0 / non-finite,
+   * e.g. jsdom without layout) = the set `viewBox` (old
+   * behaviour). The grid thus covers the **entire** visible canvas
+   * area at every aspect ratio.
    */
   private applyGridRect(): void {
     const grid = this.gridRectEl;
@@ -1348,15 +1934,15 @@ export class SchematicViewer {
   }
 
   /**
-   * Plan-Grid installieren (User-Request 2026-11-29): SVG-`<pattern>`
-   * (50×50 Welt-Einheiten — Raster ~5× größer pro User-Request —,
-   * 1-px `non-scaling-stroke`-Linie in gaaanz dunklem Orange `#38220E`)
-   * + ein `<rect class="plan-grid">`
-   * als die ERSTEN Kinder des Viewport-`<g>` — unter allen
-   * Plan-Elementen, gleiches Pan/Zoom-Transform wie der Plan
+   * Install the plan grid (user request 2026-11-29): SVG `<pattern>`
+   * (50×50 world units — grid ~5× larger per user request —,
+   * 1-px `non-scaling-stroke` line in very dark orange `#38220E`)
+   * + a `<rect class="plan-grid">`
+   * as the FIRST children of the viewport `<g>` — below all
+   * plan elements, same pan/zoom transform as the plan
    * (docs „Hintergrund-Grid (2026-11-29)"). `renderSchematic()`
-   * leert den Host, daher nach JEDEM render aufrufen; Theme-Wert der
-   * Komponente, kein RenderConfig-Wert.
+   * empties the host, so call this after EVERY render; theme value of
+   * the component, not a RenderConfig value.
    */
   private installPlanGrid(): void {
     const vp = this.viewportEl;
@@ -1366,7 +1952,7 @@ export class SchematicViewer {
     const pattern = document.createElementNS(ns, 'pattern');
     pattern.setAttribute('id', 'plan-grid');
     pattern.setAttribute('patternUnits', 'userSpaceOnUse');
-    // Raster ~5× größer pro User-Request (2026-11-29): 50 Welt-Einheiten.
+    // Grid ~5× larger per user request (2026-11-29): 50 world units.
     pattern.setAttribute('width', '50');
     pattern.setAttribute('height', '50');
     const line = document.createElementNS(ns, 'path');
@@ -1392,9 +1978,9 @@ export class SchematicViewer {
   }
 
   /**
-   * Zoom um einen Anker `c` in viewBox-Koordinaten; `k` wird auf
-   * 0.1…50 geklemmt. Invariante `(r−t)/k` über Zoom-Schritte — der
-   * Cursor-Punkt bleibt fix (Task 17, `zoomTarget` in `viewport.ts`).
+   * Zoom around an anchor `c` in viewBox coordinates; `k` is clamped
+   * to 0.1…50. Invariant `(r−t)/k` across zoom steps — the cursor
+   * point stays fixed (Task 17, `zoomTarget` in `viewport.ts`).
    */
   private zoomAt(c: Point, factor: number): void {
     const k0 = this.k;
@@ -1412,7 +1998,7 @@ export class SchematicViewer {
     this.zoomAt({ x: vb.x + vb.w / 2, y: vb.y + vb.h / 2 }, factor);
   }
 
-  /** Ansicht auf Faktor `k` zurücksetzen, Inhalt zentriert (`centerContent`). */
+  /** Reset the view to factor `k`, content centered (`centerContent`). */
   private resetView(k: number): void {
     const vb = this.parseViewBox();
     const vbCx = vb.x + vb.w / 2;
@@ -1427,7 +2013,7 @@ export class SchematicViewer {
     this.applyTransform();
   }
 
-  /** Alles Sichtbare in den viewBox (Faktor via `fitZoom`, Inhalt zentriert). */
+  /** Fit everything visible into the viewBox (factor via `fitZoom`, content centered). */
   private fitView(): void {
     const vb = this.parseViewBox();
     const b = this.box;
@@ -1444,8 +2030,8 @@ export class SchematicViewer {
       return;
     }
     if (file.name.toLowerCase().endsWith('.json')) {
-      // JSON-Bibliotheks-Archiv (Task 27, DropZone): Merge-Import; nur
-      // die erste gedroppte Datei ist relevant (Drop-Handler nimmt sie).
+      // JSON library archive (Task 27, DropZone): merge import; only
+      // the first dropped file is relevant (the drop handler takes it).
       await this.finalizeImport(() => importFromArchive(file), {
         success: this.archiveSuccess,
       });
@@ -1465,31 +2051,26 @@ export class SchematicViewer {
       this.installPlanGrid();
       this.box = contentBox(ast);
       this.resetView(1);
-      const r = this.resolution();
-      this.setStatus(
-        `${file.name} · ${bytes.byteLength} bytes · Parse: ${ms} ms · ` +
-          `wires: ${ast.wires.length}, flags: ${ast.flags.length}, ` +
-          `bustaps: ${ast.bustaps.length}, symbols: ${ast.symbols.length}, ` +
-          `texts: ${ast.texts.length}, graphics: ${ast.graphics.length} · ` +
-          `Symbole: ${r.resolved}/${r.total} · ` +
-          `${this.libraryTail()}`
-      );
-      // Task 25: erfolgreicher `.asc`-Laden beendet das Start-Erlebnis
-      // (Splash + Wizard) und spült das No-File-Wasserzeichen.
+      this.lastFile = { name: file.name, bytes: bytes.byteLength, ms };
+      this.renderStatus();
+      // Task 33: the Simulation menu entry becomes active.
+      this.syncSimMenu();
+      // Task 25: a successful `.asc` load ends the start experience
+      // (splash + wizard) and clears the no-file watermark.
       this.endStartExperience();
     } catch (err) {
-      // Fehler-Vertrag (docs): geworfener String enthält `line N: …`.
-      // Das zuletzt erfolgreiche Rendering bleibt sichtbar.
+      // Error contract (docs): the thrown string contains `line N: …`.
+      // The last successful rendering stays visible.
       this.setError(typeof err === 'string' ? err : String(err));
     }
   }
 
   /**
-   * `.asy`-Datei laden (Picker/Drop): Session-Überschreibung — ersetzt
-   * den Bibliotheks-Eintrag mit demselben Basenamen (höchste Priorität,
-   * nur diese Session; docs „Nutzer-Symbolbibliothek (Web)" → „Quellen
-   * (Import)"). Ist ein Schematic geladen, Re-Render mit der aktualisierten
-   * Auflösung; aktueller Pan/Zoom-Bestand bleibt erhalten.
+   * Load an `.asy` file (picker/drop): session override — replaces the
+   * library entry with the same base name (highest priority,
+   * this session only; docs „Nutzer-Symbolbibliothek (Web)" → „Quellen
+   * (Import)"). If a schematic is loaded, re-render with the updated
+   * resolution; the current pan/zoom state is preserved.
    */
   private async loadAsyFile(file: File): Promise<void> {
     try {
@@ -1503,22 +2084,28 @@ export class SchematicViewer {
       this.refreshSchematic();
       const r = this.resolution();
       this.setStatus(
-        `${file.name} als Symbol geladen · ` +
-          (this.ast !== null
-            ? `Schematic re-rendered · Symbole: ${r.resolved}/${r.total}`
-            : 'noch kein Schematic geladen')
+        this.fmt('loadedAsSymbol', {
+          name: file.name,
+          tail:
+            this.ast !== null
+              ? this.fmt('schematicReRendered', {
+                  resolved: String(r.resolved),
+                  total: String(r.total),
+                })
+              : this.tr('noSchematicLoaded'),
+        })
       );
     } catch (err) {
-      // Fehler-Vertrag (docs): geworfener String enthält `line N: …`.
+      // Error contract (docs): the thrown string contains `line N: …`.
       this.setError(typeof err === 'string' ? err : String(err));
     }
   }
 
   /**
-   * Re-Render des zuletzt geladenen Schematics mit der aktuellen
-   * Symbol-Auflösung (Bibliothek + Session-Überschreibung). Der neue
-   * Viewport-`<g>` startet unvertransformiert, daher `applyTransform()`,
-   * um k/tx/ty neu anzuwenden.
+   * Re-render of the last loaded schematic with the current symbol
+   * resolution (library + session override). The new viewport `<g>`
+   * starts untransformed, hence `applyTransform()` to re-apply
+   * k/tx/ty.
    */
   private refreshSchematic(): void {
     const ast = this.ast;
@@ -1528,24 +2115,29 @@ export class SchematicViewer {
     this.applyTransform();
   }
 
-  /** Auflösung im letzten Schematic: `<aufgelöst>/<gesamt>` (docs Statuszeile). */
+  /** Resolution in the last schematic: `<resolved>/<total>` (docs status line). */
   private resolution(): { resolved: number; total: number } {
     const ast = this.ast;
     if (ast === null) return { resolved: 0, total: 0 };
     let resolved = 0;
     for (const s of ast.symbols) {
-      if (this.symbols.has(s.name.toLowerCase())) {
+      // Basename-Lookup (Bugfix 2026-12-04): Pfad-qualifizierte Namen
+      // (`Misc\\triode`) zählen gegen den Bibliotheks-Basename.
+      if (this.symbols.has(symbolLookupKey(s.name).toLowerCase())) {
         resolved += 1;
       }
     }
     return { resolved, total: ast.symbols.length };
   }
 
-  /** Status-Anhang mit Symbol-Auflösung; leer, wenn kein Schematic geladen. */
+  /** Status suffix with symbol resolution; empty when no schematic is loaded. */
   private resolutionTail(): string {
     if (this.ast === null) return '';
     const r = this.resolution();
-    return ` · Symbole: ${r.resolved}/${r.total}`;
+    return this.fmt('resolutionTail', {
+      resolved: String(r.resolved),
+      total: String(r.total),
+    });
   }
 
   private onFileChange = (ev: Event): void => {
@@ -1561,10 +2153,10 @@ export class SchematicViewer {
   };
 
   /**
-   * Drop auf der Canvas (Drop-Ziel; Hinweiszeile ist entfernt): nur die
-   * **erste** Datei wird übernommen. Endungs-Router in `loadFile()`:
-   * `.asc` (Schematic), `.asy` (Session-Symbol), `.json`
-   * (Bibliotheks-Archiv-Merge, Task 27).
+   * Drop on the canvas (drop target; the hint line is removed): only
+   * the **first** file is taken over. Extension router in
+   * `loadFile()`: `.asc` (schematic), `.asy` (session symbol),
+   * `.json` (library archive merge, Task 27).
    */
   private onDrop = (ev: Event): void => {
     ev.preventDefault();
@@ -1578,9 +2170,9 @@ export class SchematicViewer {
   };
 
   /**
-   * Mittelpunkt + Distanz (je Client-Pixel) eines 2-Pointer-Paars;
-   * `null` bei degenerierter Geometrie (Distanz 0 oder nicht-finit) —
-   * dann wird die Pinch-Referenz beim ersten nicht-degeneraten Move gesetzt.
+   * Midpoint + distance (in client pixels each) of a 2-pointer pair;
+   * `null` on degenerate geometry (distance 0 or non-finite) —
+   * then the pinch reference is set at the first non-degenerate move.
    */
   private pinchGeometry(pair: [Point, Point]): {
     midPx: Point;
@@ -1595,7 +2187,7 @@ export class SchematicViewer {
     };
   }
 
-  /** `setPointerCapture` pro Finger (Task 21); stiller Fallback. */
+  /** `setPointerCapture` per finger (Task 21); silent fallback. */
   private setPointerCaptureFinger(pointerId: number): void {
     const svg = this.svgEl;
     if (svg === null || typeof svg.setPointerCapture !== 'function') {
@@ -1604,12 +2196,12 @@ export class SchematicViewer {
     try {
       svg.setPointerCapture(pointerId);
     } catch (_err) {
-      // Capture verweigert (z. B. Pointer bereits abgelaufen) →
-      // der Gestus läuft ohne Capture trotzdem.
+      // Capture refused (e.g. pointer already gone) →
+      // the gesture still runs without capture.
     }
   }
 
-  /** Capture eines Pointers lösen, falls vorhanden (stiller Fallback). */
+  /** Release a pointer capture if present (silent fallback). */
   private releasePointerCaptureFinger(pointerId: number): void {
     const svg = this.svgEl;
     if (
@@ -1625,13 +2217,13 @@ export class SchematicViewer {
 
   private onPointerDown = (ev: PointerEvent): void => {
     if (ev.button !== 0 || this.svgEl === null) return;
-    // Docs „Verhalten" → Pinch-Zoom (Task 21): drei+ Pointer ignoriert —
-    // die ersten beiden bleiben der Gestus.
+    // Docs „Verhalten" → pinch zoom (Task 21): three+ pointers ignored —
+    // the first two remain the gesture.
     if (this.panning && this.pointers.size >= 2) return;
     if (this.pointers.has(ev.pointerId)) return;
     if (!this.panning) {
-      // Gestus-Start (Task 19): freies Drag-Pan mit der primären Button,
-      // Space-Taste entfallen; 2. Finger beginnt den Pinch (Task 21).
+      // Gesture start (Task 19): free drag pan with the primary button,
+      // Space key dropped; 2nd finger begins the pinch (Task 21).
       this.panning = true;
       this.svgEl.classList.add('panning');
       this.pinchState = null;
@@ -1640,9 +2232,9 @@ export class SchematicViewer {
     ev.preventDefault();
     this.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     if (this.pointers.size === 2) {
-      // Pinch-Referenz (Task 21): das Distanz-Verhältnis startet bei 1
-      // ⇒ kein Sprung beim ersten Move; degenerierter Start (Distanz 0)
-      // wird beim Move initialisiert (`pinchState === null`).
+      // Pinch reference (Task 21): the distance ratio starts at 1
+      // ⇒ no jump on the first move; degenerate start (distance 0)
+      // is initialized at the move (`pinchState === null`).
       const pair = this.pinchPair();
       const geo = pair !== null ? this.pinchGeometry(pair) : null;
       if (geo !== null) {
@@ -1661,15 +2253,15 @@ export class SchematicViewer {
     if (!this.pointers.has(ev.pointerId)) return;
     this.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     if (this.pointers.size >= 2) {
-      // Pinch (Task 21): Distanz-Verhältnis → `k`, Mittelpunkts-
-      // Verschiebung → 1:1-Pan; `pinchStep` (viewport.ts) komponiert
-      // beides mit Anker am Mittelpunkt.
+      // Pinch (Task 21): distance ratio → `k`, midpoint
+      // displacement → 1:1 pan; `pinchStep` (viewport.ts) composes
+      // both with the anchor at the midpoint.
       const pair = this.pinchPair();
       const geo = pair !== null ? this.pinchGeometry(pair) : null;
       if (geo === null) return;
       const mid = this.clientToViewBox(geo.midPx);
       if (this.pinchState === null) {
-        // Referenz fehlte (degeneriertes Start-Down) → hier setzen.
+        // Reference missing (degenerate start-down) → set it here.
         this.pinchState = { prevMid: mid, dist: geo.dist, k: this.k };
         return;
       }
@@ -1688,11 +2280,11 @@ export class SchematicViewer {
       this.applyTransform();
       return;
     }
-    // Ein Pointer: freies Pan (Task 19) — 1:1 mit der Maus bei JEDEM
-    // Zoom-Faktor (Task 17): der Transform hängt am
-    // `<g class="viewport">`, also ist die CTM des SVG-Roots rein
-    // (nur viewBox→Screen). Δt in viewBox-Einheiten = Δclient / S,
-    // unabhängig von k (`panDelta` in `viewport.ts`).
+    // One pointer: free pan (Task 19) — 1:1 with the mouse at EVERY
+    // zoom factor (Task 17): the transform lives on the
+    // `<g class="viewport">`, so the CTM of the SVG root is purely
+    // (only viewBox→screen). Δt in viewBox units = Δclient / S,
+    // independent of k (`panDelta` in `viewport.ts`).
     if (this.lastClient === null) return;
     const ctm = this.svgEl.getScreenCTM();
     if (ctm === null) return;
@@ -1712,13 +2304,13 @@ export class SchematicViewer {
     this.releasePointerCaptureFinger(ev.pointerId);
     this.pointers.delete(ev.pointerId);
     if (this.pointers.size === 0) {
-      // Alle Finger hoch: Gestus endet vollständig (Kontrakt Tasks 17/19).
+      // All fingers up: the gesture ends completely (contract of Tasks 17/19).
       this.endPan();
       return;
     }
-    // 2 → 1: Pinch endet; der überlebende Finger pannet **nahtlos**
-    // weiter (docs „Verhalten" → Pinch-Zoom): neuer Pan-Start = die
-    // aktuelle Position seines Pointers, keine Sprünge.
+    // 2 → 1: pinch ends; the surviving finger pans on **seamlessly**
+    // (docs „Verhalten" → pinch zoom): new pan start = the current
+    // position of its pointer, no jumps.
     this.pinchState = null;
     const survivor = this.pointers.values().next();
     if (!survivor.done) {
@@ -1726,7 +2318,7 @@ export class SchematicViewer {
     }
   };
 
-  /** `pointercancel`: gleiche Semantik wie `pointerup` (Task 21). */
+  /** `pointercancel`: same semantics as `pointerup` (Task 21). */
   private onPointerCancel = (ev: PointerEvent): void => {
     this.onPointerUp(ev);
   };
@@ -1741,9 +2333,9 @@ export class SchematicViewer {
   render() {
     return (
       <div class="viewer">
-        {/* Menüleiste (Task 22, docs „Menüleiste (Task 22)"):
-            File · Edit · View · Help — nicht modal, imperativ per
-            `hidden` umgeschaltet (kein @State). */}
+        {/* Menubar (Task 22, docs „Menüleiste (Task 22)"):
+            File · Edit · View · Help — not modal, toggled imperatively
+            via `hidden` (no @State). */}
         <div class="menubar">
           <div class="menu">
             <button
@@ -1752,29 +2344,50 @@ export class SchematicViewer {
               onClick={() => {
                 this.openMenu('file');
               }}
+              data-i18n="menuFile"
             >
-              File
+              {this.tr('menuFile')}
             </button>
             <ul class="menu-panel" data-menu-panel="file" hidden>
               <li>
-                <button type="button" class="menu-item" onClick={this.onFileOpen}>
-                  Open…
+                <button
+                  type="button"
+                  class="menu-item"
+                  data-i18n="menuOpen"
+                  onClick={this.onFileOpen}
+                >
+                  {this.tr('menuOpen')}
                 </button>
               </li>
               <li>
-                <button type="button" class="menu-item" onClick={this.onFileOpenSymbol}>
-                  Open Symbol…
+                <button
+                  type="button"
+                  class="menu-item"
+                  data-i18n="menuOpenSymbol"
+                  onClick={this.onFileOpenSymbol}
+                >
+                  {this.tr('menuOpenSymbol')}
                 </button>
               </li>
               <li class="menu-separator" aria-hidden="true"></li>
               <li>
-                <button type="button" class="menu-item" onClick={this.onFileLibrary}>
-                  Bibliothek…
+                <button
+                  type="button"
+                  class="menu-item"
+                  data-i18n="menuLibrary"
+                  onClick={this.onFileLibrary}
+                >
+                  {this.tr('menuLibrary')}
                 </button>
               </li>
               <li>
-                <button type="button" class="menu-item" onClick={this.onFileSettings}>
-                  Settings…
+                <button
+                  type="button"
+                  class="menu-item"
+                  data-i18n="menuSettings"
+                  onClick={this.onFileSettings}
+                >
+                  {this.tr('menuSettings')}
                 </button>
               </li>
             </ul>
@@ -1786,10 +2399,11 @@ export class SchematicViewer {
               onClick={() => {
                 this.openMenu('edit');
               }}
+              data-i18n="menuEdit"
             >
-              Edit
+              {this.tr('menuEdit')}
             </button>
-            {/* Platzhalter (Task 22, docs „Edit"): noch keine Einträge. */}
+            {/* Placeholder (Task 22, docs „Edit"): no entries yet. */}
             <ul class="menu-panel" data-menu-panel="edit" hidden></ul>
           </div>
           <div class="menu">
@@ -1799,28 +2413,79 @@ export class SchematicViewer {
               onClick={() => {
                 this.openMenu('view');
               }}
+              data-i18n="menuView"
             >
-              View
+              {this.tr('menuView')}
             </button>
             <ul class="menu-panel" data-menu-panel="view" hidden>
               <li>
-                <button type="button" class="menu-item" onClick={this.onViewZoomIn}>
-                  Hinein zoomen
+                <button
+                  type="button"
+                  class="menu-item"
+                  data-i18n="menuZoomIn"
+                  onClick={this.onViewZoomIn}
+                >
+                  {this.tr('menuZoomIn')}
                 </button>
               </li>
               <li>
-                <button type="button" class="menu-item" onClick={this.onViewZoomOut}>
-                  Heraus zoomen
+                <button
+                  type="button"
+                  class="menu-item"
+                  data-i18n="menuZoomOut"
+                  onClick={this.onViewZoomOut}
+                >
+                  {this.tr('menuZoomOut')}
                 </button>
               </li>
               <li>
-                <button type="button" class="menu-item" onClick={this.onViewReset}>
-                  1:1
+                <button
+                  type="button"
+                  class="menu-item"
+                  data-i18n="menuReset"
+                  onClick={this.onViewReset}
+                >
+                  {this.tr('menuReset')}
                 </button>
               </li>
               <li>
-                <button type="button" class="menu-item" onClick={this.onViewFit}>
-                  An Fenster anpassen
+                <button
+                  type="button"
+                  class="menu-item"
+                  data-i18n="menuFit"
+                  onClick={this.onViewFit}
+                >
+                  {this.tr('menuFit')}
+                </button>
+              </li>
+            </ul>
+          </div>
+          {/* Simulation menu (Task 33, docs „Simulation (Task 33)"):
+              „`.op`-Analyse starten" — only active with a loaded schematic. */}
+          <div class="menu">
+            <button
+              type="button"
+              class="menu-title"
+              onClick={() => {
+                this.openMenu('simulate');
+              }}
+              data-i18n="menuSimulation"
+            >
+              {this.tr('menuSimulation')}
+            </button>
+            <ul class="menu-panel" data-menu-panel="simulate" hidden>
+              <li>
+                <button
+                  type="button"
+                  class="menu-item"
+                  data-i18n="menuSimulateOp"
+                  ref={(el) => {
+                    this.simMenuBtnEl = el;
+                  }}
+                  disabled={this.ast === null}
+                  onClick={this.onSimulateOp}
+                >
+                  {this.tr('menuSimulateOp')}
                 </button>
               </li>
             </ul>
@@ -1832,21 +2497,27 @@ export class SchematicViewer {
               onClick={() => {
                 this.openMenu('help');
               }}
+              data-i18n="menuHelp"
             >
-              Help
+              {this.tr('menuHelp')}
             </button>
             <ul class="menu-panel" data-menu-panel="help" hidden>
               <li>
-                <button type="button" class="menu-item" onClick={this.onHelpInfo}>
-                  Info
+                <button
+                  type="button"
+                  class="menu-item"
+                  data-i18n="menuInfo"
+                  onClick={this.onHelpInfo}
+                >
+                  {this.tr('menuInfo')}
                 </button>
               </li>
             </ul>
           </div>
         </div>
-        {/* Versteckte File-Inputs (Task 22): „Open…" (`.asc`),
-            „Open Symbol…“ (`.asy`) — bestehende `onFileChange`-/
-            `loadFile`-/`loadAsyFile`-Pfade; „Datei importieren…"
+        {/* Hidden file inputs (Task 22): „Open…" (`.asc`),
+            „Open Symbol…" (`.asy`) — existing `onFileChange`-/
+            `loadFile`-/`loadAsyFile` paths; „Datei importieren…"
             (`.zip`/`.json`, Task 29). */}
         <input
           type="file"
@@ -1866,8 +2537,8 @@ export class SchematicViewer {
           }}
           onChange={this.onFileChange}
         />
-        {/* Verstecktes Datei-Import-Input der Settings (Task 29,
-            `.zip` **und** `.json`) — `data-import-file-input`. */}
+        {/* Hidden file-import input of the Settings (Task 29,
+            `.zip` **and** `.json`) — `data-import-file-input`. */}
         <input
           type="file"
           accept=".zip,.json"
@@ -1878,9 +2549,9 @@ export class SchematicViewer {
           }}
           onChange={this.onImportFileChange}
         />
-        {/* Versteckter Zip-Input des Setup-Wizards (Task 25) — separat
-            vom Settings-Datei-Import-Input, per `data-wizard-zip`
-            eindeutig adressierbar. */}
+        {/* Hidden zip input of the setup wizard (Task 25) — separate
+            from the Settings file-import input, uniquely addressable
+            via `data-wizard-zip`. */}
         <input
           type="file"
           accept=".zip"
@@ -1903,20 +2574,22 @@ export class SchematicViewer {
             onPointerCancel={this.onPointerCancel}
             onWheel={this.onWheel}
           ></svg>
-          {/* No-File-Wasserzeichen (Task 25): zentriert über der Canvas,
-              `pointer-events:none`, imperativ per `hidden` (kein @State). */}
-          <div class="no-file" hidden>keine Datei geladen</div>
+          {/* No-file watermark (Task 25): centered over the canvas,
+              `pointer-events:none`, toggled imperatively via `hidden` (no @State). */}
+          <div class="no-file" hidden data-i18n="noFile">
+            {this.tr('noFile')}
+          </div>
         </div>
-        {/* Statusleiste ganz unten (Task-22-Nachtrag, User-Request
-            2026-11-28): wie in Desktop-Anwendungen — im Shadow-DOM
-            **nach** der Canvas; `.canvas` füllt als `flex:1` den Raum
-            zwischen Menüleiste und Statusleiste. */}
-        <div class="status" hidden>
-          Bereit — .asc-Schematic oder .asy-Symbol per File-Menü laden.
+        {/* Status bar at the very bottom (Task-22 follow-up, user request
+            2026-11-28): as in desktop applications — in the shadow DOM
+            **after** the canvas; `.canvas` fills as `flex:1` the space
+            between menubar and status bar. */}
+        <div class="status" hidden data-i18n="statusReady">
+          {this.tr('statusReady')}
         </div>
-        {/* Start-Erlebnis (Task 25): Splash-Karte mit hero-Strip — immer
-            am App-Start, imperativ via `data-splash`-Ref umgeschaltet
-            (kein @State); Setup-Wizard liegt darüber; docs
+        {/* Start experience (Task 25): splash card with hero strip — always
+            at app start, toggled imperatively via the `data-splash` ref
+            (no @State); the setup wizard lies above it; docs
             „Start-Erlebnis (Task 25)". */}
         <div class="splash-overlay" data-splash hidden>
           <div
@@ -1933,47 +2606,59 @@ export class SchematicViewer {
                 aria-hidden="true"
                 draggable={false}
                 onError={() => {
-                  // Fallback (docs): Bild fehlt → hero-Strip `hidden`;
-                  // Karte bleibt mit der CSS-Fläche lesbar.
+                  // Fallback (docs): image missing → hero strip `hidden`;
+                  // card stays readable with the CSS surface.
                   if (this.splashHeroEl !== null) this.splashHeroEl.hidden = true;
                 }}
               />
             </div>
             <div class="splash-body">
-              <h1 class="splash-title" id="splash-title">webspice</h1>
-              <p class="splash-claim">
-                LTspice-Schematics im Browser — .asc öffnen, .asy-Symbole
-                importieren.
+              <h1
+                class="splash-title"
+                id="splash-title"
+                data-i18n="splashTitle"
+              >
+                {this.tr('splashTitle')}
+              </h1>
+              <p class="splash-claim" data-i18n="splashClaim">
+                {this.tr('splashClaim')}
               </p>
               <div class="splash-actions">
                 <button
                   type="button"
                   class="splash-primary"
+                  data-i18n="splashOpen"
                   onClick={this.onSplashOpenSchematic}
                 >
-                  Schematic öffnen
+                  {this.tr('splashOpen')}
                 </button>
                 <button
                   type="button"
                   class="splash-setup"
                   data-splash-setup
+                  data-i18n="splashSetup"
                   onClick={this.onSplashSetup}
                 >
-                  Bibliothek einrichten
+                  {this.tr('splashSetup')}
                 </button>
               </div>
               <div class="splash-footer">
-                <button type="button" class="splash-skip" onClick={this.onSplashSkip}>
-                  Später
+                <button
+                  type="button"
+                  class="splash-skip"
+                  data-i18n="splashSkip"
+                  onClick={this.onSplashSkip}
+                >
+                  {this.tr('splashSkip')}
                 </button>
               </div>
             </div>
           </div>
         </div>
-        {/* Setup-Wizard (Task 25): 3 Schritte über dem Splash (`z-index:20`),
-            imperativ per `hidden` + `renderWizard()` (kein @State); kein
-            Escape-/Backdrop-Schließen. Schritt-2-Quelle: Verzeichnis (nur
-            `canPickDirectory`) oder Zip (eigener Input). */}
+        {/* Setup wizard (Task 25): 3 steps above the splash (`z-index:20`),
+            toggled imperatively via `hidden` + `renderWizard()` (no @State);
+            no Escape-/backdrop close. Step-2 source: directory (only
+            `canPickDirectory`) or zip (own input). */}
         <div class="wizard-overlay" data-wizard hidden>
           <div
             class="wizard"
@@ -1981,68 +2666,83 @@ export class SchematicViewer {
             aria-modal="true"
             aria-labelledby="wizard-title"
           >
-            {/* Task 28: Header-Row = Drag-Griff + ✕ (schließt wie „Später“). */}
+            {/* Task 28: header row = drag handle + ✕ (closes like „Später"). */}
             <div
               class="dialog-header"
               onPointerDown={this.onDialogHeaderPointerDown}
             >
-              <h2 class="wizard-title" id="wizard-title">
-                Bibliothek einrichten
+              <h2 class="wizard-title" id="wizard-title" data-i18n="wizardTitle">
+                {this.tr('wizardTitle')}
               </h2>
               <button
                 type="button"
                 class="dialog-close-x"
-                aria-label="Schließen"
+                aria-label={this.tr('closeAria')}
+                data-i18n-aria="closeAria"
                 onClick={this.onWizardCloseX}
               >
                 ✕
               </button>
             </div>
             <div class="wizard-step" data-wizard-step="1">
-              <p class="wizard-text">
-                Lege deine LTspice-Symbol-Bibliothek an: ein Verzeichnis
-                oder ein Zip-Archiv mit `.asy`-Dateien. Der Import ergänzt
-                die Bibliothek; Symbole mit gleichem Namen werden
-                überschrieben.
+              <p class="wizard-text" data-i18n="wizardStep1Text">
+                {this.tr('wizardStep1Text')}
               </p>
               <div class="wizard-footer">
                 <button
                   type="button"
                   class="wizard-skip"
+                  data-i18n="wizardSkip"
                   onClick={this.onSplashSkip}
                 >
-                  Später
+                  {this.tr('wizardSkip')}
                 </button>
                 <button
                   type="button"
                   class="wizard-primary"
                   data-wizard-cta
+                  data-i18n="wizardNext"
                   onClick={this.onWizardNext}
                 >
-                  Weiter
+                  {this.tr('wizardNext')}
                 </button>
               </div>
             </div>
             <div class="wizard-step" data-wizard-step="2" hidden>
-              <p class="wizard-text">Quelle für den Symbol-Import wählen:</p>
+              <p class="wizard-text" data-i18n="wizardStep2Text">
+                {this.tr('wizardStep2Text')}
+              </p>
               <div class="wizard-actions">
                 {this.canPickDirectory ? (
-                  <button type="button" onClick={this.onWizardPickDir}>
-                    Verzeichnis wählen…
+                  <button
+                    type="button"
+                    data-i18n="wizardPickDir"
+                    onClick={this.onWizardPickDir}
+                  >
+                    {this.tr('wizardPickDir')}
                   </button>
                 ) : null}
-                <button type="button" onClick={this.openWizardZipPicker}>
-                  Zip-Datei wählen…
+                <button
+                  type="button"
+                  data-i18n="wizardPickZip"
+                  onClick={this.openWizardZipPicker}
+                >
+                  {this.tr('wizardPickZip')}
                 </button>
               </div>
-              {/* Task 26: Quell-Anzeige (unter den Auswahl-Buttons):
-                  „Quelle: <name>" bzw. Platzhalter — `renderWizard()`. */}
-              <p class="wizard-source" data-wizard-source>
-                Noch keine Quelle gewählt
+              {/* Task 26: source display (below the selection buttons):
+                  „Quelle: <name>" or placeholder — `renderWizard()`. */}
+              <p class="wizard-source" data-wizard-source data-i18n="wizardSourceNone">
+                {this.tr('wizardSourceNone')}
               </p>
               <div class="wizard-footer">
-                <button type="button" class="wizard-quiet" onClick={this.onWizardBack}>
-                  Zurück
+                <button
+                  type="button"
+                  class="wizard-quiet"
+                  data-i18n="wizardBack"
+                  onClick={this.onWizardBack}
+                >
+                  {this.tr('wizardBack')}
                 </button>
                 <button
                   type="button"
@@ -2050,23 +2750,34 @@ export class SchematicViewer {
                   data-wizard-cta
                   data-wizard-start
                   disabled
+                  data-i18n="wizardStart"
                   onClick={this.onWizardStartImport}
                 >
-                  Import starten
+                  {this.tr('wizardStart')}
                 </button>
               </div>
             </div>
             <div class="wizard-step" data-wizard-step="3" hidden>
-              {/* Task 26: Quell-Zeile als erste Zeile (deckt auch den
-                  Zip-Sofortpfad ab) — `renderWizard()`. */}
-              <p class="wizard-source" data-wizard-source>
-                Noch keine Quelle gewählt
+              {/* Task 26: source line as the first line (also covers the
+                  zip fast path) — `renderWizard()`. */}
+              <p class="wizard-source" data-wizard-source data-i18n="wizardSourceNone">
+                {this.tr('wizardSourceNone')}
               </p>
-              <p class="wizard-status" data-wizard-status>
-                Import läuft…
+              <p class="wizard-status" data-wizard-status data-i18n="wizardImporting">
+                {this.tr('wizardImporting')}
               </p>
-              {/* Task 26: Throbber — `.is-active` genau solange der
-                  Import läuft (`wizardResult === null`). */}
+              {/* Task 36: progress bar (directory import) —
+                  `done/total` + percent (`renderWizardProgress()`);
+                  zip import shows the throbber instead. */}
+              <div class="wizard-progress" data-wizard-progress hidden>
+                <div class="wizard-progress-bar">
+                  <div class="wizard-progress-fill"></div>
+                </div>
+                <span class="wizard-progress-text"></span>
+              </div>
+              {/* Task 26: throbber — `.is-active` exactly as long as a
+                  **zip** import is running (`wizardResult === null`,
+                  `wizardSource === null`; Task 36). */}
               <div
                 class="wizard-throbber"
                 data-wizard-throbber
@@ -2075,37 +2786,44 @@ export class SchematicViewer {
                 <span></span><span></span><span></span>
               </div>
               <p class="wizard-error-text" data-wizard-error hidden></p>
-              {/* Task 26: „Fertig"-Footer — nur bei Erfolg sichtbar;
-                  „Fertig" schließt nur den Wizard (kein Auto-Close). */}
+              {/* Task 26: „Fertig" footer — visible only on success;
+                  „Fertig" closes only the wizard (no auto-close). */}
               <div class="wizard-footer" data-wizard-foot-ok hidden>
                 <button
                   type="button"
                   class="wizard-primary"
                   data-wizard-cta
+                  data-i18n="wizardDone"
                   onClick={this.onWizardDone}
                 >
-                  Fertig
+                  {this.tr('wizardDone')}
                 </button>
               </div>
               <div class="wizard-footer" data-wizard-foot3 hidden>
-                <button type="button" class="wizard-quiet" onClick={this.onWizardBack}>
-                  Zurück
+                <button
+                  type="button"
+                  class="wizard-quiet"
+                  data-i18n="wizardBack"
+                  onClick={this.onWizardBack}
+                >
+                  {this.tr('wizardBack')}
                 </button>
                 <button
                   type="button"
                   class="wizard-skip"
+                  data-i18n="wizardSkip"
                   onClick={this.onSplashSkip}
                 >
-                  Später
+                  {this.tr('wizardSkip')}
                 </button>
               </div>
             </div>
           </div>
         </div>
-        {/* Settings-Fenster (Task 22, docs „Settings-Fenster (Task 22)"):
-            modal, imperativ per `hidden` umgeschaltet (kein @State);
-            „Schließen“-Button + Escape schließen, Backdrop-Klick
-            schließt **nicht** (Task-20-Entscheidung). */}
+        {/* Settings window (Task 22, docs „Settings-Fenster (Task 22)"):
+            modal, toggled imperatively via `hidden` (no @State);
+            „Schließen" button + Escape close, backdrop click
+            does **not** close (Task-20 decision). */}
         <div class="settings-overlay" data-settings hidden>
           <div
             class="settings"
@@ -2113,84 +2831,111 @@ export class SchematicViewer {
             aria-modal="true"
             aria-labelledby="settings-title"
           >
-            {/* Task 28: Header-Row = Drag-Griff + ✕ (schließt wie Footer-Button). */}
+            {/* Task 28: header row = drag handle + ✕ (closes like the footer button). */}
             <div
               class="dialog-header"
               onPointerDown={this.onDialogHeaderPointerDown}
             >
-              <h2 class="settings-title" id="settings-title">
-                Settings
+              <h2 class="settings-title" id="settings-title" data-i18n="settingsTitle">
+                {this.tr('settingsTitle')}
               </h2>
               <button
                 type="button"
                 class="dialog-close-x"
-                aria-label="Schließen"
+                aria-label={this.tr('closeAria')}
+                data-i18n-aria="closeAria"
                 onClick={this.onSettingsClose}
               >
                 ✕
               </button>
             </div>
             <section class="settings-section">
-              <h3 class="settings-section-title">Bibliothek</h3>
+              <h3 class="settings-section-title" data-i18n="settingsSection">
+                {this.tr('settingsSection')}
+              </h3>
               <p class="settings-status" data-settings-status></p>
-              <p class="settings-note">
-                Der Import ergänzt die Bibliothek; Symbole mit gleichem
-                Namen werden überschrieben.
+              <p class="settings-note" data-i18n="settingsNote">
+                {this.tr('settingsNote')}
               </p>
-              {/* Task 29: ausschließlich die drei Import-/Export-
-                  Aktionen; „Bibliothek entfernen" steht abgesetzt in
-                  eigener Row (`.settings-actions-remove`). */}
+              {/* Task 29: exclusively the three import/export
+                  actions; „Bibliothek entfernen" is set apart in
+                  its own row (`.settings-actions-remove`). */}
               <div class="settings-actions">
                 <button
                   type="button"
+                  data-i18n="settingsImportFile"
                   onClick={() => this.openImportFilePicker()}
                 >
-                  Datei importieren…
+                  {this.tr('settingsImportFile')}
                 </button>
                 {this.canPickDirectory ? (
                   <button
                     type="button"
+                    data-i18n="settingsDir"
                     onClick={() => {
                       void this.chooseDirectory();
                     }}
                   >
-                    Verzeichnis…
+                    {this.tr('settingsDir')}
                   </button>
                 ) : null}
                 <button
                   type="button"
                   data-library-export
+                  data-i18n="settingsExport"
                   ref={(el) => {
                     this.libraryExportBtnEl = el;
                   }}
                   onClick={this.onLibraryExport}
                 >
-                  Export…
+                  {this.tr('settingsExport')}
                 </button>
               </div>
               <div class="settings-actions-remove">
                 <button
                   type="button"
+                  data-i18n="settingsRemove"
                   onClick={() => {
                     void this.removeLibrary();
                   }}
                 >
-                  Bibliothek entfernen
+                  {this.tr('settingsRemove')}
                 </button>
               </div>
             </section>
+            {/* Task 31: language (i18n): the selection overrides and
+                persists the active language (`setLanguage` +
+                `applyLanguage`). */}
+            <section class="settings-section">
+              <h3 class="settings-section-title" data-i18n="settingsLanguage">
+                {this.tr('settingsLanguage')}
+              </h3>
+              <select
+                class="settings-language"
+                data-language-select
+                onChange={this.onLanguageChange}
+              >
+                <option value="de">{this.tr('languageDe')}</option>
+                <option value="en">{this.tr('languageEn')}</option>
+              </select>
+            </section>
             <div class="settings-footer">
-              <button type="button" class="settings-close" onClick={this.onSettingsClose}>
-                Schließen
+              <button
+                type="button"
+                class="settings-close"
+                data-i18n="settingsClose"
+                onClick={this.onSettingsClose}
+              >
+                {this.tr('settingsClose')}
               </button>
             </div>
           </div>
         </div>
-        {/* Bibliotheks-Fenster (Task 27, File → „Bibliothek…“):
-            Titel + Statuszeile, Suchfeld, Liste
-            (Zeilen `[data-library-row]`) und Vorschau-SVG; imperativ per
-            `hidden` (kein @State). Schließen per Escape + „Schließen“;
-            Backdrop-Klick schließt nicht (Task-20-Entscheidung). */}
+        {/* Library window (Task 27, File → „Bibliothek…"):
+            title + status line, search field, list
+            (rows `[data-library-row]`) and preview SVG; toggled imperatively
+            via `hidden` (no @State). Close via Escape + „Schließen";
+            backdrop click does not close (Task-20 decision). */}
         <div class="library-overlay" data-library hidden>
           <div
             class="library-window"
@@ -2198,18 +2943,19 @@ export class SchematicViewer {
             aria-modal="true"
             aria-labelledby="library-title"
           >
-            {/* Task 28: Header-Row = Drag-Griff + ✕ (schließt wie Footer-Button). */}
+            {/* Task 28: header row = drag handle + ✕ (closes like the footer button). */}
             <div
               class="dialog-header"
               onPointerDown={this.onDialogHeaderPointerDown}
             >
-              <h2 class="library-title" id="library-title">
-                Bibliothek
+              <h2 class="library-title" id="library-title" data-i18n="libraryTitle">
+                {this.tr('libraryTitle')}
               </h2>
               <button
                 type="button"
                 class="dialog-close-x"
-                aria-label="Schließen"
+                aria-label={this.tr('closeAria')}
+                data-i18n-aria="closeAria"
                 onClick={this.onLibraryClose}
               >
                 ✕
@@ -2220,7 +2966,7 @@ export class SchematicViewer {
               type="text"
               class="library-search"
               data-library-search
-              placeholder="Suchen…"
+              placeholder={this.tr('librarySearchPlaceholder')}
               onInput={this.onLibrarySearch}
             />
             <ul class="library-list" data-library-list></ul>
@@ -2233,42 +2979,141 @@ export class SchematicViewer {
               <button
                 type="button"
                 class="library-close"
+                data-i18n="libraryClose"
                 onClick={this.onLibraryClose}
               >
-                Schließen
+                {this.tr('libraryClose')}
               </button>
             </div>
           </div>
         </div>
-        {/* Info-Fenster (Task 22, Help → „Info“): kleines Fenster mit
-            Projekt-Info; „Schließen“-Button + Escape schließen. */}
-        <div class="info-overlay" data-info hidden>
-          <div class="info" role="dialog" aria-modal="true" aria-labelledby="info-title">
-            {/* Task 28: Header-Row = Drag-Griff + ✕ (schließt wie Footer-Button). */}
+        {/* Export window (Task 36, Settings „Export…"): category
+            rows (checkbox checked by default + label + counter) are
+            built imperatively into `[data-export-list]`; Task-28
+            conventions (`.dialog-header` + drag + ✕, footer, Escape;
+            backdrop click does not close); lies above Settings (`z-40`). */}
+        <div class="export-overlay" data-export hidden>
+          <div
+            class="export-window"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="export-title"
+          >
             <div
               class="dialog-header"
               onPointerDown={this.onDialogHeaderPointerDown}
             >
-              <h2 class="info-title" id="info-title">
-                Info
+              <h2 class="export-title" id="export-title" data-i18n="exportTitle">
+                {this.tr('exportTitle')}
               </h2>
               <button
                 type="button"
                 class="dialog-close-x"
-                aria-label="Schließen"
+                aria-label={this.tr('closeAria')}
+                data-i18n-aria="closeAria"
+                onClick={this.onExportCloseX}
+              >
+                ✕
+              </button>
+            </div>
+            <ul class="export-list" data-export-list></ul>
+            <div class="export-footer">
+              <button
+                type="button"
+                class="export-close"
+                data-i18n="exportClose"
+                onClick={this.onExportClose}
+              >
+                {this.tr('exportClose')}
+              </button>
+              <button
+                type="button"
+                class="export-primary"
+                data-export-run
+                disabled
+                data-i18n="exportButton"
+                onClick={this.onExportRun}
+              >
+                {this.tr('exportButton')}
+              </button>
+            </div>
+          </div>
+        </div>
+        {/* Simulation result window (Task 33, docs „Simulations-
+            Ergebnisfenster"): Task-28 conventions (`.dialog-header` +
+            drag + ✕, footer, Escape; backdrop does not close). Content
+            (table/`warnings`/error block) is built imperatively into
+            `[data-sim-body]`. */}
+        <div class="sim-overlay" data-sim hidden>
+          <div
+            class="sim-window"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sim-title"
+          >
+            <div
+              class="dialog-header"
+              onPointerDown={this.onDialogHeaderPointerDown}
+            >
+              <h2 class="sim-title" id="sim-title" data-i18n="simTitle">
+                {this.tr('simTitle')}
+              </h2>
+              <button
+                type="button"
+                class="dialog-close-x"
+                aria-label={this.tr('closeAria')}
+                data-i18n-aria="closeAria"
+                onClick={this.onSimClose}
+              >
+                ✕
+              </button>
+            </div>
+            <div class="sim-body" data-sim-body></div>
+            <div class="sim-footer">
+              <button
+                type="button"
+                class="sim-close"
+                data-i18n="simClose"
+                onClick={this.onSimClose}
+              >
+                {this.tr('simClose')}
+              </button>
+            </div>
+          </div>
+        </div>
+        {/* Info window (Task 22, Help → „Info"): small window with
+            project info; „Schließen" button + Escape close. */}
+        <div class="info-overlay" data-info hidden>
+          <div class="info" role="dialog" aria-modal="true" aria-labelledby="info-title">
+            {/* Task 28: header row = drag handle + ✕ (closes like the footer button). */}
+            <div
+              class="dialog-header"
+              onPointerDown={this.onDialogHeaderPointerDown}
+            >
+              <h2 class="info-title" id="info-title" data-i18n="infoTitle">
+                {this.tr('infoTitle')}
+              </h2>
+              <button
+                type="button"
+                class="dialog-close-x"
+                aria-label={this.tr('closeAria')}
+                data-i18n-aria="closeAria"
                 onClick={this.onInfoClose}
               >
                 ✕
               </button>
             </div>
-            <p class="info-text">
-              webspice — LTspice-Schematics (.asc) und Symbole (.asy) im Browser:
-              Rust-Parser als WASM, reiner SVG-Renderer, Nutzer-Symbolbibliothek
-              (IndexedDB).
+            <p class="info-text" data-i18n="infoText">
+              {this.tr('infoText')}
             </p>
             <div class="info-footer">
-              <button type="button" class="info-close" onClick={this.onInfoClose}>
-                Schließen
+              <button
+                type="button"
+                class="info-close"
+                data-i18n="infoClose"
+                onClick={this.onInfoClose}
+              >
+                {this.tr('infoClose')}
               </button>
             </div>
           </div>
