@@ -2,6 +2,7 @@ import { Component, Element, h } from '@stencil/core';
 import {
   Box,
   contentBox,
+  defaultConfig,
   renderSchematic,
   renderSymbolPreview,
   symbolLookupKey,
@@ -26,9 +27,15 @@ import {
 } from '../../../symbol-library/symbol-library';
 import { AsySymbol, Schematic } from '../../../types/ast';
 import type { SimulationResult } from '../../../types/sim';
-import { generateNetlist } from '../../../sim/netlist';
+import { generateNetlist, netsFromAst, Nets } from '../../../sim/netlist';
 import { extractBlockSubckts } from '../../../sim/block-extract';
-import { ensureWasm, parseAsc, parseAsy, simulateOp } from '../../../wasm';
+import {
+  DataFlag,
+  evalDataFlag,
+  formatDataFlagValue,
+  parseDataFlags,
+} from '../../../sim/dataflag';
+import { ensureWasm, parseAsc, parseAsy, simulateOpCollect } from '../../../wasm';
 import {
   format,
   localeOf,
@@ -287,6 +294,25 @@ export class SchematicViewer {
   private simEl: HTMLElement | null = null;
   /** Results body of the simulation window (Task 33, `[data-sim-body]`). */
   private simBodyEl: HTMLElement | null = null;
+  /**
+   * Throbber overlay during the `.op` run (2026-12-06,
+   * `[data-sim-busy]`): shown before the (blocking) WASM call — double
+   * `requestAnimationFrame` + `setTimeout(0)` fallback so the browser
+   * paints the indicator first (docs „Ergebnis-Darstellung auf dem Plan").
+   */
+  private simBusyEl: HTMLElement | null = null;
+  /** Hover-hint tooltip over the canvas (2026-12-06, `[data-sim-hint]`). */
+  private simHintEl: HTMLElement | null = null;
+  /** `.canvas` element: positioning reference for the hover hint. */
+  private canvasEl: HTMLElement | null = null;
+  /** `<g data-sim-labels>` in the viewport `<g>` (2026-12-06); pans with the plan. */
+  private simLabelGroupEl: SVGGElement | null = null;
+  /** DATAFLAG lines of the loaded plan (parsed from `ast.extras`). */
+  private simDataFlags: DataFlag[] = [];
+  /** Net machinery of the loaded plan (`nameAt` for `$`/hover resolution). */
+  private simNets: Nets | null = null;
+  /** Last `.op` result of the loaded plan (`null` → labels `???`, no hints). */
+  private simResult: SimulationResult | null = null;
   /** „`.op`-Analyse starten" (Task 33): `disabled` until a schematic is loaded. */
   private simMenuBtnEl: HTMLButtonElement | null = null;
   /** Export window (Task 36, `data-export`), imperative via `hidden`. */
@@ -552,6 +578,10 @@ export class SchematicViewer {
     // Task 33: simulation results window (imperative, like Settings).
     this.simEl = root.querySelector('[data-sim]');
     this.simBodyEl = root.querySelector('[data-sim-body]');
+    // 2026-12-06: throbber overlay, hover hint + canvas positioning ref.
+    this.simBusyEl = root.querySelector('[data-sim-busy]');
+    this.simHintEl = root.querySelector('[data-sim-hint]');
+    this.canvasEl = root.querySelector('.canvas');
     // Task 36: export window (imperative, like Settings).
     this.exportEl = root.querySelector('[data-export]');
     this.exportListEl = root.querySelector('[data-export-list]');
@@ -1252,10 +1282,13 @@ export class SchematicViewer {
 
   /**
    * „`.op`-Analyse starten" (simulation menu, Task 33): block-symbol
-   * extraction → netlist generator → WASM `simulateOp()` → results
-   * window. Errors (extraction, generator or rgspice) are shown as a
-   * clear error block in the window — never as an uncaught exception
-   * (docs „Simulations-Ergebnisfenster", „Hierarchie (Block-Symbole)").
+   * extraction → netlist generator → WASM `simulateOpCollect()` (Task 40,
+   * rgspice R10) → results on the plan (2026-12-06: DATAFLAG labels +
+   * hover hints; the window opens only on warnings/errors). Errors
+   * (extraction, generator or rgspice) are shown as a clear error block
+   * in the window — never as an uncaught exception (docs
+   * „Simulations-Ergebnisfenster", „Hierarchie (Block-Symbole)",
+   * „Ergebnis-Darstellung auf dem Plan").
    */
   private onSimulateOp = async (): Promise<void> => {
     this.closeMenus();
@@ -1265,12 +1298,11 @@ export class SchematicViewer {
     // `.include`/`.inc`/`.lib` directives (docs „Simulation (Task 33)"
     // → „Datei-Einbindung"); keys are already lowercased basenames.
     const models = new Map(this.libraryModels.map((m) => [m.name, m.raw]));
+    // Throbber: visible over the canvas for the whole run (2026-12-06);
+    // `waitForPaint` lets the browser paint it before the heavy work.
+    this.setSimBusy(true);
+    await this.waitForPaint();
     try {
-      // Block-symbol extraction (docs „Hierarchie (Block-Symbole)"):
-      // `.asc` model plans (e. g. `lib/sim/pot_log.asc`) become `.subckt`
-      // texts before netlist generation; the IDB stays untouched. The
-      // pure core gets the WASM `parse` injected (parse failure → entry
-      // verbatim).
       const api = await ensureWasm();
       const parsePlan = (raw: string): Schematic | null => {
         try {
@@ -1282,66 +1314,96 @@ export class SchematicViewer {
       const extracted = extractBlockSubckts(models, this.symbols, parsePlan);
       if (extracted.ok === false) {
         // Stable English error from the pure core, framed by the UI.
-        this.showSimErrors(extracted.errors);
+        this.showSimErrors(extracted.errors, 'simNetlistErrors');
         return;
       }
       const gen = generateNetlist(ast, this.symbols, extracted.models);
       if (gen.ok === false) {
-        this.showSimErrors(gen.errors);
+        this.showSimErrors(gen.errors, 'simNetlistErrors');
         return;
       }
-      const json = await simulateOp(gen.netlist);
+      const json = await simulateOpCollect(gen.netlist);
       const result = JSON.parse(json) as SimulationResult;
       this.showSimResult(result);
     } catch (err) {
-      // Error contract (docs): the thrown string starts with `simulation: …`.
-      this.showSimError(typeof err === 'string' ? err : String(err));
+      // Error contract (docs „WASM / Web-Export" → „Fehler-Vertrag"):
+      // `simulateOpCollect` throws a JS **array** of display strings
+      // (Task 40, rgspice R10) → error list; a non-array throw (e. g. a
+      // `JSON.parse` failure) stays a single error block.
+      if (Array.isArray(err)) {
+        this.showSimErrors(err as string[], 'simRunErrors');
+      } else {
+        this.showSimError(typeof err === 'string' ? err : String(err));
+      }
+    } finally {
+      this.setSimBusy(false);
     }
   };
 
-  /** Success: build the `v(…)`/`i(…)` table (+ `warnings` section). */
+  /**
+   * Success (2026-12-06): results go onto the plan (DATAFLAG labels via
+   * `updateSimLabels()`); the window does **not** open — only `warnings`
+   * open it, with the warnings section (docs „Ergebnis-Darstellung auf
+   * dem Plan" → „Ergebnisfenster-Änderung").
+   */
   private showSimResult(result: SimulationResult): void {
+    this.simResult = result;
+    this.updateSimLabels();
     const body = this.simBodyEl;
     if (body === null) return;
-    body.innerHTML = '';
-    const table = document.createElement('table');
-    table.classList.add('sim-table');
-    table.setAttribute('data-sim-table', '');
-    for (const w of result.waveforms) {
-      const tr = document.createElement('tr');
-      tr.classList.add('sim-row');
-      tr.setAttribute('data-sim-row', '');
-      tr.setAttribute('data-name', w.name);
-      const sample = w.points.length > 0 ? w.points[0] : NaN;
-      const valueText = Number.isFinite(sample) ? sample.toPrecision(6) : '';
-      tr.setAttribute('data-value', valueText);
-      const tdName = document.createElement('td');
-      tdName.textContent = w.name;
-      const tdValue = document.createElement('td');
-      tdValue.textContent = valueText;
-      tr.append(tdName, tdValue);
-      table.append(tr);
+    if (result.warnings.length === 0) {
+      // No warnings → no window (a previously opened one closes).
+      this.closeSim();
+      return;
     }
-    body.append(table);
+    body.innerHTML = '';
     const warnings = document.createElement('section');
     warnings.classList.add('sim-warnings');
     warnings.setAttribute('data-sim-warnings', '');
-    if (result.warnings.length === 0) {
-      warnings.hidden = true;
-    } else {
-      const heading = document.createElement('h3');
-      heading.setAttribute('data-i18n', 'simWarnings');
-      heading.textContent = this.tr('simWarnings');
-      const list = document.createElement('ul');
-      for (const warning of result.warnings) {
-        const item = document.createElement('li');
-        item.textContent = warning;
-        list.append(item);
-      }
-      warnings.append(heading, list);
+    const heading = document.createElement('h3');
+    heading.setAttribute('data-i18n', 'simWarnings');
+    heading.textContent = this.tr('simWarnings');
+    const list = document.createElement('ul');
+    for (const warning of result.warnings) {
+      const item = document.createElement('li');
+      item.textContent = warning;
+      list.append(item);
     }
+    warnings.append(heading, list);
     body.append(warnings);
     if (this.simEl !== null) this.simEl.hidden = false;
+  }
+
+  /**
+   * Throbber on/off (2026-12-06): `[data-sim-busy]` overlay over the
+   * canvas; aria-label via i18n key `simBusy`.
+   */
+  private setSimBusy(busy: boolean): void {
+    const el = this.simBusyEl;
+    if (el === null) return;
+    el.setAttribute('aria-label', this.tr('simBusy'));
+    el.hidden = !busy;
+  }
+
+  /**
+   * Resolves after the browser had the chance to paint (double
+   * `requestAnimationFrame`), with a `setTimeout(0)` fallback so the
+   * promise always resolves — including in jsdom/spec runs without rAF.
+   */
+  private waitForPaint(): Promise<void> {
+    return new Promise<void>((resolve) => {
+      let done = false;
+      const finish = (): void => {
+        if (!done) {
+          done = true;
+          resolve();
+        }
+      };
+      setTimeout(finish, 0);
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => requestAnimationFrame(finish));
+      }
+    });
   }
 
   /** Error: red error block in the window (no separate panel). */
@@ -1357,7 +1419,12 @@ export class SchematicViewer {
     if (this.simEl !== null) this.simEl.hidden = false;
   }
 
-  private showSimErrors(errors: string[]): void {
+  /**
+   * Error list (Task 39/40): all collected errors under a heading —
+   * generator errors use `simNetlistErrors`, rgspice run errors (Task 40)
+   * `simRunErrors`. One `li[data-sim-error-line]` per error, in order.
+   */
+  private showSimErrors(errors: string[], headingKey: keyof Translations): void {
     const body = this.simBodyEl;
     if (body === null) return;
     body.innerHTML = '';
@@ -1365,8 +1432,8 @@ export class SchematicViewer {
     error.classList.add('sim-error');
     error.setAttribute('data-sim-error', '');
     const heading = document.createElement('h3');
-    heading.setAttribute('data-i18n', 'simNetlistErrors');
-    heading.textContent = this.fmt('simNetlistErrors', { count: String(errors.length) });
+    heading.setAttribute('data-i18n', headingKey);
+    heading.textContent = this.fmt(headingKey, { count: String(errors.length) });
     const list = document.createElement('ul');
     list.setAttribute('data-sim-errors', '');
     for (const message of errors) {
@@ -1391,6 +1458,178 @@ export class SchematicViewer {
     overlay.hidden = true;
     // Task 28: reset the card drag offset (next opening centered).
     this.resetDialogOffset(overlay.querySelector('.sim-window'));
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Results on the plan (2026-12-06, docs „Ergebnis-Darstellung auf
+   * dem Plan"): DATAFLAG labels + hover hints in the viewport `<g>`.
+   * ------------------------------------------------------------------ */
+
+  /**
+   * Rebuilds `<g data-sim-labels>` and `<g data-sim-hits>` inside the
+   * current viewport `<g>` (so both pan/zoom with the plan). Called on
+   * every plan render (`loadFile`/`refreshSchematic`); parses the
+   * DATAFLAG lines from `ast.extras` (`?? []` guard — fixtures/older
+   * payloads may lack `extras`) and builds the net machinery for `$`
+   * and hover-name resolution.
+   */
+  private rebuildSimPlanLayers(): void {
+    const vp = this.viewportEl;
+    const ast = this.ast;
+    this.simLabelGroupEl = null;
+    this.simDataFlags = [];
+    this.simNets = null;
+    this.hideSimHint();
+    if (vp === null || ast === null) return;
+    const ns = 'http://www.w3.org/2000/svg';
+    this.simNets = netsFromAst(ast);
+    this.simDataFlags = parseDataFlags(ast.extras ?? []);
+
+    // --- Label layer: one `???` text per DATAFLAG ---------------------
+    const labels = document.createElementNS(ns, 'g');
+    labels.setAttribute('data-sim-labels', '');
+    for (const flag of this.simDataFlags) {
+      const t = document.createElementNS(ns, 'text');
+      t.setAttribute('x', String(flag.x));
+      t.setAttribute('y', String(flag.y - 2));
+      t.setAttribute('fill', defaultConfig.dataFlagColor);
+      t.setAttribute('font-family', defaultConfig.fontFamily);
+      t.setAttribute('font-size', String(defaultConfig.fontSize));
+      t.setAttribute(
+        'font-weight',
+        defaultConfig.fontBold ? 'bold' : 'normal'
+      );
+      t.textContent = '???';
+      labels.append(t);
+    }
+    vp.append(labels);
+    this.simLabelGroupEl = labels;
+
+    // --- Hit layer: transparent hover targets (wire lines + FLAG circles)
+    const hits = document.createElementNS(ns, 'g');
+    hits.setAttribute('data-sim-hits', '');
+    for (const w of ast.wires) {
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', String(w.x1));
+      line.setAttribute('y1', String(w.y1));
+      line.setAttribute('x2', String(w.x2));
+      line.setAttribute('y2', String(w.y2));
+      line.setAttribute('stroke', 'transparent');
+      line.setAttribute('stroke-width', '10');
+      line.setAttribute('fill', 'none');
+      line.setAttribute('pointer-events', 'stroke');
+      line.setAttribute('data-net', this.simNets.nameAt(w.x1, w.y1));
+      hits.append(line);
+    }
+    for (const f of ast.flags) {
+      const c = document.createElementNS(ns, 'circle');
+      c.setAttribute('cx', String(f.x));
+      c.setAttribute('cy', String(f.y));
+      c.setAttribute('r', '8');
+      c.setAttribute('fill', 'transparent');
+      c.setAttribute('pointer-events', 'all');
+      c.setAttribute('data-net', this.simNets.nameAt(f.x, f.y));
+      hits.append(c);
+    }
+    // Delegated hover handling (removed with the group on rebuild).
+    hits.addEventListener('pointermove', this.onSimHitPointerMove);
+    hits.addEventListener('pointerout', this.onSimHitPointerOut);
+    vp.append(hits);
+  }
+
+  /**
+   * Refreshes the DATAFLAG label texts from the last result: `???`
+   * without a result/value or on evaluation failure, otherwise the
+   * formatted value (`$` → `v(<net>)` sample via `simNets.nameAt`).
+   */
+  private updateSimLabels(): void {
+    const group = this.simLabelGroupEl;
+    if (group === null || this.simNets === null) return;
+    const texts = group.querySelectorAll('text');
+    for (let i = 0; i < this.simDataFlags.length; i += 1) {
+      const t = texts[i];
+      if (t === undefined) continue;
+      t.textContent = this.simLabelFor(this.simDataFlags[i]);
+    }
+  }
+
+  /** Label text of one DATAFLAG (see `updateSimLabels`). */
+  private simLabelFor(flag: DataFlag): string {
+    if (this.simResult === null) return '???';
+    const net = this.simNets?.nameAt(flag.x, flag.y);
+    if (net === undefined) return '???';
+    const voltage = this.simVoltageFor(net);
+    if (voltage === null) return '???';
+    const value = evalDataFlag(flag.expr, voltage);
+    return value === null ? '???' : formatDataFlagValue(value);
+  }
+
+  /** `.op` sample of `v(<net>)`, `null` if the net is not in the result. */
+  private simVoltageFor(net: string): number | null {
+    if (this.simResult === null) return null;
+    for (const w of this.simResult.waveforms) {
+      if (w.name === `v(${net})` && w.points.length > 0) {
+        const sample = w.points[0];
+        return Number.isFinite(sample) ? sample : null;
+      }
+    }
+    return null;
+  }
+
+  /** Hover handler (delegated on the hit layer): show/move the hint. */
+  private onSimHitPointerMove = (ev: Event): void => {
+    const hint = this.simHintEl;
+    const canvas = this.canvasEl;
+    if (hint === null || canvas === null) return;
+    // `pointermove` always carries coordinates; jsdom dispatches MouseEvents.
+    const pos = ev as MouseEvent;
+    const target = ev.target as Element | null;
+    const net = target?.getAttribute?.('data-net');
+    if (net === null || net === undefined) {
+      this.hideSimHint();
+      return;
+    }
+    const voltage = this.simVoltageFor(net);
+    // Only with a result (docs: ohne Ergebnis → kein Hint). Ströme sind
+    // reserviert (rgspice-Follow-up) — bewusst nur die Spannung.
+    if (voltage === null) {
+      this.hideSimHint();
+      return;
+    }
+    hint.textContent = '';
+    const nameLine = document.createElement('span');
+    nameLine.className = 'sim-hint-net';
+    nameLine.textContent = net;
+    const valueLine = document.createElement('span');
+    valueLine.className = 'sim-hint-value';
+    valueLine.textContent = `v(${net}) = ${voltage.toFixed(3)} V`;
+    hint.append(nameLine, valueLine);
+    hint.hidden = false;
+    // Position near the mouse, clamped to the canvas edges.
+    const rect = canvas.getBoundingClientRect();
+    const x = Math.min(
+      Math.max(pos.clientX - rect.left + 12, 4),
+      Math.max(rect.width - hint.offsetWidth - 4, 4)
+    );
+    const y = Math.min(
+      Math.max(pos.clientY - rect.top + 12, 4),
+      Math.max(rect.height - hint.offsetHeight - 4, 4)
+    );
+    hint.style.left = `${x}px`;
+    hint.style.top = `${y}px`;
+  };
+
+  /** Hover handler: hide the hint when leaving a hit target. */
+  private onSimHitPointerOut = (): void => {
+    this.hideSimHint();
+  };
+
+  /** Hides the hover hint (pointer-out, no result, plan reload). */
+  private hideSimHint(): void {
+    const hint = this.simHintEl;
+    if (hint === null) return;
+    hint.hidden = true;
+    hint.textContent = '';
   }
 
   /** Open the Settings window; update the „Bibliothek" status line first. */
@@ -2071,6 +2310,10 @@ export class SchematicViewer {
       this.ast = ast;
       this.viewportEl = renderSchematic(ast, this.svgEl, this.symbols);
       this.installPlanGrid();
+      // 2026-12-06: a new plan starts without results (DATAFLAG labels
+      // `???`, no hover hints).
+      this.simResult = null;
+      this.rebuildSimPlanLayers();
       this.box = contentBox(ast);
       this.resetView(1);
       this.lastFile = { name: file.name, bytes: bytes.byteLength, ms };
@@ -2134,6 +2377,10 @@ export class SchematicViewer {
     if (ast === null || this.svgEl === null) return;
     this.viewportEl = renderSchematic(ast, this.svgEl, this.symbols);
     this.installPlanGrid();
+    // 2026-12-06: re-create the sim layers in the new viewport `<g>`;
+    // an existing result stays applied (labels/values re-rendered).
+    this.rebuildSimPlanLayers();
+    this.updateSimLabels();
     this.applyTransform();
   }
 
@@ -2601,6 +2848,17 @@ export class SchematicViewer {
           <div class="no-file" hidden data-i18n="noFile">
             {this.tr('noFile')}
           </div>
+          {/* Throbber overlay (2026-12-06): visible during the `.op` run
+              (`setSimBusy`), three pulsing dots like the wizard throbber;
+              docs „Ergebnis-Darstellung auf dem Plan". */}
+          <div class="sim-busy" data-sim-busy hidden>
+            <span></span>
+            <span></span>
+            <span></span>
+          </div>
+          {/* Hover hint (2026-12-06): net name + voltage, positioned near
+              the mouse over the canvas (delegated hit-layer handlers). */}
+          <div class="sim-hint" data-sim-hint hidden aria-hidden="true"></div>
         </div>
         {/* Status bar at the very bottom (Task-22 follow-up, user request
             2026-11-28): as in desktop applications — in the shadow DOM

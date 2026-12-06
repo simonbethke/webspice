@@ -834,6 +834,7 @@ describe('Task 10: Render-Konfiguration', () => {
       gridPointSize: 6,
       gridPointColor: '#FFBE5C',
       unconnectedPinColor: '#C00000',
+      dataFlagColor: '#FFBE5C',
       markUnconnectedPins: true,
       showGridPoints: true,
     });

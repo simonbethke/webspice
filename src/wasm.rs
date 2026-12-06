@@ -1,9 +1,11 @@
 //! Browser export (wasm32-unknown-unknown only).
 //!
 //! Export functions: [`parse`] (`.asc` bytes → JSON of the [Schematic] AST),
-//! [`parse_asy`] (`.asy` bytes → JSON of the [AsySymbol] AST) and
+//! [`parse_asy`] (`.asy` bytes → JSON of the [AsySymbol] AST),
 //! [`simulate_op`] (SPICE netlist → JSON of the `.op` simulation result,
-//! Task 33) (contract: `docs/documentation.md`, sections "WASM /
+//! Task 33) and [`simulate_op_collect`] (same, with rgspice R10
+//! multi-error collection, Task 40; its errors throw a JS array of
+//! display strings) (contract: `docs/documentation.md`, sections "WASM /
 //! Web-Export" and "Simulation (Task 33)"). Errors throw the `Display`
 //! string as a JS value; the frontend catches it in `catch`.
 
@@ -43,4 +45,24 @@ pub fn parse_asy(bytes: &[u8]) -> Result<String, JsValue> {
 #[wasm_bindgen]
 pub fn simulate_op(netlist: &str) -> Result<String, JsValue> {
     crate::simulate_op(netlist).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Runs the `.op` simulation of a SPICE netlist with rgspice R10
+/// multi-error collection ([`crate::simulate_op_collect`], Task 40) and
+/// returns the result as a JSON string (identical to [`simulate_op`]).
+///
+/// Errors are thrown as a JS **array** of `Display` strings (each
+/// `simulation: …`) — a deviation from the single-string error contract of
+/// the other exports (contract: docs „WASM / Web-Export" →
+/// „Fehler-Vertrag"); the frontend distinguishes via `Array.isArray(e)`.
+#[wasm_bindgen]
+pub fn simulate_op_collect(netlist: &str) -> Result<String, JsValue> {
+    crate::simulate_op_collect(netlist).map_err(|errors| {
+        JsValue::from(
+            errors
+                .into_iter()
+                .map(|e| e.to_string())
+                .collect::<Vec<String>>(),
+        )
+    })
 }

@@ -29,6 +29,18 @@ export function parse_asy(bytes: Uint8Array | number[]): string;
  */
 export function simulate_op(netlist: string): string;
 
+/**
+ * Runs the `.op` simulation of a SPICE netlist with rgspice R10
+ * multi-error collection ([`crate::simulate_op_collect`], Task 40) and
+ * returns the result as a JSON string (identical to [`simulate_op`]).
+ *
+ * Errors are thrown as a JS **array** of `Display` strings (each
+ * `simulation: …`) — a deviation from the single-string error contract of
+ * the other exports (contract: docs „WASM / Web-Export" →
+ * „Fehler-Vertrag"); the frontend distinguishes via `Array.isArray(e)`.
+ */
+export function simulate_op_collect(netlist: string): string;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -36,9 +48,11 @@ export interface InitOutput {
     readonly parse: (a: number, b: number) => [number, number, number, number];
     readonly parse_asy: (a: number, b: number) => [number, number, number, number];
     readonly simulate_op: (a: number, b: number) => [number, number, number, number];
+    readonly simulate_op_collect: (a: number, b: number) => [number, number, number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
-    readonly __wbindgen_malloc: (a: number, b: number) => number;
+    readonly __externref_drop_slice: (a: number, b: number) => void;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_start: () => void;

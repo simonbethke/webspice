@@ -228,8 +228,35 @@ pub fn asy_to_json(symbol: &AsySymbol) -> Result<String, Error> {
 /// through as [Error::Simulation].
 pub fn simulate_op(netlist: &str) -> Result<String, Error> {
     let result = rgspice_sim::simulate(netlist).map_err(|e| Error::Simulation(e.to_string()))?;
-    // `rgspice-sim` has no serde dependency — build the JSON manually
-    // (field names = JSON contract, see docs).
+    simulation_json(&result)
+}
+
+/// Task 40: like [`simulate_op`], but with rgspice R10 multi-error
+/// collection ([`rgspice_sim::simulate_collect`]): every parse error of the
+/// netlist is collected (deck-line order, deduplicated by `(message, line)`,
+/// capped at 50) instead of the first one aborting; solver errors stay
+/// single-error (one-element `Vec`, as from [`simulate_op`]).
+///
+/// On success the JSON string is identical to [`simulate_op`] (shared
+/// [simulation_json] builder). On error the returned `Vec` holds one
+/// [Error::Simulation] per collected rgspice error (message verbatim, incl.
+/// ` (line N)`); the WASM export throws them as a JS array of display
+/// strings (contract: docs „WASM / Web-Export" → „Fehler-Vertrag").
+pub fn simulate_op_collect(netlist: &str) -> Result<String, Vec<Error>> {
+    match rgspice_sim::simulate_collect(netlist) {
+        Ok(result) => simulation_json(&result).map_err(|e| vec![e]),
+        Err(errors) => Err(errors
+            .into_iter()
+            .map(|e| Error::Simulation(e.to_string()))
+            .collect()),
+    }
+}
+
+/// Serializes a `rgspice` [rgspice_sim::SimulationResult] as the JSON
+/// contract string (`title`, `waveforms`, `warnings`). `rgspice-sim` has no
+/// serde dependency — the JSON is built manually (field names = JSON
+/// contract, see docs „Simulation (Task 33)").
+fn simulation_json(result: &rgspice_sim::SimulationResult) -> Result<String, Error> {
     let waveforms: Vec<serde_json::Value> = result
         .waveforms
         .iter()
@@ -607,5 +634,58 @@ mod tests {
         };
         assert!(msg.contains("(line 2)"), "got: {msg:?}");
         assert!(err.to_string().starts_with("simulation: "));
+    }
+
+    /// Task 40: `simulate_op_collect` returns the same JSON as
+    /// `simulate_op` on success (shared builder).
+    #[test]
+    fn simulate_op_collect_matches_simulate_op_on_success() {
+        let netlist = ".op\nR1 1 0 1k\nV1 1 0 5\n";
+        assert_eq!(
+            simulate_op_collect(netlist).unwrap(),
+            simulate_op(netlist).unwrap()
+        );
+    }
+
+    /// Task 40: multiple parse errors are collected (deck-line order, each
+    /// message verbatim with ` (line N)`), not just the first one.
+    #[test]
+    fn simulate_op_collect_gathers_all_parse_errors() {
+        // Mirrors the rgspice `t10_multiple_syntax_errors_in_line_order`
+        // reference deck (rgspice-core/src/tests.rs).
+        let errs = simulate_op_collect("R1 1 0 1k\nV1 1 0 xyz\nR2 2 0\nV2 2 0 5\n.foo bar\n")
+            .expect_err("expected collected errors");
+        let msgs: Vec<String> = errs
+            .iter()
+            .map(|e| match e {
+                Error::Simulation(msg) => msg.clone(),
+                other => panic!("expected Simulation, got {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            msgs,
+            vec![
+                "invalid value 'xyz' (line 2)",
+                "not a valid device line: 'R2 2 0' (line 3)",
+                "unsupported statement '.foo' (not yet implemented) (line 5)",
+            ]
+        );
+        // Display framing per entry: `simulation: <message>`.
+        assert!(errs[0].to_string().starts_with("simulation: "));
+    }
+
+    /// Task 40: solver errors stay single-error (one-element `Vec`).
+    #[test]
+    fn simulate_op_collect_solver_error_is_single() {
+        // Parse succeeds; the solver rejects the deck because no `.op`
+        // is specified → one-element Vec (rgspice collect semantics).
+        let errs = simulate_op_collect("R1 1 0 1k\nV1 1 0 5\n").unwrap_err();
+        assert_eq!(errs.len(), 1, "got: {errs:?}");
+        match &errs[0] {
+            Error::Simulation(msg) => {
+                assert_eq!(msg, "no analysis specified — stage S1 supports only '.op'")
+            }
+            other => panic!("expected Simulation, got {other:?}"),
+        }
     }
 }

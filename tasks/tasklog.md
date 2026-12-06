@@ -18,6 +18,40 @@ Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Completed
 
+### 40 — `simulate_op_collect`: rgspice-R10-Mehrfehler bis ins UI
+2026-12-06 14:55 - das Simulations-Ergebnisfenster listet jetzt
+**alle** rgspice-Fehler eines Laufs auf einmal (User-Anlass:
+`Lumex.asc` zeigte Fehler fail-fast einzeln):
+- **Rust** (`src/lib.rs`): neu `simulate_op_collect(netlist) ->
+  Result<String, Vec<Error>>` (`rgspice_sim::simulate_collect`;
+  Erfolgs-JSON über gemeinsamen privaten Builder `simulation_json`
+  identisch zu `simulate_op`, Fehler = `Vec` aus `Error::Simulation`,
+  Message verbatim); `simulate_op` unverändert (delegiert an denselben
+  Builder). 3 neue Unit-Tests (Erfolgs-Identität, Multi-Parse-Fehler
+  mit Deckzeilen-Reihenfolge, Solver-Fehler = 1-Element-`Vec`).
+- **WASM** (`src/wasm.rs`): Export `simulate_op_collect`; `Err` wirft
+  ein JS-**Array** von `Display`-Strings (`JsValue::from(Vec<String>)`,
+  je `simulation: <message>`) — dokumentierte Abweichung vom
+  Einzel-String-Vertrag, Frontend unterscheidet per `Array.isArray`.
+- **Web**: `simulateOpCollect()` (`wasm.ts`); Viewer `onSimulateOp`
+  nutzt den Collect-Export, Array-Wurf → Fehler-Liste
+  „Simulations-Fehler (N)"/"Simulation errors (N)" (neuer i18n-Key
+  `simRunErrors`), gleiches `ul[data-sim-errors]`-Muster wie Task 39
+  (`showSimErrors` jetzt mit Key-Parameter); Nicht-Array-Wurf bleibt
+  Einzel-Block. Spec: Mock `simulateOpCollect`,
+  `simState.error: string | string[] | undefined`, Regressionstest
+  (String-Wurf) + neuer Array-Test (2 Einträge).
+- **Verifikation**: `cargo clippy … -D warnings`, `cargo test -q`
+  (92 lib + 1 + 20 + 1 grün), `cargo fmt --all`, `npm run test`
+  397/397 grün, `npm run build-wasm` + `npm run build` grün;
+  Browser (Lumex.asc + libtest.zip): „Simulations-Fehler (20)" mit
+  allen 20 rgspice-Meldungen in Deckzeilen-Reihenfolge — Evidence
+  `web/screenshots/task40-01-sim-run-errors.jpeg`.
+- **Docs**: „API", „WASM / Web-Export" (Fehler-Vertrag-Ausnahme),
+  „Simulation (Task 33)", „Simulations-Ergebnisfenster",
+  „Required test cases" („Ab Task 40"), „Evidence (GUI-Abnahme)",
+  Changelog.
+
 ### 38 — `K`-Gegeninduktivitäten: webspice-Anteil (Filter raus)
 2026-12-05 20:49 — webspice-Anteil des Splits (rgspice-Anteil = R11,
 fertig: `K` wird geparsed/validiert — `Kn ind1 ind2 <k>`, k ∈ −1..1,

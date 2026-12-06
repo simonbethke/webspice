@@ -49,6 +49,7 @@ das strukturierte AST `Schematic` (siehe Abschnitt "Model / AST").
 | `parse_asy_bytes(data: &[u8]) -> Result<AsySymbol, Error>` | parst eine LTspice-Symboldefinition (`.asy`; siehe „Symbol-Rendering (.asy)") |
 | `asy_to_json(&AsySymbol) -> Result<String, Error>` | serialisiert `AsySymbol` als JSON-String (Web-Export) |
 | `simulate_op(netlist: &str) -> Result<String, Error>` | `.op`-Simulation eines SPICE-Netlists über `rgspice_sim::simulate`, liefert das JSON-serialisierte `SimulationResult` (Task 33; s. „Simulation (Task 33)") |
+| `simulate_op_collect(netlist: &str) -> Result<String, Vec<Error>>` | wie `simulate_op`, aber mit rgspice-R10-Mehrfehler-Sammlung (`rgspice_sim::simulate_collect`): bei Fehler ein `Vec` aus `Error::Simulation` (alle gesammelten rgspice-Meldungen; Task 40; s. „Simulation (Task 33)") |
 
 - Zeilen-Nummern in Fehlern sind **1-basiert**
 - Leere Zeilen werden übersprungen; unbekannte Tokens (z. B. `IOPIN`, `DATAFLAG`)
@@ -318,13 +319,15 @@ gilt das in dieser Sektion Beschriebene.
   zuvor `#000000`; s. „Theme (Task 26)");
   Netlabels → `netlabelColor`; `BUSTAP` → `pinColor`;
   Grid-Punkte → `gridPointColor`; Unverdrahtete-Pin-Marker →
-  `unconnectedPinColor`; Strich: `penThickness` (Bold = 2×).
+  `unconnectedPinColor`; DATAFLAG-Plan-Labels (s. „Ergebnis-Darstellung
+  auf dem Plan") → `dataFlagColor`; Strich: `penThickness` (Bold = 2×).
    **Default-Farben (Stand 2026-11-29):** `wireColor`, `symbolColor`,
    `netlabelColor`, `pinColor` = `#FFA12E` (Kupfer-Orange, deutlich
    heller per User-Request; Verlauf `#0000C0` → `#D56802` → `#FFA12E`);
    `gridPointColor` (Junction-Quadrate) = etwas hellerer Ton desselben
    Orange, `#FFBE5C` (zuvor `#FC881C`); `unconnectedPinColor` =
-   `#C00000` (unverändert). Das Hintergrund-Grid ist **kein**
+   `#C00000` (unverändert); `dataFlagColor` = `#FFBE5C` (2026-12-06,
+   gleicher Ton wie `gridPointColor`). Das Hintergrund-Grid ist **kein**
    RenderConfig-Wert, sondern liegt im Viewport-`<g>` der
     Komponente (SVG-`<pattern>`- + `<rect>`-Grid, s.
    „Hintergrund-Grid (2026-11-29)").
@@ -527,6 +530,12 @@ Browser-Export der Library (wasm32), vom Web-Frontend (Abschnitt
   (`src/wasm.rs`) = Kernfunktion `simulate_op` in `src/lib.rs`
   (`rgspice_sim::simulate` + `serde_json::to_string`);
   JSON-Vertrag: Abschnitt „Simulation (Task 33)"
+- WASM-Export: `simulate_op_collect(netlist: &str) -> Result<String, JsValue>`
+  (`src/wasm.rs`, Task 40) = Kernfunktion `simulate_op_collect` in
+  `src/lib.rs` (`rgspice_sim::simulate_collect`, rgspice R10); Erfolgs-JSON
+  identisch zu `simulate_op`; `Err` wirft ein **JS-Array von `Display`-Strings**
+  (`JsValue::from(Vec<String>)`, je `simulation: <message>`) — Abweichung vom
+  Einzel-String-Wurf der übrigen Exporte (Fehler-Vertrag unten)
 - **JSON-Vertrag** (Single Source of Truth; `web/wasm/wasm.d.ts` trägt nur die
   Funktion-Signatur, die AST-Typen spiegelt `web/src/types/ast.ts`):
   - Tasten = exakte Rust-Feldnamen, snake_case;
@@ -540,7 +549,10 @@ Browser-Export der Library (wasm32), vom Web-Frontend (Abschnitt
     `Symbol.extras` / `Schematic.extras` = Array von Rohzeilen (String)
 - **Fehler-Vertrag**: `Err` wird als `Display`-String als JS-Wert geworfen
   (z. B. `line 3: invalid number …`); Frontend fängt in `catch (e) {
-  message = String(e) }`. `parse_file` bleibt host-only.
+  message = String(e) }`. Ausnahme (Task 40): `simulate_op_collect` wirft
+  ein JS-**Array** von `Display`-Strings (je `simulation: <message>`);
+  Frontend unterscheidet per `Array.isArray(e)`. `parse_file` bleibt
+  host-only.
 
 ## Simulation (Task 33): `.op`-Analyse über `rgspice`
 Die `.op`-Simulation der geladenen Schaltung läuft **im Browser**:
@@ -608,11 +620,20 @@ den WASM-Export auf, der die lokale Crate `rgspice` ausführt.
   Eintrag **ersetzt** (IDB bleibt unverändert; die Extraktion passiert
   pro Simulations-Lauf). `generateNetlist` bleibt pure/synchron und
   bekommt die vorbereitete Map. Mechanik: s. „Hierarchie (Block-Symbole)".
-- **WASM-Export** (`src/wasm.rs`): `simulate_op(netlist: &str)
+- **WASM-Exporte** (`src/wasm.rs`): `simulate_op(netlist: &str)
   -> Result<String, JsValue>` = Kernfunktion `simulate_op` in
   `src/lib.rs` (`rgspice_sim::simulate` + `serde_json::to_string`);
   `Err` wird wie bei `parse`/`parse_asy` als `Display`-String nach JS
-  geworfen (Fehler-Vertrag s. „WASM / Web-Export").
+  geworfen (Fehler-Vertrag s. „WASM / Web-Export"). Zusätzlich
+  `simulate_op_collect` (Task 40) = Kernfunktion
+  `simulate_op_collect` (`rgspice_sim::simulate_collect`, rgspice R10):
+  sammelt **alle** rgspice-Fehler eines Netlists (Deckzeilen-Reihenfolge,
+  Dedup nach `(message, line)`, Cap 50; Solver-Fehler bleiben Einzel-Fehler
+  = `Vec` eines Elements); Erfolgs-JSON identisch zu `simulate_op`
+  (gemeinsamer interner JSON-Builder); `Err` wirft ein JS-**Array** von
+  `Display`-Strings. Das UI nutzt den Collect-Export, damit alle
+  rgspice-Fehler auf einmal erscheinen (User-Anlass: `Lumex.asc` zeigte
+  Fehler einzeln).
 - **JSON-Vertrag `SimulationResult`** (TS-Spiegel:
   `web/src/types/sim.ts`, kein `any`):
   `{"title": string | null, "waveforms": [{"name": string,
@@ -622,8 +643,66 @@ den WASM-Export auf, der die lokale Crate `rgspice` ausführt.
   (Netlist-Reihenfolge).
 - **Fehler**: rgspice-Fehler laufen als neue webspice-`Error`-Variante
   `Simulation(String)` durch (Display = `simulation: <message>` bzw.
-  `simulation: <message> (line N)`; s. „Errors") und erreichen das
-  Frontend als geworfener String (wie alle WASM-`Err`).
+  `simulation: <message> (line N)`; s. „Errors"). `simulate_op` wirft den
+  ersten Fehler als String (wie alle WASM-`Err`); `simulate_op_collect`
+  (Task 40, vom UI genutzt) wirft ein JS-Array aller gesammelten
+  `Display`-Strings — das UI listet sie auf (s. „Simulations-Ergebnisfenster").
+
+### Ergebnis-Darstellung auf dem Plan (2026-12-06, User-Request)
+Das `.op`-Ergebnis erscheint **nicht mehr** als Tabelle im
+Simulations-Ergebnisfenster (User: „Ergebnis soll nicht in einem
+unübersichtlichen Dialog angezeigt werden"), sondern — wie in LTspice —
+**direkt am Schaltplan**:
+
+- **DATAFLAG-Parsing** (`web/src/sim/dataflag.ts`, PURE): `DATAFLAG x y
+  "expr"`-Zeilen liegen in `Schematic.extras` (der Parser hält unbekannte
+  Zeilen roh fest, s. „Required test cases" → Bugfix 2026-11-12);
+  `parseDataFlags(extras: string[])` extrahiert `{x, y, expr}` in
+  Datei-Reihenfolge (quoted Expression; ohne Quotes → Rest der Zeile;
+  fehlende/ungültige Koordinaten → Zeile entfällt). TS-Spiegel
+  `Schematic.extras?: string[]` in `web/src/types/ast.ts` ist
+  **optional** (Rust serialisiert `extras` bedingungslos; optional für
+  Robustheit gegenüber Fixtures/älteren Payloads, Laufzeit-Guard
+  `?? []`). Keine Rust-Änderung, kein JSON-/WASM-Vertrag.
+- **Expr-Auswertung** (`evalDataFlag(expr, value) → number | null`):
+  Recursive-Descent-Parser, **kein** `eval`; Grammatik: `+ - * /`
+  (normale Präzedenz), Klammern, unäres Minus, Zahl-Literale, `$` =
+  Knotenspannung am DATAFLAG-Punkt, Funktionen `round`, `floor`,
+  `ceil`, `abs`, `min`, `max`, `sqrt` (Whitelist; unbekannte Funktion /
+  Syntaxfehler / Division durch 0 / nicht-endliches Ergebnis → `null` →
+  Anzeige bleibt `???`). `$`-Auflösung: Netzname über
+  `netsFromAst(ast).nameAt(x, y)` (dieselbe Sanitisierung wie bei der
+  Netlist-Erzeugung), Look-up der Welle `v(<name>)` im Simulationsergebnis.
+- **Plan-Labels** (Viewer, `<g data-sim-labels>` im Viewport-`<g>` →
+  pan/zoom mit dem Plan): pro DATAFLAG ein `<text>` — ohne Ergebnis bzw.
+  ohne Wert: `???` (LTspice-Platzhalter); mit Ergebnis: formatierter
+  Auswertungswert (`formatDataFlagValue`: Ganzzahl → Ganzzahl, sonst bis
+  4 Nachkommastellen, nachgestrichene Nullen abgeschnitten). Netz nicht
+  im Ergebnis oder Auswertung `null` → bleibt `???`. Farbe über Render-
+  Config `dataFlagColor` (s. „Render-Konfiguration"). Der Layer wird bei
+  jedem Plan-Rendering (`loadFile`/`refreshSchematic`) neu aufgebaut und
+  bei jedem Simulations-Lauf aktualisiert.
+- **Hover-Hints** (Viewer): unsichtbare Hover-Ziele
+  (`<g data-sim-hits>` im Viewport: pro Wire eine stroke-transparente
+  Linie (Strichbreite 10, `pointer-events: stroke`) + pro FLAG ein Kreis
+  (r 8)); bei Hover zeigt der Tooltip `[data-sim-hint]` (HTML-`<div>` im
+  Canvas, nahe der Maus, an den Canvas-Rändern geklemmt) den Netz-Namen
+  und `v(<name>) = <Wert> V` (3 Nachkommastellen) — nur wenn ein
+  Ergebnis existiert. **Ströme sind reserviert** (rgspice `.op` liefert
+  bislang nur Knotenspannungen; Follow-up-Task für rgspice, danach
+  Erweiterung des Hinweises). Ohne Ergebnis → kein Hint.
+- **Throbber** (Viewer, `[data-sim-busy]`): Spinner-Overlay über dem
+  Canvas während des `.op`-Laufs (Netlist-Synthese + WASM-Simulation);
+  vor dem blockierenden WASM-Aufruf **doppeltes
+  `requestAnimationFrame`** (Fallback `setTimeout(0)`), damit der Browser
+  den Indicator zuerst malt; am Ende ausgeblendet (Erfolg oder Fehler).
+  Aria-Label über i18n-Key `simBusy` (de „rechne …" / en „calculating…").
+- **Ergebnisfenster-Änderung**: bei Erfolg öffnet das Fenster **nicht**
+  mehr (Ergebnistabelle `[data-sim-table]`/`[data-sim-row]` entfernt);
+  `warnings.length > 0` → Fenster öffnet sich nur mit der Warnungs-
+  Sektion; Fehler unverändert (Fehler-Block/-Liste, s. „Verhalten
+  `<schematic-viewer>`"). Plan-Labels + Hover-Hints sind die
+  Ergebnis-Darstellung.
 
 ### Netlist-Generator (`web/src/sim/netlist.ts`, PURE)
 `generateNetlist(ast: Schematic, symbols: Map<string, AsySymbol>,
@@ -755,9 +834,17 @@ sammeln analog (`errors: string[]`). Regeln:
   `+5V` → `_2b5V`; LTspice behält illegale Zeichen wortwörtlich als
   Netznamen — per `-netlist`-Probe verifiziert —, rgspice erlaubt
   aber nur `[A-Za-z0-9_.]` als Knotennamen, daher Mapping statt
-  Entfernen). Leerer getrimmter Name → unbeschriftet. Namens-Konflikt (zwei
-  unverbundene Nets gleichen Namens) → der **erste** FLAG in
-  AST-Reihenfolge gewinnt, spätere werden auto-numeriert.
+  Entfernen). Leerer getrimmter Name → unbeschriftet. **Flags mit
+  gleichem getrimmten Namen sind dasselbe Netz** (LTspice-Verhalten,
+  Bugfix 2026-12-06): vor der Benennung werden alle Flag-Positionen
+  desselben Namens vereinigt — auch wenn ihre Wire-Strecken physisch
+  getrennt sind (mit alter Regel „erster FLAG gewinnt" ergaben mehrere
+  `0`-Flags auf unverbundenen Segmenten getrennte Wurzeln, z. B. in
+  `Lumex.asc` das Bias-Netz galvanisch isoliert → `.op` konvergierte
+  nicht). Ein Namens-Konflikt bleibt nur, wenn **verschiedene**
+  Roh-Namen auf denselben sanitisierten Namen mappen (z. B. `A-B` und
+  `A_2dB`): dort gewinnt der erste FLAG in AST-Reihenfolge, der
+  spätere Root wird auto-numeriert.
   Unbeschriftete Nets erhalten fortlaufend `1`, `2`, … in der Reihenfolge,
   in der sie beim Ausspielen der Bauteil-Zeilen **zuerst** gebraucht
   werden (genommene Namen: `0` und alle FLAG-Namen).
@@ -935,7 +1022,7 @@ web/
 ├── webspice-symbols/                   # lokale Import-Quelle (untracked, gitignored; s. „Nutzer-Symbolbibliothek (Web)")
 └── src/
     ├── app.tsx                         # <app-root> → <schematic-viewer>
-    ├── wasm.ts                         # lazy WASM-Loader (einmalig, gecacht; Task 33: + `simulateOp()`)
+    ├── wasm.ts                         # lazy WASM-Loader (einmalig, gecacht; Task 33: + `simulateOp()`; Task 40: + `simulateOpCollect()`)
     ├── i18n.ts                         # Task 31: i18n (de/en) — Übersetzungs-Diktat, `resolveLanguage()`/`setLanguage()`, Locale-Mapping, Plural-Hilfe, `{key}`-Formatter
     ├── types/ast.ts                    # TS-Interfaces = JSON-Vertrag (Abschnitt „WASM / Web-Export")
     ├── types/sim.ts                    # Task 33: TS-Interfaces `SimulationResult`/`Waveform` = JSON-Vertrag (Abschnitt „Simulation (Task 33)")
@@ -990,7 +1077,8 @@ web/
     analysis" — nur **aktiv**, wenn ein Schematic geladen ist
     (sonst `disabled`, Klick ohne Schematic tut nichts); startet
     `generateNetlist()` (s. „Simulation (Task 33)" → „Netlist-Generator")
-    → WASM `simulateOp()` → Simulations-Ergebnisfenster (unten).
+    → WASM `simulateOpCollect()` (Task 40, rgspice R10) →
+    Simulations-Ergebnisfenster (unten).
   - **Help**: „Info" → kleines Modal-Fenster (Projekt-Info).
   - Alle Menüs-Texte (Titel + Einträge) sind i18n-übergreifbar (Task 31).
 - **Sprache / i18n (Task 31)**: Die gesamte UI unterstützt **Deutsch** und
@@ -1100,16 +1188,13 @@ web/
   en „Close", Escape, Theme Task 26; `role="dialog"`, A11y-Muster wie
   Settings; **Backdrop-Klick schließt nicht**). Wird vom
   Simulation-Menü-Punkt geöffnet (jeweils nur ein Fenster; erneut
-  starten ersetzt den Inhalt). Inhalt (oben nach unten): Titel
-  „.op-Analyse" (en „.op analysis"); bei Erfolg: Tabelle
-  `[data-sim-table]` mit je einer Zeile `[data-sim-row]` (Attribute
-  `data-name`/`data-value`) pro Welle — Name (`v(<node>)` bzw.
-  `i(<name>)`) und Wert (das eine `.op`-Sample) in der
-  `rgspice`-Reihenfolge (alle `v(…)` zuerst, dann alle `i(…)`);
-  Zahlenformat `toPrecision(6)` (z. B. `5` → `5.00000`,
-  `0.005` → `0.00500000`, `-0.005` → `-0.00500000`); bei
-  `warnings.length > 0` zusätzlich Sektion „Warnungen" / en
-  "Warnings" (`[data-sim-warnings]`, eine Zeile je Eintrag). Bei
+  starten ersetzt den Inhalt). Titel „.op-Analyse" (en „.op analysis").
+  **Seit 2026-12-06 ohne Ergebnistabelle** (User-Request; s. „Ergebnis-
+  Darstellung auf dem Plan"): bei Erfolg öffnet das Fenster **nicht** —
+  die Werte stehen am Plan (DATAFLAG-Labels + Hover-Hints); nur bei
+  `warnings.length > 0` öffnet es sich mit der Warnungs-Sektion
+  „Warnungen" / en "Warnings" (`[data-sim-warnings]`, eine Zeile je
+  Eintrag). Bei
   **Fehlern** (Netlist-Generator oder rgspice) zeigt das Fenster
   einen Fehler-Block `[data-sim-error]` (rot, Theme-Fehlerfarbe).
   Generator-Fehler (Task 39): Liste **aller** gesammelten
@@ -1117,10 +1202,20 @@ web/
   "Netlist errors (N)" (`data-i18n="simNetlistErrors"`, Zähler
   `count`), darunter `ul[data-sim-errors]` mit je einer Zeile
   `[data-sim-error-line]` pro Fehler (AST-Reihenfolge,
-  `textContent`); rgspice-Fehler = der geworfene `Display`-String
-  verbatim (beginnt mit `simulation: …`) als einzelne Zeile —
-  rgspice sammelt erst ab R10; keine Uncaught-Exception, kein
+  `textContent`). rgspice-Fehler (Task 40, Export
+  `simulate_op_collect`, rgspice R10): das Frontend bekommt ein
+  JS-Array aller gesammelten rgspice-Meldungen (Deckzeilen-Reihenfolge)
+  und listet sie analog auf — Überschrift „Simulations-Fehler (N)" / en
+  "Simulation errors (N)" (`data-i18n="simRunErrors"`, Zähler `count`),
+  darunter dasselbe `ul[data-sim-errors]`-Muster; jeder Listeneintrag
+  beginnt mit `simulation: …`. Ein nicht-Array-Wurf (z. B. ein
+  `JSON.parse`-Fehler im Simulations-Pfad) bleibt der einzelne
+  Fehler-Block `simulation: …` verbatim. Keine Uncaught-Exception, kein
   separates Fehler-Panel.
+- Throbber/Plan-Labels/Hover-Hints (2026-12-06): Spinner
+  `[data-sim-busy]` über dem Canvas während des `.op`-Laufs; DATAFLAG-
+  Labels (`???` → Wert) und Netz-Hover-Hints am Plan — Details s.
+  „Ergebnis-Darstellung auf dem Plan".
 - `.asc` laden per „Open…" (File-Menü) + DropZone; Laden:
   `file.arrayBuffer()` → `Uint8Array` → WASM `parse()` → `JSON.parse`
 - `.asy`-Symbolauflösung (Abschnitte „Symbol-Rendering (.asy)" und
@@ -2054,6 +2149,18 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
   `[data-sim-error]` mit `ul[data-sim-errors]` und 2×
   `li[data-sim-error-line]`; Hinweis: Screenshot nicht visuell
   prüfbar (kein Bild-Input), Verifikation über DOM-Struktur
+- `web/screenshots/task40-01-sim-run-errors.jpeg` — Task 40:
+  Simulations-Ergebnisfenster (de) mit rgspice-Mehrfehler-Liste
+  (`simulate_op_collect`, rgspice R10): `Lumex.asc` + `libtest.zip`
+  → Überschrift `Simulations-Fehler (20)` + Liste **aller** 20
+  rgspice-Meldungen in Deckzeilen-Reihenfolge (u. a.
+  `unknown subcircuit 'pot_log' (line 4)`, `invalid value '320V'
+  (line 31)`, `not a valid device line: 'K1 L1 L2 L5 1' (line 1634)`)
+  — vorher fail-fast (`simulate_op`) hätte nur die erste Meldung
+  gezeigt; DOM-verifiziert: `[data-sim-error]` mit
+  `ul[data-sim-errors]` und 20× `li[data-sim-error-line]`, kein
+  `[data-sim-table]`; Hinweis: Screenshot nicht visuell prüfbar
+  (kein Bild-Input), Verifikation über DOM-Struktur
 - `web/screenshots/no-sheet-frame.png` — 2026-12-04 Bugfix
   (SHEET-Blatt-Rahmen entfernt): `Lumex.asc` geladen — Plan ohne
   überlagerndes Rahmen-Rechteck (vorher: `<rect>` (0,0, 2872×1160)
@@ -2088,7 +2195,28 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
   der Error liegt am nicht auflösbaren Include, nicht an den jetzt
   durchgelassenen `!K1`/`!K2`-Zeilen; rgspice R11 stampft `K` nicht,
   `.op`-Ergebnis ist dadurch unverändert). Hinweis: Screenshot nicht
-  visuell prüfbar (kein Bild-Input), Verifikation über DOM-Status
+   visuell prüfbar (kein Bild-Input), Verifikation über DOM-Status
+- `web/screenshots/lumex-flag-merge-op.png` — 2026-12-06 Bugfix
+   (FLAG-Merge): `Lumex.asc` mit importierten Modellen (`maxtubes.lib`,
+   `pot.asc`, `pot_log.asc`), 65-Symbol-Korpus + LTspice-Symbol-Import
+   (`Misc\triode` als `Prefix X`) — `.op`-Analyse **konvergiert**,
+   kein `[data-sim-error]`, Ergebnis-Tabelle mit 297 Zeilen
+   (DOM-verifiziert): `v(B1)=320.000`, `v(B2)=292.801`, `v(B3)=265.603`,
+   `v(BIAS)=-15.0000` — identisch mit dem offline
+   FLAG-Merge-Nachweis (`merged-full.net`). Hinweis: Screenshot nicht
+   visuell prüfbar (kein Bild-Input), Verifikation über DOM-Werte
+- `web/screenshots/dataflag-labels-op.jpeg` — 2026-12-06 DATAFLAG-Labels
+   + Hover-Hints + Throbber: synthetischer Probeplan (V1 5 V + R1 1 k,
+   3× `DATAFLAG` an Wire-Endpunkten) — vor `.op` drei `???`-Labels,
+   danach `5` / `2.2361` / `0`; Throbber `[data-sim-busy]` beim Klick
+   sichtbar, danach verborgen; ohne Warnings bleibt das Sim-Fenster
+   geschlossen (kein `[data-sim-table]`); Hover-Hint am Wire und am
+   FLAG-Kreis = Net `1` + `v(1) = 5.000 V` (DOM-verifiziert),
+   `pointerout` versteckt ihn. Hinweis: `Lumex.asc` selbst kann `.op` in
+   der App nicht ausführen (externes `12AX7`-Subckt via `MaxTubes.lib`
+   nicht auflösbar), daher Probeplan statt Lumex; Screenshot nicht
+   visuell prüfbar (kein Bild-Input), Verifikation über DOM-Werte
+
 ### Grenzen
 - `.asy`: keine `SYMKEY`-/Parameter-Bindung (Window-Slots werden alle
   **geparst**, gerendert werden nur {0,3,39} — s. „Symbol-Korpora"),
@@ -2717,7 +2845,10 @@ Toleranz + Korpus-Abdeckung:
   - Konnektivität: Wire-Ende ↔ Pin-Weltkoordinate (Orientation-
     Mapping inkl. R90/M0, exakte Koordinaten); FLAG auf
     Wire-Strecke benennt das Net; FLAG `0` → Referenzknoten;
-    Name-Konflikt → erster FLAG (AST-Reihenfolge) gewinnt;
+    Flags gleichen Namens → **vereinigt** (ein Netz, auch bei physisch
+    getrennten Wurzeln, Bugfix 2026-12-06); Konflikt nur bei
+    verschiedenen Roh-Namen mit gleichem sanitisiertem Namen → erster
+    FLAG (AST-Reihenfolge) gewinnt;
     BUSTAP als Verbindungspunkt; unauflösbare Symbole (nicht in
     `symbols`) → Fehler; aufgelöstes Symbol ohne Pins →
     übersprungen (keine Bauteil-Zeile).
@@ -3015,7 +3146,109 @@ Toleranz + Korpus-Abdeckung:
   „Netlist-Fehler (N)" / "Netlist errors (N)" und je einer Zeile
   pro Fehler.
 
+**Ab Task 40 (`simulate_op_collect`, rgspice-R10-Brücke,
+`src/lib.rs`-Tests / `schematic-viewer.spec.ts`):**
+- Rust `src/lib.rs`-Unit-Tests für `simulate_op_collect`:
+  (1) Erfolgsfall → JSON **identisch** zu `simulate_op`
+  (gemeinsamer Builder); (2) Netlist mit mehreren Parse-Fehlern →
+  `Err` mit **allen** gesammelten Meldungen (Anzahl, Deckzeilen-
+  Reihenfolge, je `(line N)`); (3) Solver-Fehler (z. B. fehlendes
+  `.op`) → `Vec` eines Elements (rgspice-Semantik).
+- `schematic-viewer.spec.ts`: Mock `simulateOpCollect`
+  (`simState.error: string | string[] | undefined`); String-Wurf →
+  bestehende Einzel-Block-Anzeige (Regression); Array-Wurf (2 Einträge)
+  → Fehler-Block „Simulations-Fehler (2)" / "Simulation errors (2)"
+  mit `ul[data-sim-errors]` und 2× `li[data-sim-error-line]`
+   (Reihenfolge wie im Array).
+
+**Ab 2026-12-06 (Ergebnis-Darstellung auf dem Plan,
+`dataflag.spec.ts` / `schematic-viewer.spec.ts`):**
+- `parseDataFlags`: `DATAFLAG x y "expr"` → `{x, y, expr}` in
+  Datei-Reihenfolge; ungequotete Expression → Rest der Zeile; andere
+  Extras (`IOPIN`, `WINDOW`, Defektzeilen) ignoriert; fehlende/ungültige
+  Koordinaten → Zeile entfällt; keine DATAFLAG → leere Liste.
+- `evalDataFlag`: `round($*10)/10` mit `$=320.04` → `320`; `round($)`
+  mit `$=-15.0` → `-15`; Präzedenz/Klammern (`2+3*4` → `14`, `(2+3)*4`
+  → `20`); unäres Minus (`-$*2`); `min`/`max` (2 Argumente);
+  unbekannte Funktion (`foo($)`), Syntaxfehler (`2+`), Division durch 0
+  → `null`.
+- `formatDataFlagValue`: Ganzzahl → Ganzzahl-String; `320.0` → `320`;
+  `0.123456` → `0.1235` (4 Nachkommastellen, nachgestrichene Nullen
+  abgeschnitten).
+- Viewer: DATAFLAG in `extras` → `<g data-sim-labels>` nach dem Plan-
+  Laden mit je einem `???`-Text pro DATAFLAG; nach erfolgreichem `.op`:
+  DATAFLAG auf einem Netz mit Ergebnis → formatierter Wert; Netz nicht
+  im Ergebnis → `???`.
+- Viewer: Erfolg → Simulations-Fenster bleibt geschlossen
+  (`[data-sim]` hidden), keine Ergebnistabelle; Erfolg mit `warnings` →
+  Fenster öffnet nur mit Warnungs-Sektion.
+- Viewer: Throbber `[data-sim-busy]` während des Laufs sichtbar, nach
+  Erfolg und nach Fehler ausgeblendet.
+- Viewer: Hover-Ziele (`[data-sim-hits]`) pro Wire/FLAG vorhanden; Hover
+  über einem Netz mit Ergebnis → `[data-sim-hint]` sichtbar mit Netz-
+  Name + `v(…) = …`; ohne Ergebnis → ausgeblendet.
+
 ### Changelog
+- 2026-12-06 - User-Request (Ergebnis-Darstellung wie LTspice, Throbber,
+  Hover-Hints): (1) **DATAFLAG-Ergebnis-Labels am Plan**: neues PURE-
+  Modul `web/src/sim/dataflag.ts` — `parseDataFlags(extras)` (aus
+  `Schematic.extras`, s. Bugfix 2026-11-12), `evalDataFlag(expr, value)`
+  (Recursive-Descent, kein `eval`; `+ - * /`, Klammern, unäres Minus,
+  `$` = Knotenspannung, Funktionen `round/floor/ceil/abs/min/max/sqrt`,
+  Fehler/÷0 → `null`), `formatDataFlagValue` (Ganzzahl glatt, sonst 4
+  Nachkommastellen); Viewer legt `<g data-sim-labels>` im Viewport-`<g>`
+  an (bei jedem Plan-Rendering neu, bei jedem Lauf aktualisiert):
+  `???` bis ein Wert da ist, dann der Auswertungswert (Farb-Key
+  `dataFlagColor` in `render-config.json`/`RenderConfig`). `$`-
+  Auflösung über `netsFromAst().nameAt` + Welle `v(<name>)`. (2)
+  **Hover-Hints**: `<g data-sim-hits>` (stroke-transparente Linien pro
+  Wire + Kreise pro FLAG, `pointer-events`), Tooltip `[data-sim-hint]`
+  (HTML im Canvas, rand-geklemmt) mit Netz-Name + `v(…) = <Wert> V`
+  (3 Nachkommastellen) — nur mit Ergebnis; **Ströme reserviert**
+  (rgspice-Follow-up). (3) **Throbber**: `[data-sim-busy]` über dem
+  Canvas während des `.op`-Laufs; doppeltes `requestAnimationFrame`
+  (Fallback `setTimeout(0)`) vor dem blockierenden WASM-Aufruf; i18n-Key
+  `simBusy` (de „rechne …"/en „calculating…"). (4) **Ergebnisfenster**:
+  Ergebnistabelle `[data-sim-table]`/`[data-sim-row]` entfernt — bei
+  Erfolg öffnet das Fenster nicht mehr, nur bei `warnings` öffnet es
+  sich (Warnungs-Sektion); Fehler unverändert. TS-Vertrag:
+  `Schematic.extras?: string[]` in `web/src/types/ast.ts` (optional,
+  Laufzeit-Guard; Rust unverändert, kein JSON-/WASM-Vertrag, keine neuen
+  Dependencies). Tests: `dataflag.spec.ts` neu (Parsing/Auswertung/
+  Formatierung), `schematic-viewer.spec.ts` — Erfolgs-Tests umgeschrieben
+  (Fenster bleibt zu, Labels am Plan), neue Fälle Throbber/Hover/
+  Warnungen-Dialog. Doku: „Ergebnis-Darstellung auf dem Plan" neu,
+  „Verhalten `<schematic-viewer>`", „Render-Konfiguration", „Required
+  test cases", „Evidence (GUI-Abnahme)".
+- 2026-12-06 - Bugfix FLAG-Netz-Vereinigung (gleicher Name = gleiches
+  Netz, LTspice-Verhalten): `netsFromAst` in `web/src/sim/netlist.ts`
+  vereinigt vor der Benennung alle Flag-Positionen mit gleichem
+  getrimmten Namen; die alte Regel „erster FLAG gewinnt" (spätere
+  Flags auto-numeriert) bleibt nur für verschiedene Roh-Namen mit
+  gleichem sanitisiertem Namen (z. B. `A-B` vs. `A_2dB`). User-Anlass:
+  `Lumex.asc` zeigte `simulation: operating point did not converge` —
+  sieben `0`-Flags auf unverbundenen Wire-Segmenten → sieben getrennte
+  Wurzeln, Bias-Netz (V2/V3/R21/R22/C13/C14) galvanisch isoliert;
+  offline-Netlist-Replik belegt: gemergte Variante konvergiert
+  (`v(B1)=320 V`). Docs: „Netlist-Generator" → „Net-Namen", „Required
+  test cases", „Evidence (GUI-Abnahme)".
+- 2026-12-06 - Task 40 (`simulate_op_collect`: rgspice-R10-Mehrfehler
+  bis ins UI): neue Kernfunktion `simulate_op_collect(netlist) ->
+  Result<String, Vec<Error>>` in `src/lib.rs`
+  (`rgspice_sim::simulate_collect`; Erfolgs-JSON über gemeinsamen
+  internen Builder identisch zu `simulate_op`, Fehler = `Vec` aus
+  `Error::Simulation`; `simulate_op` unverändert) + WASM-Export
+  `simulate_op_collect` in `src/wasm.rs` (`Err` → JS-**Array** von
+  `Display`-Strings, Abweichung vom Einzel-String-Vertrag, explizit
+  dokumentiert). Web: `simulateOpCollect()` in `wasm.ts`; das
+  Simulations-Ergebnisfenster listet jetzt **alle** rgspice-Fehler
+  („Simulations-Fehler (N)" / "Simulation errors (N)",
+  `data-i18n="simRunErrors"`, Muster wie die Task-39-Generator-Liste);
+  Einzel-String-Wurf bleibt Einzel-Block. User-Anlass: `Lumex.asc`
+  zeigte rgspice-Fehler einzeln (fail-fast). Docs: „API", „WASM /
+  Web-Export" (Fehler-Vertrag), „Simulation (Task 33)",
+  „Simulations-Ergebnisfenster", „Required test cases", „Evidence
+  (GUI-Abnahme)".
 - 2026-12-05 - Task 38 (webspice-Teil, `K`-Zeilen durchlassen):
   rgspice R11 (`K` mutual inductances) ist fertig — der `isKLine`-
   Filter in `generateNetlist` entfällt, `K`-Direktiven

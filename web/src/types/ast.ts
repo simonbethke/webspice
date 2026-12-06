@@ -120,6 +120,13 @@ export interface Schematic {
   symbols: Symbol[];
   texts: TextDirective[];
   graphics: GraphicPrimitive[];
+  /**
+   * Unrecognized lines kept verbatim, in file order (`Schematic.extras` in
+   * the Rust AST; e.g. LTspice `DATAFLAG` lines). Rust always serializes
+   * this field, but it stays optional here for fixtures/older payloads —
+   * runtime code must guard with `?? []`.
+   */
+  extras?: string[];
 }
 
 /** Window/attribute display slot (`WINDOW`), identical in `.asc` and `.asy`. */

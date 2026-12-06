@@ -285,7 +285,19 @@ export function netsFromAst(ast: Schematic): Nets {
   for (const f of ast.flags) attach(f.x, f.y);
   for (const b of ast.bustaps) attach(b.x, b.y);
 
-  // --- Net names from FLAGs (first FLAG wins conflicts) -----------------
+  // --- Net names from FLAGs (same-name flags union, LTspice-style) ------
+  // Flags with the same trimmed name are the same net even when their
+  // wires are physically disconnected (docs „Netlist-Generator" →
+  // „Net-Namen"): union all flag points of one name BEFORE naming.
+  const firstPointByName = new Map<string, string>();
+  for (const f of ast.flags) {
+    const trimmed = f.name.trim();
+    if (trimmed === '') continue;
+    const k = pointKey(f.x, f.y);
+    const first = firstPointByName.get(trimmed);
+    if (first === undefined) firstPointByName.set(trimmed, k);
+    else uf.union(first, k);
+  }
   const nameToRoot = new Map<string, string>();
   const rootToName = new Map<string, string>();
   const flagNames: string[] = [];
@@ -294,6 +306,9 @@ export function netsFromAst(ast: Schematic): Nets {
     const trimmed = f.name.trim();
     if (trimmed === '') continue;
     const sanitized = sanitizeNetName(trimmed);
+    // Remaining conflict: different RAW names mapping to the same
+    // sanitized name → first FLAG (AST order) wins, later root gets an
+    // auto number. Same raw names already share one root above.
     if (rootToName.has(root) || nameToRoot.has(sanitized)) continue;
     nameToRoot.set(sanitized, root);
     rootToName.set(root, sanitized);

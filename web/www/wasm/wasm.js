@@ -95,6 +95,39 @@ export function simulate_op(netlist) {
     }
 }
 
+/**
+ * Runs the `.op` simulation of a SPICE netlist with rgspice R10
+ * multi-error collection ([`crate::simulate_op_collect`], Task 40) and
+ * returns the result as a JSON string (identical to [`simulate_op`]).
+ *
+ * Errors are thrown as a JS **array** of `Display` strings (each
+ * `simulation: …`) — a deviation from the single-string error contract of
+ * the other exports (contract: docs „WASM / Web-Export" →
+ * „Fehler-Vertrag"); the frontend distinguishes via `Array.isArray(e)`.
+ * @param {string} netlist
+ * @returns {string}
+ */
+export function simulate_op_collect(netlist) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passStringToWasm0(netlist, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.simulate_op_collect(ptr0, len0);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
 //#endregion
 
 //#region wasm imports
@@ -107,6 +140,13 @@ function __wbg_get_imports() {
         __wbindgen_generic_0000000000000001: function() { return logError(function (arg0, arg1) {
             // Cast intrinsic for `Ref(String) -> Externref`.
             const ret = getStringFromWasm0(arg0, arg1);
+            return ret;
+        }, arguments); },
+        __wbindgen_generic_0000000000000002: function() { return logError(function (arg0, arg1) {
+            var v0 = getArrayJsValueFromWasm0(arg0, arg1);
+            wasm.__wbindgen_free(arg0, arg1 * 4, 4);
+            // Cast intrinsic for `Vector(NamedExternref("string")) -> Externref`.
+            const ret = v0;
             return ret;
         }, arguments); },
         __wbindgen_init_externref_table: function() {
@@ -134,6 +174,25 @@ function _assertArrayLike(n, typedArray) {
         const found = n === null ? 'null' : typeof(n) === 'object' ? Object.prototype.toString.call(n).slice(8, -1) : typeof(n);
         throw new Error(`expected ${expected}, found ${found}`);
     }
+}
+
+function getArrayJsValueFromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    const mem = getDataViewMemory0();
+    const result = [];
+    for (let i = ptr; i < ptr + 4 * len; i += 4) {
+        result.push(wasm.__wbindgen_externrefs.get(mem.getUint32(i, true)));
+    }
+    wasm.__externref_drop_slice(ptr, len);
+    return result;
+}
+
+let cachedDataViewMemory0 = null;
+function getDataViewMemory0() {
+    if (cachedDataViewMemory0 === null || cachedDataViewMemory0.buffer.detached === true || (cachedDataViewMemory0.buffer.detached === undefined && cachedDataViewMemory0.buffer !== wasm.memory.buffer)) {
+        cachedDataViewMemory0 = new DataView(wasm.memory.buffer);
+    }
+    return cachedDataViewMemory0;
 }
 
 function getStringFromWasm0(ptr, len) {
@@ -254,6 +313,7 @@ function __wbg_finalize_init(instance, module) {
     wasmInstance = instance;
     wasm = instance.exports;
     wasmModule = module;
+    cachedDataViewMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();
     return wasm;

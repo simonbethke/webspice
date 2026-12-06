@@ -92,7 +92,9 @@ export interface Translations {
   simTitle: string;
   simWarnings: string;
   simNetlistErrors: string;
+  simRunErrors: string;
   simClose: string;
+  simBusy: string;
   // Export window (Task 36)
   exportTitle: string;
   exportCount: string;
@@ -189,7 +191,9 @@ export const translations: Record<Language, Translations> = {
     simTitle: '.op-Analyse',
     simWarnings: 'Warnungen',
     simNetlistErrors: 'Netlist-Fehler ({count})',
+    simRunErrors: 'Simulations-Fehler ({count})',
     simClose: 'Schließen',
+    simBusy: 'rechne …',
     exportTitle: 'Bibliothek exportieren',
     exportCount: '{symbol}{model}',
     exportModels: 'Modelle',
@@ -284,7 +288,9 @@ export const translations: Record<Language, Translations> = {
     simTitle: '.op analysis',
     simWarnings: 'Warnings',
     simNetlistErrors: 'Netlist errors ({count})',
+    simRunErrors: 'Simulation errors ({count})',
     simClose: 'Close',
+    simBusy: 'calculating…',
     exportTitle: 'Export library',
     exportCount: '{symbol}{model}',
     exportModels: 'Models',

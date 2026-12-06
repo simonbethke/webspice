@@ -564,6 +564,9 @@ const REFERENCE_AST: Schematic = {
   bustaps: [],
   texts: [],
   graphics: [],
+  // 2026-12-06 (Ergebnis-Darstellung auf dem Plan): a DATAFLAG line on
+  // the FLAG (100, 120) of net `1` → label `round($*10)/10` = 50/10 = 5.
+  extras: ['DATAFLAG 100 120 "round($*10)/10"'],
 };
 
 /** Reference `SimulationResult` JSON (rgspice order: `v(…)` then `i(…)`). */
@@ -582,16 +585,18 @@ const REFERENCE_SIM_JSON = JSON.stringify({
 const simState: {
   ast: Schematic;
   result: string;
-  error: string | undefined;
+  error: string | string[] | undefined;
   calls: string[];
 } = { ast: REFERENCE_AST, result: REFERENCE_SIM_JSON, error: undefined, calls: [] };
 
 wasmExports.parseAsc = (): Promise<string> =>
   Promise.resolve(JSON.stringify(simState.ast));
-wasmExports.simulateOp = (netlist: string): Promise<string> => {
+wasmExports.simulateOpCollect = (netlist: string): Promise<string> => {
   simState.calls.push(netlist);
-  // Error contract of the WASM side: thrown **string** (display string,
-  // starts with `simulation: …`) — like `JsValue::from_str`.
+  // Error contract of the WASM side (Task 40): `simulate_op_collect`
+  // throws a JS **array** of display strings (each `simulation: …`, like
+  // `JsValue::from(Vec<String>)`). A plain string throw models the
+  // non-array path (e.g. a `JSON.parse` failure in the simulation path).
   if (simState.error !== undefined) return Promise.reject(simState.error);
   return Promise.resolve(simState.result);
 };
@@ -4085,12 +4090,34 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     return btn;
   }
 
-  /** Table rows `[data-sim-row]` as `{name, value}`. */
-  function simRowsOf(p: SpecPage): Array<{ name: string; value: string }> {
-    return Array.from(simOverlayOf(p).querySelectorAll<HTMLElement>('[data-sim-row]')).map((tr) => ({
-      name: tr.getAttribute('data-name') ?? '',
-      value: tr.getAttribute('data-value') ?? '',
-    }));
+  /** DATAFLAG label texts of `[data-sim-labels]` (2026-12-06). */
+  function simLabelTextsOf(p: SpecPage): string[] {
+    const group = shadowOf(p).querySelector('[data-sim-labels]');
+    if (group === null) throw new Error('Label-Layer (`[data-sim-labels]`) nicht gefunden');
+    return Array.from(group.querySelectorAll('text')).map((t) => t.textContent ?? '');
+  }
+
+  /** Hover hint (`[data-sim-hint]`, 2026-12-06). */
+  function simHintOf(p: SpecPage): HTMLElement {
+    const hint = shadowOf(p).querySelector<HTMLElement>('[data-sim-hint]');
+    if (hint === null) throw new Error('Hover-Hint (`[data-sim-hint]`) nicht gefunden');
+    return hint;
+  }
+
+  /** Throbber overlay (`[data-sim-busy]`, 2026-12-06). */
+  function simBusyOf(p: SpecPage): HTMLElement {
+    const busy = shadowOf(p).querySelector<HTMLElement>('[data-sim-busy]');
+    if (busy === null) throw new Error('Throbber (`[data-sim-busy]`) nicht gefunden');
+    return busy;
+  }
+
+  /** Dispatches a pointer event on the n-th hit target of `[data-sim-hits]`. */
+  function hoverSimHit(p: SpecPage, index: number, type: 'pointermove' | 'pointerout'): void {
+    const target = shadowOf(p)
+      .querySelector('[data-sim-hits]')!
+      .querySelectorAll('line, circle')[index];
+    if (target === undefined) throw new Error(`Hit-Target ${index} nicht gefunden`);
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 20, clientY: 20 }));
   }
 
   /** Start the simulation via the menu (title → entry). */
@@ -4140,27 +4167,89 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simEntryOf(p).disabled).toBe(false);
   });
 
-  it('Referenz-Ergebnis: Tabelle v(1)=5.00000, v(0)=0.00000, i(R1)=0.00500000, i(V1)=-0.00500000; Netlist `V1 1 0 5\nR1 1 0 1k\n.op` an rgspice', async () => {
+  it('Referenz-Ergebnis (seit 2026-12-06 ohne Tabelle): Fenster bleibt zu, kein `[data-sim-table]`; Netlist `V1 1 0 5\nR1 1 0 1k\n.op` an rgspice', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
     await loadAst(p);
     await runSimulation(p);
     const overlay = simOverlayOf(p);
-    expect(overlay.hidden).toBe(false);
-    expect(overlay.querySelector('.sim-title')?.textContent).toBe('.op-Analyse');
-    expect(simRowsOf(p)).toEqual([
-      { name: 'v(1)', value: '5.00000' },
-      { name: 'v(0)', value: '0.00000' },
-      { name: 'i(R1)', value: '0.00500000' },
-      { name: 'i(V1)', value: '-0.00500000' },
-    ]);
-    // `warnings` section: present, but hidden without entries.
-    const warnings = overlay.querySelector<HTMLElement>('[data-sim-warnings]');
-    expect(warnings).not.toBeNull();
-    expect(warnings!.hidden).toBe(true);
+    // No warnings → no window (a previously opened one stays closed).
+    expect(overlay.hidden).toBe(true);
+    expect(overlay.querySelector('[data-sim-table]')).toBeNull();
+    expect(overlay.querySelector('[data-sim-row]')).toBeNull();
     // Netlist contract: generator output passed exactly to `simulateOp`.
     expect(simState.calls).toEqual(['V1 1 0 5\nR1 1 0 1k\n.op']);
+  });
+
+  it('DATAFLAG-Plan-Labels (2026-12-06): `???` vor dem Lauf, formatierter Wert (`round($*10)/10` → 5) danach', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    // Label layer exists in the viewport `<g>`, one `???` per DATAFLAG.
+    expect(simLabelTextsOf(p)).toEqual(['???']);
+    await runSimulation(p);
+    // Net `1` at (100, 120): v(1) = 5 → round(5·10)/10 = 5 → `5`.
+    expect(simLabelTextsOf(p)).toEqual(['5']);
+    // Success without warnings → window stays closed.
+    expect(simOverlayOf(p).hidden).toBe(true);
+  });
+
+  it('AST ohne `extras` (`?? []`-Guard): leeres Label-Layer, Lauf ohne Exception', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    simState.ast = { ...REFERENCE_AST };
+    // Older payloads may lack `extras` entirely.
+    delete (simState.ast as Partial<Schematic>).extras;
+    await loadAst(p);
+    expect(simLabelTextsOf(p)).toEqual([]);
+    await runSimulation(p);
+    expect(simLabelTextsOf(p)).toEqual([]);
+    expect(simOverlayOf(p).hidden).toBe(true);
+  });
+
+  it('Throbber (2026-12-06): sichtbar während des Laufs, danach ausgeblendet', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    expect(simBusyOf(p).hidden).toBe(true);
+    menuTitleOf(p, 'simulate').click();
+    await flush();
+    simEntryOf(p).click();
+    // `setSimBusy(true)` runs synchronously before the first `await`.
+    expect(simBusyOf(p).hidden).toBe(false);
+    await flush(100);
+    expect(simBusyOf(p).hidden).toBe(true);
+  });
+
+  it('Hover-Hints (2026-12-06): Hit-Layer mit `data-net`; ohne Ergebnis kein Hint, danach `v(1) = 5.000 V`', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    // Hit layer: one line per wire + one circle per FLAG (3 + 2 = 5).
+    const hits = shadowOf(p).querySelector('[data-sim-hits]');
+    expect(hits).not.toBeNull();
+    expect(hits!.querySelectorAll('line')).toHaveLength(3);
+    expect(hits!.querySelectorAll('circle')).toHaveLength(2);
+    // First wire (100,100)→(100,150) carries FLAG `1` → net `1`.
+    expect(hits!.querySelectorAll('line')[0].getAttribute('data-net')).toBe('1');
+    // Without a result: no hint (hidden), also on hover.
+    expect(simHintOf(p).hidden).toBe(true);
+    hoverSimHit(p, 0, 'pointermove');
+    expect(simHintOf(p).hidden).toBe(true);
+    await runSimulation(p);
+    hoverSimHit(p, 0, 'pointermove');
+    const hint = simHintOf(p);
+    expect(hint.hidden).toBe(false);
+    expect(hint.querySelector('.sim-hint-net')?.textContent).toBe('1');
+    expect(hint.querySelector('.sim-hint-value')?.textContent).toBe('v(1) = 5.000 V');
+    // Pointer-out hides the hint again.
+    hoverSimHit(p, 0, 'pointerout');
+    expect(simHintOf(p).hidden).toBe(true);
   });
 
   it('Synthese (Task 34): `res` ohne SpiceLine (InstName + Value-Attribut) → Netlist `V1 1 0 5` + `R1 1 0 2k` an rgspice', async () => {
@@ -4198,15 +4287,11 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     await runSimulation(p);
     // Netlist contract: synthesized line passed exactly to `simulateOp`.
     expect(simState.calls).toEqual(['V1 1 0 5\nR1 1 0 2k\n.op']);
-    expect(simRowsOf(p)).toEqual([
-      { name: 'v(1)', value: '5.00000' },
-      { name: 'v(0)', value: '0.00000' },
-      { name: 'i(R1)', value: '0.00500000' },
-      { name: 'i(V1)', value: '-0.00500000' },
-    ]);
+    // No warnings → window stays closed (no table since 2026-12-06).
+    expect(simOverlayOf(p).hidden).toBe(true);
   });
 
-  it('`warnings`-Sektion nur bei Einträgen (Überschrift „Warnungen", eine Zeile je Eintrag)', async () => {
+  it('Warnungen (2026-12-06): Fenster öffnet nur bei Warnungen — Sektion „Warnungen", eine Zeile je Eintrag, keine Tabelle', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4217,6 +4302,9 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
       warnings: ['erste Warnung', 'zweite Warnung'],
     });
     await runSimulation(p);
+    // Warnings open the window — with the warnings section only.
+    expect(simOverlayOf(p).hidden).toBe(false);
+    expect(simOverlayOf(p).querySelector('[data-sim-table]')).toBeNull();
     const warnings = simOverlayOf(p).querySelector<HTMLElement>('[data-sim-warnings]')!;
     expect(warnings.hidden).toBe(false);
     expect(warnings.querySelector('h3')?.textContent).toBe('Warnungen');
@@ -4242,7 +4330,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simState.calls).toHaveLength(0); // no WASM call on generator error
   });
 
-  it('rgspice-Fehler: geworfener `Display`-String verbatim im Fehler-Block (beginnt mit `simulation: …`)', async () => {
+  it('rgspice-Fehler: Nicht-Array-Wurf (Einzel-String) bleibt Einzel-Block verbatim (beginnt mit `simulation: …`)', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4254,7 +4342,33 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(overlay.querySelector('[data-sim-error]')?.textContent).toBe(
       "simulation: no analysis specified — stage S1 supports only '.op'"
     );
+    expect(overlay.querySelector('[data-sim-errors]')).toBeNull();
     expect(overlay.querySelector('[data-sim-table]')).toBeNull();
+  });
+
+  it('rgspice-Fehler (Task 40): Array-Wurf (2 Einträge) → „Simulations-Fehler (2)" mit Liste im Fenster, Reihenfolge wie im Array', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    simState.error = [
+      "simulation: invalid value '320V' (line 510)",
+      "simulation: unknown subcircuit 'pot_log'",
+    ];
+    await runSimulation(p);
+    const overlay = simOverlayOf(p);
+    expect(overlay.hidden).toBe(false);
+    const block = overlay.querySelector('[data-sim-error]');
+    expect(block?.querySelector('h3')?.textContent).toBe('Simulations-Fehler (2)');
+    const lines = Array.from(
+      block?.querySelectorAll('[data-sim-errors] li[data-sim-error-line]') ?? [],
+    ).map((li) => li.textContent);
+    expect(lines).toEqual([
+      "simulation: invalid value '320V' (line 510)",
+      "simulation: unknown subcircuit 'pot_log'",
+    ]);
+    expect(overlay.querySelector('[data-sim-table]')).toBeNull();
+    expect(simState.calls).toHaveLength(1); // netlist went to the WASM call
   });
 
   it('Generator-Fehler (Task 39): alle Fehler als Liste (Überschrift „Netlist-Fehler (2)", eine Zeile je Fehler, AST-Reihenfolge)', async () => {
@@ -4349,6 +4463,13 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     const p = await page();
     await flush();
     await loadAst(p);
+    // Since 2026-12-06 the window only opens with warnings → result with
+    // one warning so the close paths stay testable.
+    simState.result = JSON.stringify({
+      title: null,
+      waveforms: [{ name: 'v(1)', points: [5] }],
+      warnings: ['Hinweis'],
+    });
     // ✕
     await runSimulation(p);
     expect(simOverlayOf(p).hidden).toBe(false);

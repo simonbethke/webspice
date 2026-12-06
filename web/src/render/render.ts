@@ -54,6 +54,8 @@ export interface RenderConfig {
   gridPointSize: number;
   gridPointColor: string;
   unconnectedPinColor: string;
+  /** Color of the DATAFLAG result labels on the plan (2026-12-06). */
+  dataFlagColor: string;
   markUnconnectedPins: boolean;
   showGridPoints: boolean;
 }

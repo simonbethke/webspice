@@ -678,7 +678,7 @@ describe('netlist.ts (Task 33)', () => {
       expect(nl.split('\n')[0]).toBe('V1 1 0 5');
     });
 
-    it('Name-Konflikt (zwei unverbundene Netze, gleicher FLAG-Name) → erster FLAG (AST-Reihenfolge) gewinnt', () => {
+    it('Flags gleichen Namens auf getrennten Wurzeln → ein Netz (LTspice-Merge, Bugfix 2026-12-06)', () => {
       const astRef = ast({
         flags: [
           { x: 100, y: 100, name: 'x' },
@@ -690,8 +690,26 @@ describe('netlist.ts (Task 33)', () => {
         ],
       });
       const nl = expectOk(generateNetlist(astRef, lib()));
-      // R1-pin1 = `x` (first FLAG); R1-pin2 = `1`; R2-pin1 (2nd `x`) = `2`; R2-pin2 = `3`.
-      expect(nl).toBe('R1 x 1 1k\nR2 2 3 1k\n.op');
+      // Both `x` flags union → one net `x`: R1-pin1 and R2-pin1 share it;
+      // the disconnected pin nets stay separate (auto `1`, `2`).
+      expect(nl).toBe('R1 x 1 1k\nR2 x 2 1k\n.op');
+    });
+
+    it('Konflikt nur bei verschiedenen Roh-Namen mit gleichem sanitisiertem Namen → erster FLAG gewinnt', () => {
+      const astRef = ast({
+        flags: [
+          { x: 100, y: 100, name: 'A-B' },
+          { x: 100, y: 200, name: 'A_2dB' },
+        ],
+        symbols: [
+          sym('res', 100, 100, 'R0', { InstName: 'R1', SpiceLine: 'R? 0 0 1k' }),
+          sym('res', 100, 200, 'R0', { InstName: 'R2', SpiceLine: 'R? 0 0 1k' }),
+        ],
+      });
+      const nl = expectOk(generateNetlist(astRef, lib()));
+      // `A-B` sanitizes to `A_2dB` (first FLAG wins the name); the
+      // literal `A_2dB` net is on another root → auto-numbered `2`, `3`.
+      expect(nl).toBe('R1 A_2dB 1 1k\nR2 2 3 1k\n.op');
     });
 
     it('illegale Zeichen in FLAG-Namen werden gemappt (`_`+Hex-Codepunkt, injektiv)', () => {

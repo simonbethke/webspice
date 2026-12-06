@@ -11,6 +11,7 @@ interface WasmApi {
   parse: (bytes: Uint8Array | number[]) => string;
   parse_asy: (bytes: Uint8Array | number[]) => string;
   simulate_op: (netlist: string) => string;
+  simulate_op_collect: (netlist: string) => string;
 }
 
 interface WasmModule extends WasmApi {
@@ -62,4 +63,14 @@ export function parseAsy(bytes: Uint8Array | number[]): Promise<string> {
  */
 export function simulateOp(netlist: string): Promise<string> {
   return ensureWasm().then((api) => api.simulate_op(netlist));
+}
+
+/**
+ * Runs the `.op` simulation with rgspice R10 multi-error collection
+ * (Task 40); success JSON is identical to [`simulateOp`]. Errors throw
+ * a JS **array** of display strings (each `simulation: …`) — callers
+ * distinguish via `Array.isArray(e)`.
+ */
+export function simulateOpCollect(netlist: string): Promise<string> {
+  return ensureWasm().then((api) => api.simulate_op_collect(netlist));
 }

@@ -895,22 +895,72 @@ svg.panning {
   margin-bottom: 12px;
 }
 
-/* Table: name (`v(…)`/`i(…)`) + value (`.op` sample). */
-.sim-table {
-  width: 100%;
-  border-collapse: collapse;
+/* Table (`.sim-table`): removed 2026-12-06 with the results table —
+   results now go onto the plan (docs „Ergebnis-Darstellung auf dem
+   Plan"); the window only carries the warnings section. */
+
+/* Throbber overlay (2026-12-06, `data-sim-busy`): full-canvas overlay
+   during the `.op` run — three pulsing dots like `.wizard-throbber`.
+   Below the results window (z-40), above the SVG. */
+.sim-busy {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  z-index: 35;
+}
+
+.sim-busy[hidden] {
+  display: none;
+}
+
+.sim-busy span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #E18D1A;
+  animation: wizard-throbber-pulse 1.05s ease-in-out infinite;
+}
+
+.sim-busy span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.sim-busy span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* Hover hint (2026-12-06, `data-sim-hint`): net name + voltage near the
+   mouse; positioned imperatively (`left`/`top`), clamped to the canvas. */
+.sim-hint {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  background: #1E1B17;
+  border: 1px solid #332E27;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
   font-family: ui-monospace, Consolas, monospace;
-  font-size: 13px;
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 36;
 }
 
-.sim-table td {
-  padding: 3px 8px 3px 0;
-  border-bottom: 1px solid #332E27;
-  color: #ECE5DA;
+.sim-hint[hidden] {
+  display: none;
 }
 
-.sim-table td:first-child {
+.sim-hint-net {
   color: #A29888;
+}
+
+.sim-hint-value {
+  color: #ECE5DA;
 }
 
 /* `warnings` section (visible only when there are entries). */
