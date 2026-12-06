@@ -10,7 +10,6 @@ und die Task-Datei löschen. Danach beginnt der nächste Task.
 Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Pending
-
 ## Backlog
 - GitHub Action Build+Deploy bei Push (ultimativ) (`tasks/backlog-github-action.md`)
   Unnummerierter Backlog-Punkt (User, 2026-11-14: „irgendwann später, nicht
@@ -18,6 +17,184 @@ Reihenfolge: strikt aufsteigend nach Nummer.
   freien Nummer in „Pending" aufnehmen.
 
 ## Completed
+
+### 38 — `K`-Gegeninduktivitäten: webspice-Anteil (Filter raus)
+2026-12-05 20:49 — webspice-Anteil des Splits (rgspice-Anteil = R11,
+fertig: `K` wird geparsed/validiert — `Kn ind1 ind2 <k>`, k ∈ −1..1,
+Forward-Refs auf deklarierte `L`-Devices — aber **nicht** gestampft;
+für `.op` numerisch irrelevant, Induktivitäten sind DC-Kurzslüsse):
+- **`web/src/sim/netlist.ts`**: `isKLine()` + Aufruf in
+  `emitDirective()` entfernt — `K`-Direktiven (`!K1 L1 L2 1` …) gehen
+  jetzt unverändert ins Netlist (einschließlich eingebetteter
+  Modelldatei-Inhalte); Filter für Nicht-`.op`-Analysen (`.tran`/`.ac`/
+  `.dc`/`.noise`/`.tf`) bleibt unverändert; Doc-Comments
+  (`generateNetlist`, `emitDirective`) aktualisiert. Kein
+  JSON/WASM-Vertrag, Rust unverändert.
+- **Tests** (`netlist.spec.ts`): Block „Analysen-Filter (K-Zeilen
+  durchlassen, Task 38)" — `!K1 L1 L2 1`/`!k2 L1 L2 1` jetzt im
+  Netlist (vorher verworfen), bloßes `k` weiterhin durchgelassen,
+  `.lib`-Expansion mit `K`-Zeile lässt `K` + `.model` durch
+  (`.tran` entfällt).
+- **Verifikation**: `npm run test` 396/396 grün, `npm run build` grün
+  (WASM + Stencil + copy-index); Rust verifikation-only sauber:
+  `cargo clippy --all-targets --message-format=short -q -- -D warnings`,
+  `cargo test -q`, `cargo fmt --all` (keine Rust-Änderungen).
+- **GUI-Evidenz** (echter Browser, `web/www` via `http://localhost:8080`,
+  Sprache de): Bibliothek `libsymbols.zip` (8 Symbole) importiert,
+  `Lumex.asc` geladen (Status `Symbole: 102/102`) → `.op`-Analyse →
+  unverändert wie vor Task 38: `simulation: include file not found
+  'MaxTubes.lib' (line 103)` (dokumentierter Endzustand — Error am
+  nicht auflösbaren Include, nicht an den jetzt durchgelassenen
+  `!K1`/`!K2`-Zeilen; rgspice R11 stampft `K` nicht → kein
+  Ergebnis-Change). Screenshot
+  `task38-lumex-k-passthrough.png` (Hinweis: das Modell kann die PNG
+  nicht anzeigen — Zustand per DOM-Abfrage verifiziert).
+- Doku: „Netlist-Generator" → „`.op`-Synthese" (`K` geht durch),
+  „Required test cases" (Bugfix-2026-12-05-Block umgestellt),
+  „Evidence (GUI-Abnahme)" (task38), Changelog — synchron.
+- Task-Datei `38-k-mutual-inductance.md` mit Abschluss gelöscht.
+
+### 37 — Prefix-basierte Synthese im Netlist-Generator (R8(e))
+2026-12-05 20:16 — User-Request (2026-12-05): `Misc\triode`-Instanzen
+(`V1a`, `Value 12AX7`, `Prefix X`) emittierten im Synthese-Pfad die
+defekte Zeile `V1a 1 2 3 12AX7` (InstName verbatim → rgspice parst `V`
+als Spannungsquelle). Der Synthese-Pfad leitet den Device-Token jetzt
+aus dem `.asy`-`Prefix` ab. Semantik per LTspice-`-netlist`-Batch-Probe
+verifiziert (`XVIIx64.exe -netlist`, Mini-Pläne mit `Misc\triode` und
+`Misc\jumper`):
+- **`Prefix X`** → `X<InstName>` + Knoten + Value (Subcircuit-Name =
+  `Value`, `referenced.add(value)` für Subckt-Auflösung; fehlender
+  Value → kein Namens-Token, **kein** Generator-Fehler). LTspice-
+  Ground-Truth: Präfix wird **bedingungslos** vor den verbatimen
+  InstName gestellt (`V1a`→`XV1a`, `X9`→`XX9`).
+- **`Prefix J`** → `J<InstName>` + Knoten + Value (falls non-empty),
+  kein `referenced.add` (rgspice R8 kennt nur `J`, 3 Knoten + Modell).
+  User-Entscheidung: J-Zeile wie im Task-Spec, obwohl das einzige
+  `Prefix J`-Symbol der LTspice-Lib (`Misc\jumper`) ein Jumper = Draht
+  ist (LTspice emittiert keine GerätZeile und verschmilzt beide Pins
+  in ein Netz) — Divergenz in der Doku vermerkt; Netz-Verschmelzung
+  (Jumper = Draht) als Follow-up-Kandidat notiert. Echte JFET-Symbole
+  tragen `Prefix JN`/`JP` (rgspice R8 kann das nicht) → out of scope.
+- **Prefix fehlt/sonstiger Wert** → unverändert (`InstName` verbatim).
+- **Umsetzung**: `web/src/sim/netlist.ts` (Synthese-Pfad:
+  `prefix = (asy.properties['Prefix'] ?? '').trim()`, X/J/else-Zweig);
+  kein JSON/WASM-Vertrag, rgspice unberührt, Rust unverändert.
+- **Tests** (failing-first, 7 rote Assertions): `netlist.spec.ts`
+  neuer Block `Prefix-basierte Synthese (Task 37)` (9 Tests: X mit
+  Value→X-Zeile + `referenced`, X ohne Value, X ohne Prefix-Value-Quellen,
+  J mit/ohne Value, sonstiger Prefix (`Q`) unverändert, Prefix fehlt
+  unverändert, `Jumper`/`Junction`-artige Präfixe, Lumex-nahes Fixture
+  `Misc\triode`/`V1a`/`12AX7`).
+- **Verifikation**: `npm run test` 396/396 grün, `npm run build` grün
+  (WASM + Stencil + copy-index); Rust verifikation-only sauber:
+  `cargo clippy --all-targets --message-format=short -q -- -D warnings`,
+  `cargo test -q`, `cargo fmt --all` (keine Rust-Änderungen).
+- **GUI-Evidenz** (echter Browser, `web/www` via `http://localhost:8080`,
+  Sprache de, frisches Profil): minimale Bibliothek (8 Symbole,
+  `triode` aus `sym/Misc/` mit `Prefix X` — **nicht**
+  `web/webspice-symbols/triode.asy`, das ist ein JFET-Symbol mit
+  `Prefix Q`; Bibliothek indexiert nach lowercased Basename) importiert
+  (`Erfolgreich: 8 Symbole aus libsymbols.zip`), `Lumex.asc` geladen
+  (Status `Symbole: 102/102`, 0 Fallback-Boxen, 1029 `<line>`) →
+  `.op`-Analyse → `[data-sim-error]` mit
+  `simulation: include file not found 'MaxTubes.lib' (line 103)`:
+  die Trioden erzeugen jetzt `XV…`-Zeilen (Generator erfolgreich, kein
+  `Netlist-Fehler`); der Error liegt allein am nicht auflösbaren
+  `!.inc MaxTubes.lib` (Datei existiert nirgends im Repo —
+  Include-Auflösung ist ein separater Follow-up; vorher scheiterte der
+  Lauf an der defekten `V1a 1 2 3 12AX7`-Zeile). Datei-Injektion per
+  `fetch` eines lokalen CORS-Servers (Base64-Einbettung war durch
+  truncierte Tool-Ausgabe korrupt). Screenshot
+  `task37-lumex-prefix-synthesis.png` (Hinweis: das Modell kann die
+  PNG nicht anzeigen — Zustand per DOM-Abfrage verifiziert).
+- Doku: „Netlist-Generator" (Device-Token-(Task-37)-Sub-Bullet mit
+  Probe-Ground-Truth + J-Divergenz; K-Referenz korrigiert: K-
+  Implementierung ist Task 38, nicht 37), „Required test cases"
+  (Ab Task 37), „Evidence (GUI-Abnahme)" (task37-lumex), Changelog —
+  synchron.
+- Task-Datei `37-prefix-basierte-synthese.md` mit Abschluss gelöscht.
+
+### 36 — Import/Export UX (Fortschritt, Pin-Richtung, Export-Fenster)
+2026-12-05 20:27 — Nachtrag: Der Task war am 2026-12-03 implementiert und
+committet (5bd6aef „Tasks 31-36"; Code, Tests, Docs, Changelog), aber der
+Tasklog-Eintrag fehlte und zwei GUI-Screenshots (`task36-02`,
+`task36-04`) waren nie abgelegt. Am 2026-12-05 nachgetragen:
+- **`task36-02-settings-opens-wizard.png`**: Einstellungen → „Verzeichnis…"
+  → Wizard Schritt 2 („Quelle: sym", „Import starten" aktiv) **über** dem
+  offenen Einstellungen-Fenster (Wizard `z-index:40` > Settings `30`,
+  Settings bleibt offen). Hinweis: „Verzeichnis…" nutzt die File-System-
+  Access-API; der native Picker ist nicht automatisierbar, daher
+  `window.showDirectoryPicker` per DOM-Stub (`{name:'sym'}`) — der
+  Wizard-Pfad (Picker → Schritt 2) ist derselbe.
+- **`task36-04-export-selected.png`**: Bibliothek `libsymbols.zip`
+  (8 Symbole, 7 Kategorien CAP/IND/POL/POT/RES/TRI/VOL) per
+  Datei-Import; Export-Fenster (`[data-export]`, `z-index:40` über den
+  Einstellungen) mit nur **RES** angekreuzt (alle anderen per
+  `change`-Event abgewählt), „Exportieren" bleibt aktiv.
+- Zustand beides Male per DOM-Abfrage verifiziert (das Modell kann die
+  PNGs nicht anzeigen); `npm run test` 396/396 grün
+  (`pin-direction.spec.ts` + `export.spec.ts` bereits im Suite-Bestand).
+- Docs waren bereits synchron (Changelog 2026-12-03, Evidence-Einträge
+  task36-01…04, „Required test cases" Ab Task 36) — keine Doku-Änderung.
+- Task-Datei `36-import-export-ux.md` mit Abschluss gelöscht.
+
+### 39 — Mehrfehler-Sammlung im Netlist-Generator (Generator-Ebene)
+2026-12-05 19:51 — User-Request (2026-12-05): „von jedem Problem in das
+nächste Problem schlittern … Liste aller Fehler": Der Web-Netlist-Generator
+brach beim ersten Fehler ab; jetzt werden **alle** Generator-Fehler
+gesammelt. Umsetzung (Web only, keine Rust-Änderungen, kein
+JSON/WASM-Vertrag, rgspice unberührt — rgspice-Mehrfehler-Mode bleibt R10
+in `D:/rust/rgspice/docs/open-tasks.md`):
+- **`web/src/sim/netlist.ts`**: `NetlistResult`/`ComponentLinesResult`-
+  Fehler-Varianten tragen `errors: string[]` statt `error: string`;
+  `emitComponentLines` sammelt über alle Instanzen (lokal `errors` +
+  `fail()`-Dedupe-Helper), überspringt die betroffene Instanz-Zeile
+  (keine Teilverweise) und fährt mit der nächsten Instanz fort
+  (AST-Reihenfolge); `generateNetlist` reicht die Fehler durch.
+  Meldungstexte unverändert; Einzel-Fehler = altes Verhalten
+  (Eineintrag-Liste).
+- **`web/src/sim/block-extract.ts`**: konsistent gesammelt —
+  `BlockExtractResult`/`ExtractOutcome`-Fehler-Varianten mit
+  `errors: string[]`; pro Eintrag werden Component-Fehler **und** alle
+  Pin-Fehler (Name/Net-Label) gesammelt, Rekursions-Subfehler
+  propagiert, Top-Level-Schleife sammelt über Einträge mit Dedupe;
+  fehlerhafte Einträge bleiben verbatim, übrige werden weiter
+  verarbeitet.
+- **UI** (`schematic-viewer.tsx` + `i18n.ts`): neue Methode
+  `showSimErrors(errors)` — Fehler-Block mit Überschrift
+  `Netlist-Fehler (N)` / `Netlist errors (N)` (i18n-Key
+  `simNetlistErrors` mit `{count}`) + `ul[data-sim-errors]` mit je
+  einem `li[data-sim-error-line]` pro Fehler; rgspice-Fehler
+  (`simulation: …`) bleiben Einzelfehler verbatim (`showSimError`).
+- **Tests** (failing-first, 22 rote Assertions vor Umsetzung):
+  `netlist.spec.ts` (`expectErr` → `string[]`, 7 Call-Sites + neuer
+  `Mehrfehler-Sammlung (Task 39)`-Block: AST-Reihenfolge, Skip+Continue
+  mit Emit-Variante, Einzel-Fehler, Dedupe), `block-extract.spec.ts`
+  (`expectErr` → `string[]` + Task-39-Block: comp.errors-Sammlung, zwei
+  Pin-Fehler pro Eintrag, zwei fehlerhafte Einträge, Cross-Entry-Dedupe),
+  `schematic-viewer.spec.ts` (de/en-Einzelfehler-Liste + zwei
+  Multi-Fehler-Tests de/en mit Fixture: `res` ohne SpiceLine +
+  `unresolved symbol "foo"`).
+- **Verifikation**: `npm run test` 387/387 grün (10 Suites),
+  `npm run build` grün (WASM + Stencil + copy-index); Rust
+  verifikation-only: `cargo clippy --all-targets --message-format=short
+  -q -- -D warnings`, `cargo test -q`, `cargo fmt --all` sauber
+  (keine Rust-Änderungen).
+- **GUI-Evidenz** (echter Browser, `web/www` via `http://localhost:8080`,
+  Sprache de, frisches Profil ohne Bibliothek): `task39-errors.asc` mit
+  zwei unbekannten Symbolen (`bogus`/`F1`, `nada`/`F2`, Status
+  `Symbole: 0/2`) → `.op`-Analyse → Fehler-Block
+  `[data-sim-error]` mit `h3` „Netlist-Fehler (2)" + `ul[data-sim-errors]`
+  mit beiden Fehlern in AST-Reihenfolge (`unresolved symbol "bogus"
+  (instance "F1")`, `unresolved symbol "nada" (instance "F2")`), DOM-
+  verifiziert. Screenshot `task39-01-sim-multi-error.png` (Hinweis: das
+  Modell kann die PNG nicht anzeigen — Zustand per DOM-Abfrage
+  verifiziert).
+- Doku: „Netlist-Generator" (Mehrfehler-Sammlung-Absatz), „Unauflösbare
+  Symbole", „Simulations-Ergebnisfenster" (Fehler-Block-Liste),
+  „Required test cases" (Ab Task 39), „Evidence (GUI-Abnahme)"
+  (task39-01), Changelog — synchron.
+- Task-Datei `39-mehrfehler-netlist-generator.md` mit Abschluss gelöscht.
 
 ### 35 — Parameter-only SpiceLines im Netlist-Generator
 2026-12-03 20:11 — User-Report (2026-12-03): `Netlist-Fehler: SpiceLine has

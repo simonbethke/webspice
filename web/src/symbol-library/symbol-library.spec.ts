@@ -678,7 +678,7 @@ describe('symbol-library (Task 15)', () => {
       expect(load.models.every((m) => m.source === 'my-lib')).toBe(true);
     });
 
-    it('Modell-Matching nur an den vier Orten (Task 32 + Bugfix 2026-12-05): fremde Ordner/Endungen ignoriert', async () => {
+    it('Modell-Matching nur an den dokumentierten Orten (Task 32 + Bugfix 2026-12-05): fremde Ordner/Endungen + ungepaarte `.asc` ignoriert', async () => {
       const dir = dirHandle('my-lib', [
         fileHandle('ok.dio', '.model A D (N=1)'),
         fileHandle('wrong.txt', 'kein Modell'), // Top level: foreign extension (union: only cmp/sub extensions)
@@ -715,6 +715,94 @@ describe('symbol-library (Task 15)', () => {
       const load = await loadLibrary();
       expect(load.models.map((m) => m.name)).toEqual(['std.dio']);
       expect(load.models[0]?.raw).toBe('TOP');
+    });
+
+    it('Paarungs-Regel (Bugfix 2026-12-05): `.asc` + gleichnamiges `.asy` im selben Ordner → Simulations-Modell (Abschnitt 4); Top-Level-Paar zählt auch', async () => {
+      const dir = dirHandle('my-lib', [
+        dirHandle('lib', [
+          dirHandle('sym', [
+            fileHandle('pot_log.asc', 'Version 4\nFLAG 160 48 1'),
+            fileHandle('pot_log.asy', 'POT_LOG'),
+          ]),
+        ]),
+        fileHandle('foo.asc', 'Version 4'), // Top-Level-Paar zählt ebenfalls
+        fileHandle('foo.asy', 'FOO'),
+      ]);
+      const meta = await importFromDirectory(dir as unknown as FileSystemDirectoryHandle);
+
+      expect(meta).toEqual(
+        expect.objectContaining({ total: 4, parsed: 2, skipped: 2, models: 2, schemaVersion: 1 }),
+      );
+
+      const load = await loadLibrary();
+      // Das gepaarte `.asc` wird als Modell erfasst (Key mit Endung,
+      // lowercased); das `.asy` bleibt Symbol.
+      expect(load.models.map((m) => m.name).sort()).toEqual(['foo.asc', 'pot_log.asc']);
+      expect(load.models.find((m) => m.name === 'pot_log.asc')?.raw).toBe('Version 4\nFLAG 160 48 1');
+      expect(load.symbols.map((s) => s.name).sort()).toEqual(['foo', 'pot_log']);
+    });
+
+    it('Paarungs-Regel: case-insensitive (Ordner + Basename): `POT_LOG.ASC` + `pot_log.asy`', async () => {
+      const dir = dirHandle('my-lib', [
+        fileHandle('POT_LOG.ASC', 'Version 4'),
+        fileHandle('pot_log.asy', 'POT_LOG'),
+      ]);
+      const meta = await importFromDirectory(dir as unknown as FileSystemDirectoryHandle);
+
+      expect(meta).toEqual(expect.objectContaining({ total: 2, parsed: 1, skipped: 1, models: 1 }));
+      const load = await loadLibrary();
+      expect(load.models.map((m) => m.name)).toEqual(['pot_log.asc']);
+      expect(load.symbols.map((s) => s.name)).toEqual(['pot_log']);
+    });
+
+    it('Paarungs-Regel: `.asy` in anderem Ordner zählt nicht (Jig-Muster: `examples/jigs/x.asc` + `lib/sym/x.asy`)', async () => {
+      const dir = dirHandle('my-lib', [
+        dirHandle('examples', [dirHandle('jigs', [fileHandle('x.asc', 'Version 4')])]),
+        dirHandle('lib', [dirHandle('sym', [fileHandle('x.asy', 'X')])]),
+      ]);
+      const meta = await importFromDirectory(dir as unknown as FileSystemDirectoryHandle);
+
+      // Ungepaart im selben Ordner → bleibt Plan, kein Modell.
+      expect(meta).toEqual(expect.objectContaining({ total: 2, parsed: 1, skipped: 1, models: 0 }));
+      const load = await loadLibrary();
+      expect(load.models).toEqual([]);
+      expect(load.symbols.map((s) => s.name)).toEqual(['x']);
+    });
+
+    it('Paarungs-Regel: defekter `.asy` (`PARSE_ERROR`) aktiviert das Paar trotzdem (datei-existenzbasiert, nicht parse-basiert)', async () => {
+      const dir = dirHandle('my-lib', [
+        dirHandle('lib', [
+          dirHandle('sym', [
+            fileHandle('pot.asc', 'Version 4'),
+            fileHandle('pot.asy', `PARSE_ERROR: defekte Datei`),
+          ]),
+        ]),
+      ]);
+      const meta = await importFromDirectory(dir as unknown as FileSystemDirectoryHandle);
+
+      expect(meta).toEqual(expect.objectContaining({ total: 2, parsed: 0, skipped: 2, models: 1 }));
+      const load = await loadLibrary();
+      // Modell erfasst (Extraktion lässt den Eintrag später unverändert,
+      // wenn das Symbol fehlt); das defekte Symbol nicht gespeichert.
+      expect(load.models.map((m) => m.name)).toEqual(['pot.asc']);
+      expect(load.symbols).toEqual([]);
+    });
+
+    it('Paarungs-Regel: Kollision `lib/sim/pot.asc` + gepaartes `lib/sym/pot.asc` → späterer Eintrag (Abschnitt 4) gewinnt', async () => {
+      const dir = dirHandle('my-lib', [
+        dirHandle('lib', [
+          dirHandle('sim', [fileHandle('pot.asc', 'LIB_SIM_VARIANTE')]),
+          dirHandle('sym', [
+            fileHandle('pot.asc', 'GEPAARTES_VARIANTE'),
+            fileHandle('pot.asy', 'POT'),
+          ]),
+        ]),
+      ]);
+      await importFromDirectory(dir as unknown as FileSystemDirectoryHandle);
+
+      const load = await loadLibrary();
+      expect(load.models.map((m) => m.name)).toEqual(['pot.asc']);
+      expect(load.models[0]?.raw).toBe('GEPAARTES_VARIANTE');
     });
   });
 
@@ -775,6 +863,20 @@ describe('symbol-library (Task 15)', () => {
       expect(load.symbols.map((s) => s.name)).toEqual(['diode']);
       expect(load.models.map((m) => m.name).sort()).toEqual(['extra.cir', 'mylib.sub', 'standard.dio']);
       expect(load.models.every((m) => m.source === 'korpus.zip')).toBe(true);
+    });
+
+    it('Paarungs-Regel im Zip (Bugfix 2026-12-05): `lib/sym/pot_log.asc` + `lib/sym/pot_log.asy` → Modell (Entry-Pfad)', async () => {
+      const zipBytes = buildZip([
+        { name: 'lib/sym/pot_log.asc', data: ASCII('Version 4\nFLAG 160 48 1'), method: 8 },
+        { name: 'lib/sym/pot_log.asy', data: ASCII('POT_LOG'), method: 8 },
+      ]);
+      const meta = await importFromZip(fileLike('korpus.zip', zipBytes));
+
+      expect(meta).toEqual(expect.objectContaining({ total: 2, parsed: 1, skipped: 1, models: 1 }));
+      const load = await loadLibrary();
+      expect(load.models.map((m) => m.name)).toEqual(['pot_log.asc']);
+      expect(load.models[0]?.raw).toBe('Version 4\nFLAG 160 48 1');
+      expect(load.symbols.map((s) => s.name)).toEqual(['pot_log']);
     });
 
     it('defektes Zip (kein EOCD) → klarer Fehler, vorheriger Zustand bleibt erhalten', async () => {

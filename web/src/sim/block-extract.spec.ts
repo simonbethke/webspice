@@ -83,13 +83,13 @@ function planParser(plans: Map<string, Schematic>): {
 function expectOk(r: BlockExtractResult): Map<string, string> {
   // `=== false` narrowing: the project tsconfig has no `strict`, and TS
   // only narrows discriminated unions via equality without `strictNullChecks`.
-  expect(r.ok === false ? `unexpected error: ${r.error}` : '').toBe('');
+  expect(r.ok === false ? `unexpected error: ${r.errors.join(' | ')}` : '').toBe('');
   return r.ok === true ? r.models : new Map();
 }
 
-function expectErr(r: BlockExtractResult): string {
+function expectErr(r: BlockExtractResult): string[] {
   expect(r.ok).toBe(false);
-  return r.ok === true ? '' : r.error;
+  return r.ok === true ? [] : r.errors;
 }
 
 // ---------------------------------------------------------------------------
@@ -248,9 +248,9 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
       const raw = 'Version 4\n';
       const models = new Map<string, string>([['blk.asc', raw]]);
       const { parse } = planParser(new Map([[raw, ast({ flags: baseFlags })]]));
-      expect(expectErr(extractBlockSubckts(models, symbols, parse))).toBe(
+      expect(expectErr(extractBlockSubckts(models, symbols, parse))).toEqual([
         `block subcircuit 'blk' pin 2 has no name`,
-      );
+      ]);
     });
 
     it('Fallback: Pin ohne `PinName`-Property, aber mit `name`-Feld → Name wird genutzt', () => {
@@ -284,12 +284,12 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
       const models = new Map<string, string>([['blk2.asc', raw]]);
       // Nur FLAG `1` im Plan → `Z` hat kein Label.
       const { parse } = planParser(new Map([[raw, ast({ flags: [{ x: 0, y: 0, name: '1' }] })]]));
-      expect(expectErr(extractBlockSubckts(models, symbols, parse))).toBe(
+      expect(expectErr(extractBlockSubckts(models, symbols, parse))).toEqual([
         `block subcircuit 'blk2' pin 2 has no net label 'Z'`,
-      );
+      ]);
     });
 
-    it('Pin-Name-Match ist case-insensitiv (Pin `A` ↔ FLAG `a`)', () => {
+    it('Pin-Name-Match ist case-insensitiv (Pin `A` ↔ FLAG `a`) → Port = gematchter FLAG-Name `a`', () => {
       const symbols = new Map<string, AsySymbol>([
         [
           'blk3',
@@ -305,7 +305,40 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
         new Map([[raw, ast({ flags: [{ x: 0, y: 0, name: 'a' }, { x: 50, y: 0, name: 'b' }] })]]),
       );
       const out = expectOk(extractBlockSubckts(models, symbols, parse));
-      expect(out.get('blk3.asc')).toBe('.subckt blk3 A B\n.ends blk3');
+      // Ports = die gesanitizten FLAG-Namen (rgspice-Knotennamen sind
+      // case-sensitiv → der rohe Pin-Name `A` wäre falsch).
+      expect(out.get('blk3.asc')).toBe('.subckt blk3 a b\n.ends blk3');
+    });
+  });
+
+  describe('`+`/`-`-FLAGs (fuse2-Muster) → gesanitizte Ports', () => {
+    // Plan wie `fuse2.asc`: Resistor zwischen FLAG `+` und FLAG `-`.
+    const FUSE2_RAW = 'Version 4\nSHEET 1 880 680\n';
+    const FUSE2_AST = ast({
+      flags: [
+        { x: 100, y: 64, name: '+' },
+        { x: 150, y: 64, name: '-' },
+      ],
+      symbols: [sym('res', 100, 64, 'R0', { InstName: 'R1', SpiceLine: 'R? 0 0 1k' })],
+    });
+    const symbols = new Map<string, AsySymbol>([
+      ['res', asy([pin(0, 0), pin(50, 0)])],
+      [
+        'fuse2',
+        asy([
+          pin(0, 0, { PinName: '+', SpiceOrder: '1' }),
+          pin(0, 50, { PinName: '-', SpiceOrder: '2' }),
+        ]),
+      ],
+    ]);
+
+    it('Pins `+`(1)/`-`(2) → `.subckt fuse2 _2b _2d` + Körperzeile + `.ends`', () => {
+      const models = new Map<string, string>([['fuse2.asc', FUSE2_RAW]]);
+      const { parse } = planParser(new Map([[FUSE2_RAW, FUSE2_AST]]));
+      const out = expectOk(extractBlockSubckts(models, symbols, parse));
+      expect(out.get('fuse2.asc')).toBe(
+        ['.subckt fuse2 _2b _2d', 'R1 _2b _2d 1k', '.ends fuse2'].join('\n'),
+      );
     });
   });
 
@@ -443,7 +476,102 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
         ['b.asc', B_RAW],
       ]);
       const { parse } = planParser(plans);
-      expect(expectErr(extractBlockSubckts(models, symbols, parse))).toBe(`recursive block 'a'`);
+      expect(expectErr(extractBlockSubckts(models, symbols, parse))).toEqual([`recursive block 'a'`]);
+    });
+  });
+
+  describe('Mehrfehler-Sammlung (Task 39)', () => {
+    it('Sammelt mehrere Generator-Fehler eines Block-Plans (comp.errors)', () => {
+      const symbols = new Map<string, AsySymbol>([
+        ['blk5', asy([pin(0, 0, { PinName: '1', SpiceOrder: '1' })], { SpiceLine: 'K=1' })],
+      ]);
+      const raw = 'Version 4\n';
+      const models = new Map<string, string>([['blk5.asc', raw]]);
+      const plan = ast({
+        flags: [{ x: 0, y: 0, name: '1' }],
+        symbols: [
+          sym('foo', 100, 100, 'R0', { InstName: 'F1' }),
+          sym('bar', 200, 100, 'R0', { InstName: 'B1' }),
+        ],
+      });
+      const { parse } = planParser(new Map([[raw, plan]]));
+      expect(expectErr(extractBlockSubckts(models, symbols, parse))).toEqual([
+        'unresolved symbol "foo" (instance "F1")',
+        'unresolved symbol "bar" (instance "B1")',
+      ]);
+    });
+
+    it('Sammelt mehrere Pin-Fehler eines Eintrags (Reihenfolge: pinOrder)', () => {
+      const symbols = new Map<string, AsySymbol>([
+        [
+          'blk4',
+          asy([
+            pin(0, 0, { PinName: '1', SpiceOrder: '1' }),
+            pin(50, 0, { SpiceOrder: '2' }), // kein PinName, kein name
+            pin(100, 0, { PinName: 'Z', SpiceOrder: '3' }), // kein Net-Label
+          ]),
+        ],
+      ]);
+      const raw = 'Version 4\n';
+      const models = new Map<string, string>([['blk4.asc', raw]]);
+      // Nur FLAG `1` im Plan → Pin 3 (`Z`) hat kein Label.
+      const { parse } = planParser(new Map([[raw, ast({ flags: [{ x: 0, y: 0, name: '1' }] })]]));
+      expect(expectErr(extractBlockSubckts(models, symbols, parse))).toEqual([
+        `block subcircuit 'blk4' pin 2 has no name`,
+        `block subcircuit 'blk4' pin 3 has no net label 'Z'`,
+      ]);
+    });
+
+    it('Sammelt Fehler über mehrere Einträge (alle werden verarbeitet)', () => {
+      const symbols = new Map<string, AsySymbol>([
+        ['bad1', asy([pin(0, 0, { SpiceOrder: '1' })])], // kein Name
+        ['bad2', asy([pin(0, 0, { PinName: 'X', SpiceOrder: '1' })])], // kein Label
+      ]);
+      const raw1 = 'Version 4\n';
+      const raw2 = 'Version 4\nSHEET 2 880 680\n';
+      const models = new Map<string, string>([
+        ['bad1.asc', raw1],
+        ['bad2.asc', raw2],
+      ]);
+      const { parse } = planParser(
+        new Map([
+          [raw1, ast({ flags: [] })],
+          [raw2, ast({ flags: [] })],
+        ]),
+      );
+      expect(expectErr(extractBlockSubckts(models, symbols, parse))).toEqual([
+        `block subcircuit 'bad1' pin 1 has no name`,
+        `block subcircuit 'bad2' pin 1 has no net label 'X'`,
+      ]);
+    });
+
+    it('Dedupliziert identische Fehler über Einträge hinweg', () => {
+      const blk = () =>
+        asy([pin(0, 0, { PinName: '1', SpiceOrder: '1' })], { SpiceLine: 'K=1' });
+      const symbols = new Map<string, AsySymbol>([
+        ['e1', blk()],
+        ['e2', blk()],
+      ]);
+      const raw1 = 'Version 4\n';
+      const raw2 = 'Version 4\nSHEET 2 880 680\n';
+      const badPlan = (): Schematic =>
+        ast({
+          flags: [{ x: 0, y: 0, name: '1' }],
+          symbols: [sym('foo', 100, 100, 'R0', { InstName: 'F1' })],
+        });
+      const models = new Map<string, string>([
+        ['e1.asc', raw1],
+        ['e2.asc', raw2],
+      ]);
+      const { parse } = planParser(
+        new Map([
+          [raw1, badPlan()],
+          [raw2, badPlan()],
+        ]),
+      );
+      expect(expectErr(extractBlockSubckts(models, symbols, parse))).toEqual([
+        'unresolved symbol "foo" (instance "F1")',
+      ]);
     });
   });
 });

@@ -11,8 +11,10 @@
 import type { AsyPin, AsySymbol, Schematic, Symbol, Wire } from '../types/ast';
 import { symbolLookupKey, toWorld } from '../render/render';
 
-/** Generator result: netlist text or stable English error message. */
-export type NetlistResult = { ok: true; netlist: string } | { ok: false; error: string };
+/** Generator result: netlist text or the collected error messages
+ *  (Task 39: all errors, AST order, deduplicated; docs
+ *  „Netlist-Generator" → „Mehrfehler-Sammlung (Task 39)"). */
+export type NetlistResult = { ok: true; netlist: string } | { ok: false; errors: string[] };
 
 /** Union-Find over world-coordinate points (key `x:y`, exact/integer). */
 class UnionFind {
@@ -125,6 +127,14 @@ function lookupModel(
 }
 
 /**
+ * Non-`.op` analysis directives, silently dropped by the generator
+ * (docs „Netlist-Generator" → „`.op`-Synthese"): rgspice S1 supports
+ * `.op` only, so a passed-through `!.tran …` would fail downstream
+ * (`unsupported statement '.tran'`). Compared case-insensitively.
+ */
+const NON_OP_ANALYSES = new Set(['.tran', '.ac', '.dc', '.noise', '.tf']);
+
+/**
  * Subcircuit deduplication (docs „Netlist-Generator" → „Subckt-Deduplizierung"):
  * discards `.subckt` blocks whose name has already appeared — first definition wins.
  * A block spans from the `.subckt` line to the corresponding `.ends` (inclusive);
@@ -234,6 +244,29 @@ export interface Nets {
   readonly flagNames: string[];
 }
 
+/**
+ * Maps characters outside rgspice's legal node-name set
+ * `[A-Za-z0-9_.]` to `_` + hex code point (injective; e. g. `+` →
+ * `_2b`, `-` → `_2d`, `+5V` → `_2b5V`). LTspice keeps illegal
+ * characters verbatim as net names (verified via `-netlist` probe),
+ * but rgspice rejects them — legal characters pass through unchanged.
+ * Docs „Netlist-Generator" → Net-Namen. Shared with `block-extract.ts`
+ * (docs „Hierarchie (Block-Symbole)" → Ports).
+ */
+export function sanitizeNetName(raw: string): string {
+  let out = '';
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (/[A-Za-z0-9_.]/.test(ch)) {
+      out += ch;
+    } else {
+      const cp = raw.codePointAt(i);
+      out += cp === undefined ? '_' : `_${cp.toString(16).padStart(2, '0')}`;
+    }
+  }
+  return out;
+}
+
 /** Builds the net machinery from a schematic (docs „Netlist-Generator"). */
 export function netsFromAst(ast: Schematic): Nets {
   const uf = new UnionFind();
@@ -260,9 +293,7 @@ export function netsFromAst(ast: Schematic): Nets {
     const root = uf.find(pointKey(f.x, f.y));
     const trimmed = f.name.trim();
     if (trimmed === '') continue;
-    const sanitized =
-      trimmed === '0' ? '0' : trimmed.replace(/[^A-Za-z0-9_.]/g, '');
-    if (sanitized === '') continue;
+    const sanitized = sanitizeNetName(trimmed);
     if (rootToName.has(root) || nameToRoot.has(sanitized)) continue;
     nameToRoot.set(sanitized, root);
     rootToName.set(root, sanitized);
@@ -293,10 +324,11 @@ export function netsFromAst(ast: Schematic): Nets {
 }
 
 /** Component-lines result: emitted lines + referenced subckt names,
- *  or a stable English error message. */
+ *  or the collected error messages (Task 39, docs „Netlist-Generator"
+ *  → „Mehrfehler-Sammlung (Task 39)"). */
 export type ComponentLinesResult =
   | { ok: true; lines: string[]; referenced: Set<string> }
-  | { ok: false; error: string };
+  | { ok: false; errors: string[] };
 
 /**
  * Emits the component lines of a schematic in AST order (docs
@@ -305,6 +337,9 @@ export type ComponentLinesResult =
  * `generateNetlist` and `block-extract.ts` (docs „Hierarchie
  * (Block-Symbole)" → „Körper": dieselben Regeln wie „Netlist-Generator").
  * `referenced` collects the subckt names of block-symbol X lines.
+ * Errors (Task 39): collected instead of fail-fast — the affected
+ * instance line is skipped (no partial line), the loop continues with
+ * the next instance; messages unchanged, AST order, deduplicated.
  */
 export function emitComponentLines(
   ast: Schematic,
@@ -313,6 +348,12 @@ export function emitComponentLines(
 ): ComponentLinesResult {
   const lines: string[] = [];
   const referenced = new Set<string>();
+  /** Collected error messages (Task 39); deduplicated, AST order. */
+  const errors: string[] = [];
+  /** Collect one error (skip the instance line, continue with the next). */
+  const fail = (message: string): void => {
+    if (!errors.includes(message)) errors.push(message);
+  };
   /** Node names of the pins in `pinOrder()` order (synthesis/Task 35). */
   const nodesFor = (inst: Symbol, asy: AsySymbol): string[] =>
     pinOrder(asy.pins).map((k) => {
@@ -331,25 +372,38 @@ export function emitComponentLines(
     const asy =
       symbols.get(s.name) ?? symbols.get(symbolLookupKey(s.name).toLowerCase());
     if (asy === undefined) {
-      return {
-        ok: false,
-        error: `unresolved symbol "${s.name}" (instance "${instOf(s) || s.name}")`,
-      };
+      fail(`unresolved symbol "${s.name}" (instance "${instOf(s) || s.name}")`);
+      continue;
     }
     if (asy.pins.length === 0) continue; // decorative symbol, no pins
     const spiceLine = s.attributes['SpiceLine'] ?? asy.properties['SpiceLine'];
     if (spiceLine === undefined || spiceLine.trim() === '') {
-      // Synthesis (Task 34, LTspice-like): InstName + node references
+      // Synthesis (Task 34, LTspice-like): device token + node references
       // (pin order) + Value (missing in both sources → without
       // value token, then SPICE error downstream, no generator error).
       const inst = instOf(s).trim();
       if (inst === '') {
-        return {
-          ok: false,
-          error: `SpiceLine requires an InstName for instance (symbol "${s.name}")`,
-        };
+        fail(`SpiceLine requires an InstName for instance (symbol "${s.name}")`);
+        continue;
       }
-      lines.push([inst, ...nodesFor(s, asy), ...valueTokens(s, asy)].join(' '));
+      // Device token from the `.asy` Prefix (Task 37; LTspice ground
+      // truth via `-netlist` probe 2026-12-05): the prefix is prepended
+      // unconditionally to the verbatim InstName (`V1a` + X → `XV1a`,
+      // `X9` → `XX9`). X → subcircuit line (name = Value, `referenced`
+      // like the Task-35 block handling); J → JFET line (rgspice R8;
+      // divergence from LTspice documented: the only `Prefix J` symbol
+      // is the jumper/wire, which LTspice nets together — follow-up);
+      // missing/other → InstName verbatim (unchanged).
+      const prefix = (asy.properties['Prefix'] ?? '').trim();
+      const vt = valueTokens(s, asy);
+      if (prefix === 'X') {
+        if (vt.length > 0) referenced.add(vt[0]);
+        lines.push(['X' + inst, ...nodesFor(s, asy), ...vt].join(' '));
+      } else if (prefix === 'J') {
+        lines.push(['J' + inst, ...nodesFor(s, asy), ...vt].join(' '));
+      } else {
+        lines.push([inst, ...nodesFor(s, asy), ...vt].join(' '));
+      }
       continue;
     }
     const tokens = spiceLine.trim().split(/\s+/).filter((t) => t !== '');
@@ -357,10 +411,8 @@ export function emitComponentLines(
     if (deviceToken.includes('?')) {
       const inst = instOf(s);
       if (inst === '') {
-        return {
-          ok: false,
-          error: `SpiceLine requires an InstName for instance (symbol "${s.name}")`,
-        };
+        fail(`SpiceLine requires an InstName for instance (symbol "${s.name}")`);
+        continue;
       }
       // LTspice semantics: the entire first token (e. g. `R?`) is replaced by
       // the instance name (`R1`), not just the `?`.
@@ -370,10 +422,8 @@ export function emitComponentLines(
       // token is a `key=value` parameter.
       const inst = instOf(s).trim();
       if (inst === '') {
-        return {
-          ok: false,
-          error: `SpiceLine requires an InstName for instance (symbol "${s.name}")`,
-        };
+        fail(`SpiceLine requires an InstName for instance (symbol "${s.name}")`);
+        continue;
       }
       const nodeNames = nodesFor(s, asy);
       const asyLine = (asy.properties['SpiceLine'] ?? '').trim();
@@ -407,12 +457,12 @@ export function emitComponentLines(
     }
     const rest = tokens.slice(1);
     if (rest.length < asy.pins.length) {
-      return {
-        ok: false,
-        error: `SpiceLine has fewer node references than pins for instance "${
+      fail(
+        `SpiceLine has fewer node references than pins for instance "${
           instOf(s) || deviceToken
         }"`,
-      };
+      );
+      continue;
     }
     const nodeNames = rest.map((t, k) => {
       if (k >= asy.pins.length) return t; // parameters (e. g. value) verbatim
@@ -422,6 +472,7 @@ export function emitComponentLines(
     });
     lines.push([deviceToken, ...nodeNames].join(' '));
   }
+  if (errors.length > 0) return { ok: false, errors };
   return { ok: true, lines, referenced };
 }
 
@@ -446,7 +497,10 @@ export function emitComponentLines(
  *   line (schematic TEXTs and inlined model content, recursively) loses
  *   everything from the first unquoted `;` (LTspice end-of-line comment;
  *   docs „Netlist-Generator" → „Kommentar-Stripping"), lines empty after
- *   stripping are dropped; include
+ *   stripping are dropped; non-`.op` analysis directives (`.tran`/`.ac`/
+ *   `.dc`/`.noise`/`.tf`, first token case-insensitive) are silently
+ *   dropped (docs „Netlist-Generator" → „`.op`-Synthese"); `K`
+ *   mutual-inductance lines pass through verbatim (rgspice R11, task 38); include
  *   directives (`.include`/`.inc`/`.lib`) are expanded inline from
  *   `models` (docs „Simulation (Task 33)" → „Datei-Einbindung");
  *   duplicate `.subckt` blocks are dropped (first definition wins;
@@ -466,7 +520,7 @@ export function generateNetlist(
 
   // --- Component lines (AST order; shared emitter) -----------------------
   const comp = emitComponentLines(ast, symbols, nets);
-  if (comp.ok === false) return { ok: false, error: comp.error };
+  if (comp.ok === false) return { ok: false, errors: comp.errors };
   const lines = comp.lines;
   /** Subckt names referenced by X lines (auto-resolution from `models`,
    *  docs „Netlist-Generator" → „Subckt-Auflösung aus Modellen"). */
@@ -486,6 +540,12 @@ export function generateNetlist(
     // the cleaned line; a pure comment line drops out entirely.
     const stripped = stripSpiceComment(text).trim();
     if (stripped === '') return;
+    // Non-`.op` analysis directives are silently dropped (docs
+    // „Netlist-Generator" → „`.op`-Synthese"); the check runs here
+    // so inlined model-file content goes through the same filter.
+    // `K` lines pass through verbatim (rgspice R11, task 38).
+    const firstToken = (stripped.split(/\s+/)[0] ?? '').toLowerCase();
+    if (NON_OP_ANALYSES.has(firstToken)) return;
     const file = includeFilename(stripped);
     if (file !== null) {
       const key = file.toLowerCase();

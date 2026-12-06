@@ -8,7 +8,7 @@
  */
 
 import { AsyPin, AsySymbol, Orientation, Schematic, Symbol, TextDirective } from '../types/ast';
-import { generateNetlist, NetlistResult } from './netlist';
+import { generateNetlist, NetlistResult, sanitizeNetName } from './netlist';
 
 // ---------------------------------------------------------------------------
 // Builder helpers (synthetic data)
@@ -119,9 +119,9 @@ function expectOk(r: NetlistResult): string {
   return r.ok ? r.netlist : '';
 }
 
-function expectErr(r: NetlistResult): string {
+function expectErr(r: NetlistResult): string[] {
   expect(r.ok).toBe(false);
-  return r.ok === true ? '' : r.error;
+  return r.ok === true ? [] : r.errors;
 }
 
 // ---------------------------------------------------------------------------
@@ -165,11 +165,11 @@ describe('netlist.ts (Task 33)', () => {
       expect(nl).toBe('R1 1 0 1k\n.op');
     });
 
-    it('`!.tran 0 1m` → unverändert übernommen (kein Generator-Fehler), `.op` zusätzlich angehängt', () => {
+    it('`!.tran 0 1m` → stillschweigend verworfen (Analysen-Filter), `.op` angehängt', () => {
       const astRef = singleRes();
       astRef.texts = [cmd('!.tran 0 1m')];
       const nl = expectOk(generateNetlist(astRef, lib()));
-      expect(nl).toBe('R1 1 0 1k\n.tran 0 1m\n.op');
+      expect(nl).toBe('R1 1 0 1k\n.op');
     });
 
     it('nicht-Kommando-TEXT wird ignoriert', () => {
@@ -177,6 +177,58 @@ describe('netlist.ts (Task 33)', () => {
       astRef.texts = [{ x: 0, y: 0, align: 'Left', size: 1, is_command: false, text: '.op' }];
       const nl = expectOk(generateNetlist(astRef, lib()));
       expect(nl).toBe('R1 1 0 1k\n.op');
+    });
+  });
+
+  describe('Analysen-Filter (K-Zeilen durchlassen, Task 38)', () => {
+    function withTexts(texts: TextDirective[]): Schematic {
+      const a = singleRes();
+      a.texts = texts;
+      return a;
+    }
+
+    it('.ac/.dc/.noise/.tf-Direktiven werden verworfen, `.op` angehängt', () => {
+      const nl = expectOk(
+        generateNetlist(
+          withTexts([cmd('!.ac 1 100'), cmd('!.dc V1 0 5'), cmd('!.noise V1'), cmd('!.tf V1')]),
+          lib(),
+        ),
+      );
+      expect(nl).toBe('R1 1 0 1k\n.op');
+    });
+
+    it('Filter ist case-insensitiv (`.TRAN`, `.Ac`)', () => {
+      const nl = expectOk(
+        generateNetlist(withTexts([cmd('!.TRAN 0 1m'), cmd('!.Ac 1 100')]), lib()),
+      );
+      expect(nl).toBe('R1 1 0 1k\n.op');
+    });
+
+    it('Nicht-Analysen-Direktiven bleiben unberührt (`.param`, `.op`, unauflösbarer Include)', () => {
+      const nl = expectOk(
+        generateNetlist(
+          withTexts([cmd('!.param X=5'), cmd('!.op'), cmd('!.inc missing.lib')]),
+          lib(),
+        ),
+      );
+      expect(nl).toBe('R1 1 0 1k\n.param X=5\n.op\n.inc missing.lib');
+    });
+
+    it('`K`-Zeilen gehen durch (rgspice R11, Task 38), bloßes `k` ebenfalls', () => {
+      const nl = expectOk(
+        generateNetlist(withTexts([cmd('!K1 L1 L2 1'), cmd('!k2 L1 L2 1')]), lib()),
+      );
+      expect(nl).toBe('R1 1 0 1k\nK1 L1 L2 1\nk2 L1 L2 1\n.op');
+      const bare = expectOk(generateNetlist(withTexts([cmd('!k')]), lib()));
+      expect(bare).toBe('R1 1 0 1k\nk\n.op');
+    });
+
+    it('Nicht-`.op`-Filter gilt für eingebettete Modelldatei-Inhalte, `K` geht durch', () => {
+      const m = new Map([['m.lib', '.tran 0 1m\nK1 L1 L2 1\n.model N1 NPN']]);
+      const nl = expectOk(
+        generateNetlist(withTexts([cmd('!.lib m.lib')]), lib(), m),
+      );
+      expect(nl).toBe('R1 1 0 1k\nK1 L1 L2 1\n.model N1 NPN\n.op');
     });
   });
 
@@ -190,8 +242,8 @@ describe('netlist.ts (Task 33)', () => {
 
     it('`?` ohne InstName-Attribut → Fehler', () => {
       const astRef = singleRes('res', { SpiceLine: 'R? 0 0 1k' });
-      const err = expectErr(generateNetlist(astRef, lib()));
-      expect(err).toBe('SpiceLine requires an InstName for instance (symbol "res")');
+      const errors = expectErr(generateNetlist(astRef, lib()));
+      expect(errors).toEqual(['SpiceLine requires an InstName for instance (symbol "res")']);
     });
 
     it('kein `?` → Zeile unverändert (Namen bleiben, Knoten-Tokens werden gemappt)', () => {
@@ -215,8 +267,8 @@ describe('netlist.ts (Task 33)', () => {
 
     it('weniger Knoten-Tokens (nach Namenseintrag) als Pins → Fehler', () => {
       const astRef = singleRes('res', { InstName: 'R1', SpiceLine: 'R1 0' });
-      const err = expectErr(generateNetlist(astRef, lib()));
-      expect(err).toBe('SpiceLine has fewer node references than pins for instance "R1"');
+      const errors = expectErr(generateNetlist(astRef, lib()));
+      expect(errors).toEqual(['SpiceLine has fewer node references than pins for instance "R1"']);
     });
 
     it('Parameter nach den Pin-Tokens bleiben verbatim (`5` bei `V1 1 0 5`)', () => {
@@ -257,8 +309,8 @@ describe('netlist.ts (Task 33)', () => {
     it('fehlendes InstName im Synthese-Pfad → Fehler (wie der `?`-Fall)', () => {
       const astRef = singleRes('res', { Value: '2k' });
       const symbols = new Map<string, AsySymbol>([['res', hAsy()]]);
-      const err = expectErr(generateNetlist(astRef, symbols));
-      expect(err).toBe('SpiceLine requires an InstName for instance (symbol "res")');
+      const errors = expectErr(generateNetlist(astRef, symbols));
+      expect(errors).toEqual(['SpiceLine requires an InstName for instance (symbol "res")']);
     });
 
     it('Knoten in SpiceOrder-Reihenfolge (stabiles Sortieren nach numerischem Wert)', () => {
@@ -365,8 +417,8 @@ describe('netlist.ts (Task 33)', () => {
     });
 
     it('Block-Symbol ohne InstName → Fehler', () => {
-      const err = expectErr(generateNetlist(potPlan({}), potLib()));
-      expect(err).toBe('SpiceLine requires an InstName for instance (symbol "pot")');
+      const errors = expectErr(generateNetlist(potPlan({}), potLib()));
+      expect(errors).toEqual(['SpiceLine requires an InstName for instance (symbol "pot")']);
     });
 
     it('Prefix X + Value (capmeter, 5 Pins) → Name = Value, Tokens verbatim (µ verbatim)', () => {
@@ -428,6 +480,138 @@ describe('netlist.ts (Task 33)', () => {
         generateNetlist(singleRes('ind', { InstName: 'L4', SpiceLine: 'Rser=100' }), symbols),
       );
       expect(nl.split('\n')[0]).toBe('L4 1 0 Rser=100');
+    });
+  });
+
+  describe('Prefix-basierte Synthese (Task 37)', () => {
+    /** 3-pin `AsySymbol` like `triode` (Plate/Grid/Cathode), pins horizontal. */
+    function triodeAsy(properties: Record<string, string> = {}): AsySymbol {
+      return {
+        version: '4',
+        symbolType: 'CELL',
+        properties,
+        windows: [],
+        graphics: [],
+        texts: [],
+        pins: [
+          pin(0, 0, { SpiceOrder: '1' }),
+          pin(10, 0, { SpiceOrder: '2' }),
+          pin(20, 0, { SpiceOrder: '3' }),
+        ],
+      };
+    }
+
+    /** Triode plan: symbol at (100,100)/R0, FLAGs under the three pins. */
+    function triodePlan(
+      name: string,
+      attributes: Record<string, string>,
+    ): Schematic {
+      return ast({
+        flags: [
+          { x: 100, y: 100, name: 'P' },
+          { x: 110, y: 100, name: 'G' },
+          { x: 120, y: 100, name: 'K' },
+        ],
+        symbols: [sym(name, 100, 100, 'R0', attributes)],
+      });
+    }
+
+    it('`Prefix X` + `InstName V1a` + `Value 12AX7` → `XV1a … 12AX7` (Value = Subcircuit-Name)', () => {
+      const symbols = new Map<string, AsySymbol>([
+        ['triode', triodeAsy({ Prefix: 'X', Value: 'Triode' })],
+      ]);
+      const nl = expectOk(
+        generateNetlist(triodePlan('triode', { InstName: 'V1a', Value: '12AX7' }), symbols),
+      );
+      expect(nl.split('\n')[0]).toBe('XV1a P G K 12AX7');
+    });
+
+    it('`Prefix X`: Präfix unbedingt vor InstName, der schon mit `X` beginnt (`X9` → `XX9`; Probe-Ground-Truth)', () => {
+      const symbols = new Map<string, AsySymbol>([
+        ['triode', triodeAsy({ Prefix: 'X', Value: 'Triode' })],
+      ]);
+      const nl = expectOk(
+        generateNetlist(triodePlan('triode', { InstName: 'X9', Value: '12AX7' }), symbols),
+      );
+      expect(nl.split('\n')[0]).toBe('XX9 P G K 12AX7');
+    });
+
+    it('`Prefix X` ohne `Value` → kein Name-Token, kein Generator-Fehler', () => {
+      const symbols = new Map<string, AsySymbol>([
+        ['triode', triodeAsy({ Prefix: 'X' })],
+      ]);
+      const nl = expectOk(generateNetlist(triodePlan('triode', { InstName: 'V1a' }), symbols));
+      expect(nl.split('\n')[0]).toBe('XV1a P G K');
+    });
+
+    it('`Prefix X`: Value-Fallback auf `.asy`-Property (ohne Instanz-Attribut) → `… Triode`', () => {
+      const symbols = new Map<string, AsySymbol>([
+        ['triode', triodeAsy({ Prefix: 'X', Value: 'Triode' })],
+      ]);
+      const nl = expectOk(generateNetlist(triodePlan('triode', { InstName: 'V1a' }), symbols));
+      expect(nl.split('\n')[0]).toBe('XV1a P G K Triode');
+    });
+
+    it('`Prefix X` (Synthese, ohne SpiceLine): Value lands in `referenced` → Subckt aus Modellen aufgelöst', () => {
+      const symbols = new Map<string, AsySymbol>([
+        ['triode', triodeAsy({ Prefix: 'X', Value: 'Triode' })],
+      ]);
+      const m = new Map<string, string>([
+        ['tubes.lib', '.subckt 12AX7 P G K\nE1 P 0 K 0 100\n.ends 12AX7'],
+      ]);
+      const nl = expectOk(
+        generateNetlist(
+          triodePlan('triode', { InstName: 'V1a', Value: '12AX7' }),
+          symbols,
+          m,
+        ),
+      );
+      expect(nl).toBe(
+        'XV1a P G K 12AX7\n.subckt 12AX7 P G K\nE1 P 0 K 0 100\n.ends 12AX7\n.op',
+      );
+    });
+
+    it('`Prefix J` (Jumper, 2 Pins, ohne Value) → `JW1 1 0`', () => {
+      const symbols = new Map<string, AsySymbol>([
+        ['jumper', hAsy({ Prefix: 'J' })],
+      ]);
+      const nl = expectOk(
+        generateNetlist(singleRes('jumper', { InstName: 'W1' }), symbols),
+      );
+      expect(nl.split('\n')[0]).toBe('JW1 1 0');
+    });
+
+    it('ohne `Prefix` → unverändert: InstName verbatim (`V1a P G K 12AX7`)', () => {
+      const symbols = new Map<string, AsySymbol>([
+        ['triode', triodeAsy({ Value: 'Triode' })],
+      ]);
+      const nl = expectOk(
+        generateNetlist(triodePlan('triode', { InstName: 'V1a', Value: '12AX7' }), symbols),
+      );
+      expect(nl.split('\n')[0]).toBe('V1a P G K 12AX7');
+    });
+
+    it('sonstiger `Prefix` (z. B. `Q`) → unverändert: InstName verbatim', () => {
+      const symbols = new Map<string, AsySymbol>([
+        ['triode', triodeAsy({ Prefix: 'Q', Value: 'Triode' })],
+      ]);
+      const nl = expectOk(
+        generateNetlist(triodePlan('triode', { InstName: 'V1a', Value: '12AX7' }), symbols),
+      );
+      expect(nl.split('\n')[0]).toBe('V1a P G K 12AX7');
+    });
+
+    it('Lumex-nahes Fixture: `SYMBOL Misc\\triode` (Basisname-Lookup `triode`) → `XV1a … 12AX7`', () => {
+      const symbols = new Map<string, AsySymbol>([
+        ['triode', triodeAsy({ Prefix: 'X', Value: 'Triode' })],
+      ]);
+      const nl = expectOk(
+        generateNetlist(
+          triodePlan('Misc\\\\triode', { InstName: 'V1a', Value: '12AX7' }),
+          symbols,
+        ),
+      );
+      expect(nl.split('\n')[0]).toBe('XV1a P G K 12AX7');
     });
   });
 
@@ -510,7 +694,7 @@ describe('netlist.ts (Task 33)', () => {
       expect(nl).toBe('R1 x 1 1k\nR2 2 3 1k\n.op');
     });
 
-    it('FLAG-Namen werden auf `[A-Za-z0-9_.]` beschränkt; bleibt nichts → unbeschriftet (auto-nummeriert)', () => {
+    it('illegale Zeichen in FLAG-Namen werden gemappt (`_`+Hex-Codepunkt, injektiv)', () => {
       const astRef = ast({
         flags: [
           { x: 100, y: 100, name: 'a b!' },
@@ -519,22 +703,49 @@ describe('netlist.ts (Task 33)', () => {
         symbols: [sym('res', 100, 100, 'R0', { InstName: 'R1', SpiceLine: 'R? 0 0 1k' })],
       });
       const nl = expectOk(generateNetlist(astRef, lib()));
-      // `a b!` → `ab`; `---` → empty → auto `1` (reserved: `ab`, `0`).
-      expect(nl.split('\n')[0]).toBe('R1 ab 1 1k');
+      // `a b!` → `a_20b_21` (Space 0x20, `!` 0x21); `---` → `_2d_2d_2d`.
+      expect(nl.split('\n')[0]).toBe('R1 a_20b_21 _2d_2d_2d 1k');
+    });
+
+    it('FLAGs `+`/`-` (fuse2-Muster) → Knotennamen `_2b`/`_2d` (rgspice-legal)', () => {
+      const astRef = ast({
+        flags: [
+          { x: 100, y: 100, name: '+' },
+          { x: 150, y: 100, name: '-' },
+        ],
+        symbols: [sym('res', 100, 100, 'R0', { InstName: 'R1', SpiceLine: 'R? 0 0 1k' })],
+      });
+      const nl = expectOk(generateNetlist(astRef, lib()));
+      expect(nl.split('\n')[0]).toBe('R1 _2b _2d 1k');
+    });
+  });
+
+  describe('sanitizeNetName (Bugfix 2026-12-05, docs „Netlist-Generator" → Net-Namen)', () => {
+    it('legale Zeichen bleiben unverändert', () => {
+      expect(sanitizeNetName('out1')).toBe('out1');
+      expect(sanitizeNetName('N_1.2')).toBe('N_1.2');
+      expect(sanitizeNetName('0')).toBe('0');
+    });
+
+    it('illegale Zeichen → `_`+Hex-Codepunkt (injektiv)', () => {
+      expect(sanitizeNetName('+')).toBe('_2b');
+      expect(sanitizeNetName('-')).toBe('_2d');
+      expect(sanitizeNetName('+5V')).toBe('_2b5V');
+      expect(sanitizeNetName('a b!')).toBe('a_20b_21');
     });
   });
 
   describe('Symbol-Auflösung', () => {
     it('unauflösbares Symbol (nicht in `symbols`) → Fehler mit Instanznamen', () => {
       const astRef = singleRes('foo', { InstName: 'F1', SpiceLine: 'F? 0 0 1' });
-      const err = expectErr(generateNetlist(astRef, lib()));
-      expect(err).toBe('unresolved symbol "foo" (instance "F1")');
+      const errors = expectErr(generateNetlist(astRef, lib()));
+      expect(errors).toEqual(['unresolved symbol "foo" (instance "F1")']);
     });
 
     it('unauflösbares Symbol ohne InstName → Instanzname = Symbolname', () => {
       const astRef = singleRes('foo', { SpiceLine: 'F? 0 0 1' });
-      const err = expectErr(generateNetlist(astRef, lib()));
-      expect(err).toBe('unresolved symbol "foo" (instance "foo")');
+      const errors = expectErr(generateNetlist(astRef, lib()));
+      expect(errors).toEqual(['unresolved symbol "foo" (instance "foo")']);
     });
 
     it('gemischte Groß-/Kleinschreibung: `.asc`-Name `Res` löst über lowercase-Taste `res` auf', () => {
@@ -558,8 +769,8 @@ describe('netlist.ts (Task 33)', () => {
         InstName: 'F1',
         SpiceLine: 'F? 0 0 1',
       });
-      const err = expectErr(generateNetlist(astRef, lib()));
-      expect(err).toBe('unresolved symbol "Misc\\\\foo" (instance "F1")');
+      const errors = expectErr(generateNetlist(astRef, lib()));
+      expect(errors).toEqual(['unresolved symbol "Misc\\\\foo" (instance "F1")']);
     });
 
     it('aufgelöstes Symbol ohne Pins → übersprungen (keine Bauteil-Zeile)', () => {
@@ -958,6 +1169,61 @@ describe('netlist.ts (Task 33)', () => {
           '.op',
         ].join('\n'),
       );
+    });
+  });
+
+  describe('Mehrfehler-Sammlung (Task 39)', () => {
+    it('Sammelt alle Fehler in AST-Reihenfolge (unresolved + fehlender InstName)', () => {
+      const a = ast({
+        symbols: [
+          sym('foo', 100, 100, 'R0', { InstName: 'F1' }),
+          sym('res', 200, 100, 'R0', { InstName: 'R1', SpiceLine: 'R? 0 0 1k' }),
+          sym('res', 300, 100, 'R0', { SpiceLine: 'R? 0 0 1k' }),
+        ],
+      });
+      const errors = expectErr(generateNetlist(a, lib()));
+      expect(errors).toEqual([
+        'unresolved symbol "foo" (instance "F1")',
+        'SpiceLine requires an InstName for instance (symbol "res")',
+      ]);
+    });
+
+    it('Fehlerhafte Instanz wird übersprungen, danach weitergemacht; ohne sie wird emittiert', () => {
+      // Faulty instance first, valid instance after → only the faulty error.
+      const faulty = ast({
+        symbols: [
+          sym('foo', 100, 100, 'R0', { InstName: 'F1' }),
+          sym('res', 200, 100, 'R0', { InstName: 'R1', SpiceLine: 'R? 0 0 1k' }),
+        ],
+      });
+      expect(expectErr(generateNetlist(faulty, lib()))).toEqual([
+        'unresolved symbol "foo" (instance "F1")',
+      ]);
+      // Same AST without the faulty instance → the valid line is emitted.
+      expect(expectOk(generateNetlist(singleRes(), lib()))).toBe('R1 1 0 1k\n.op');
+    });
+
+    it('Einzelner Fehler = bisheriges Verhalten (Ein-Eintrag-Liste, gleicher Wortlaut)', () => {
+      const errors = expectErr(
+        generateNetlist(singleRes('res', { SpiceLine: 'R? 0 0 1k' }), lib()),
+      );
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toBe(
+        'SpiceLine requires an InstName for instance (symbol "res")',
+      );
+    });
+
+    it('Gleiche Fehler mehrerer Instanzen werden dedupliziert', () => {
+      const a = ast({
+        symbols: [
+          sym('res', 100, 100, 'R0', { SpiceLine: 'R? 0 0 1k' }),
+          sym('res', 200, 100, 'R0', { SpiceLine: 'R? 0 0 1k' }),
+        ],
+      });
+      const errors = expectErr(generateNetlist(a, lib()));
+      expect(errors).toEqual([
+        'SpiceLine requires an InstName for instance (symbol "res")',
+      ]);
     });
   });
 });

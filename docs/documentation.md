@@ -561,7 +561,9 @@ den WASM-Export auf, der die lokale Crate `rgspice` ausführt.
   unterstützt: alle anderen Analysen (`.tran`, `.dc`, …) → klarer
   englischer rgspice-Fehler (stabile Strings, Spec:
   `D:/rust/rgspice/docs/spec.md`) — das UI kennzeichnet die
-  `.op`-Beschränkung.
+  `.op`-Beschränkung. Der Netlist-Generator verwirft
+  Nicht-`.op`-Analysen-Direktiven allerdings bereits vorher
+  stillschweigend (s. „Netlist-Generator" → „`.op`-Synthese").
 - **Datei-Einbindung (`.include`/`.inc`/`.lib`)**: Der Netlist-Generator
   ersetzt Include-Direktiven **inline** durch den Inhalt der passenden
   Modelldatei aus dem IDB-`models`-Store (Key = lowercased Basename mit
@@ -596,7 +598,9 @@ den WASM-Export auf, der die lokale Crate `rgspice` ausführt.
 - **Block-Symbol-Extraktion** (Bugfix 2026-12-05): Der `.subckt`-Körper
   von Block-Symbolen (asy-`SpiceLine` parameter-only, s.
   „Netlist-Generator") kann als LTspice-**Plan** im Modell-Store stehen
-  (`lib/sim/`, z. B. `pot_log.asc`). `onSimulateOp` läuft vor der
+  (erfasst über `lib/sim/` **oder Paarung** neben dem Block-`.asy`,
+  z. B. `pot_log.asc`; s. „Modelldateien (Task 32)"). `onSimulateOp`
+  läuft vor der
   Netlist-Erzeugung ein **asynchroner Pre-Pass**
   `extractBlockSubckts(models, symbols)` (`web/src/sim/block-extract.ts`,
   purer Kern): solche `.asc`-Modelle werden geparst (WASM `parse`), ihr
@@ -624,13 +628,22 @@ den WASM-Export auf, der die lokale Crate `rgspice` ausführt.
 ### Netlist-Generator (`web/src/sim/netlist.ts`, PURE)
 `generateNetlist(ast: Schematic, symbols: Map<string, AsySymbol>,
 models?: ReadonlyMap<string, string>) → NetlistResult` mit
-`NetlistResult = { ok: true; netlist: string } | { ok: false; error:
-string }` — keine Browser-Globals (Muster wie `render.ts`/`viewport.ts`).
+`NetlistResult = { ok: true; netlist: string } | { ok: false; errors:
+string[] }` — keine Browser-Globals (Muster wie `render.ts`/`viewport.ts`).
 `models` = IDB-`models`-Store als Map (Key = lowercased Basename **mit**
 Endung → Dateiinhalt verbatim; s. „Datei-Einbindung" oben); weggelassen
-bleiben Include-Direktiven unverändert stehen. Fehler-`error` = **stabile
+bleiben Include-Direktiven unverändert stehen. Fehler-`errors` = **stabile
 englische Meldungen** (i18n-frei, wie rgspice-Fehler); das UI rahmt sie
-in die Übersetzung ein. Regeln:
+in die Übersetzung ein. **Mehrfehler-Sammlung (Task 39)**: der Generator
+bricht nicht beim ersten Fehler ab, sondern **sammelt alle** Fehler —
+die betroffene Instanzzeile wird übersprungen (keine Teilline), mit der
+nächsten Instanz weitergemacht; Reihenfolge = AST-Reihenfolge
+(Erstverwendungsreihenfolge der Symbole), Duplikate werden vermieden;
+die Meldungstexte bleiben unverändert (siehe die einzelnen Fehlerfälle
+unten; ein einzelner Fehler = altes Verhalten, Liste mit einem Eintrag).
+Der geteilte Emitter `emitComponentLines` (`ComponentLinesResult`) und
+die Block-Extraktion `extractBlockSubckts` (`BlockExtractResult`)
+sammeln analog (`errors: string[]`). Regeln:
 
 - **Bauteil-Zeilen** (Symbol-Reihenfolge = AST-Reihenfolge):
   `SpiceLine` = `s.attributes['SpiceLine'] ?? asy.properties['SpiceLine']`
@@ -656,7 +669,30 @@ in die Übersetzung ein. Regeln:
   (Keine Bus-Pins im Korpus — alle `PIN`-Zeilen zählen; s.
   „Symbol-Rendering (.asy)" → Parsing.)
 - **Synthese** (Task 34; fehlende/leere `SpiceLine`, LTspice-artig):
-  Zeile = `InstName` + Knotenreferenzen (Pin-Reihenfolge) + `Value`:
+  Zeile = Device-Token + Knotenreferenzen (Pin-Reihenfolge) + `Value`:
+  - **Device-Token** (Task 37): aus dem `.asy`-`Prefix`
+    (`asy.properties['Prefix']`, getrimmt) ableiten. Ground-Truth
+    (`XVIIx64.exe -netlist`-Probe, 2026-12-05): das Präfix wird dem
+    Instanznamen **verbatim und unbedingt vorangestellt** (`V1a` +
+    `Prefix X` → `XV1a`; `X9` → `XX9`).
+    - `Prefix` = `X` → **X-Zeile** (Subcircuit-Instanz): `X<InstName>`
+      + Knoten + Subcircuit-Name = `Value` (→ `referenced.add(...)`
+      für die Modellspeicher-Auflösung, konsistent zur
+      Task-35-Block-Behandlung); `Value` fehlt/leer → **kein**
+      Name-Token, **kein** Generator-Fehler (rgspice-Fehler
+      downstream).
+    - `Prefix` = `J` → **J-Zeile**: `J<InstName>` + Knoten + `Value`
+      (falls nicht leer) als Modell-Token (rgspice R8, JFET).
+      Divergenz zu LTspice (User-Entscheidung 2026-12-05): das
+      einzige `Prefix J`-Symbol in Korpus und LTspice-Bibliothek ist
+      `Misc\jumper` (Litze — LTspice emittiert **keine** Zeile und
+      verschaltet beide Pins zu einem Netz; echte JFET-Symbole tragen
+      `Prefix JN`/`JP`, die rgspice nicht kennt). Jumper scheitert
+      downstream (keine Regression: vorher `InstName` verbatim);
+      Netz-Verschaltung (Jumper = Litze) ist ein Follow-up-Kandidat.
+    - `Prefix` fehlt/leer/sonstiger Wert → **unverändert**:
+      `InstName` verbatim (Standard-Symbole `R`, `C`, `V` … bleiben
+      wie vor Task 37).
   - **InstName** aus `attributes['InstName']`; fehlt/leer → Fehler
     `SpiceLine requires an InstName for instance (symbol "<name>")`
     (gleiche Meldung wie der `?`-Fall expliziter Zeilen).
@@ -696,7 +732,8 @@ in die Übersetzung ein. Regeln:
     (LTspice liefert ohne InstName ein leeres Netlist). webspice
     emittiert **keinen** `.subckt`-Block für Block-Symbole im Generator
     selbst — der Körper kommt aus dem Modell-Store: als `.asc`-
-    Simulations-Modelldatei (`lib/sim/`) wird er vorab als `.subckt`
+    Simulations-Modelldatei (`lib/sim/` oder gepaart neben dem
+    Block-`.asy`) wird er vorab als `.subckt`
     extrahiert (s. „Hierarchie (Block-Symbole)"), sonst muss eine
     `.subckt`-Definition in den Direktiven/Modellen stehen (fehlt sie,
     scheitert die Simulation downstream `simulation: …`, **kein**
@@ -712,8 +749,13 @@ in die Übersetzung ein. Regeln:
   `toWorld` wird aus `render.ts` exportiert; alle Eingaben ganzzahlig ⇒
   **exakte** Koordinaten-Gleichheit, keine Toleranz).
 - **Net-Namen**: FLAG-Name (getrimmt): `0` → Referenzknoten `0`;
-  sonst auf `[A-Za-z0-9_.]` beschränkt (alle anderen Zeichen entfernt);
-  bleibt nichts übrig → unbeschriftet. Namens-Konflikt (zwei
+  sonst ersetzt der geteilte Helper `sanitizeNetName` (export aus
+  `netlist.ts`) jedes Zeichen außerhalb von `[A-Za-z0-9_.]` durch
+  `_`+Hex-Codepunkt (injektiv, z. B. `+` → `_2b`, `-` → `_2d`,
+  `+5V` → `_2b5V`; LTspice behält illegale Zeichen wortwörtlich als
+  Netznamen — per `-netlist`-Probe verifiziert —, rgspice erlaubt
+  aber nur `[A-Za-z0-9_.]` als Knotennamen, daher Mapping statt
+  Entfernen). Leerer getrimmter Name → unbeschriftet. Namens-Konflikt (zwei
   unverbundene Nets gleichen Namens) → der **erste** FLAG in
   AST-Reihenfolge gewinnt, spätere werden auto-numeriert.
   Unbeschriftete Nets erhalten fortlaufend `1`, `2`, … in der Reihenfolge,
@@ -721,11 +763,23 @@ in die Übersetzung ein. Regeln:
   werden (genommene Namen: `0` und alle FLAG-Namen).
 - **`.op`-Synthese**: alle `TEXT` mit `is_command` werden in
   AST-Reihenfolge als SPICE-Anweisungen übernommen (das führende `!`
-  wird entfernt). Ist darunter keine `.op`-Anweisung
+  wird entfernt). **Nicht-`.op`-Analysen-Direktiven verwirft der
+  Generator stillschweigend** (User-Entscheidung 2026-12-05): erster
+  Token case-insensitiv `.tran`, `.ac`, `.dc`, `.noise` oder `.tf` →
+  Zeile entfällt (rgspice S1 unterstützt nur `.op`; ein durchgelassenes
+  `!.tran …` würde mit `unsupported statement '.tran' (not yet
+  implemented)` scheitern). **`K`-Zeilen (Gegeninduktivität) gehen
+  unverändert durch** (Task 38, weil rgspice R11 fertig): rgspice
+  parst/validiert `Kn ind1 ind2 <k>` (k ∈ −1..1, Vorwärts-Refs auf
+  deklarierte `L`-Devices erlaubt), stampft aber nicht — für `.op`
+  ist K numerisch irrelevant (Induktivitäten sind DC-Kurzslüsse,
+  `op.rs`); ein Deck mit und ohne `K`-Zeile liefert identische
+  Ergebnisse. Vor Task 38 verworfen der Generator `K`-Zeilen noch
+  stillschweigend. Nur die Nicht-`.op`-Analysen-Filterung
+  gilt auch für Zeilen eingebetteter Modelldatei-Inhalte
+  (gemeinsamer Emit-Pfad). Ist darunter keine `.op`-Anweisung
   (case-insensitiv, erster Token), wird `.op` **angehängt** (der
-  Menüpunkt startet explizit eine `.op`-Analyse). Eine `!.tran …`
-  durchläuft unverändert den Generator → rgspice-Fehler
-  `unsupported statement '.tran' (not yet implemented)`. Mehrere
+  Menüpunkt startet explizit eine `.op`-Analyse). Mehrere
   `.op` → rgspice-Fehler (`.op` höchstens einmal).
 - **Include-Einbindung** (Bugfix 2026-12-04): Direktiven mit
   `.include`/`.inc`/`.lib` als erstem Token (case-insensitiv) werden
@@ -811,7 +865,8 @@ in die Übersetzung ein. Regeln:
 ### Hierarchie (Block-Symbole) (`web/src/sim/block-extract.ts`, purer Kern)
 Block-Symbole (asy-`SpiceLine` parameter-only, s. „Netlist-Generator")
 referenzieren Subcircuits, deren Körper **nicht** im `.asy` steckt,
-sondern als LTspice-**Plan** (`lib/sim/`, z. B. `pot_log.asc`: zwei
+sondern als LTspice-**Plan** (`lib/sim/` oder gepaarte `.asc` direkt
+neben dem Block-`.asy`, z. B. `lib/sym/pot_log.asc`: zwei
 Resistoren `{Ra}`/`{Rb}` + drei `!.param`-Direktiven). Der Import
 sammelt solche Dateien verbatim (s. „Modelldateien (Task 32)"). Zur
 `.op`-Simulation läuft in `onSimulateOp` **vor** der
@@ -830,13 +885,17 @@ purer Kern, WASM-`parse` vom Caller injiziert):
   stabile `SpiceOrder`-Sortieren wie die Synthese); je Pin wird der
   Name über `properties['PinName']` (Korpus-Key; Fallback: das
   optionale `name`-Feld des `PIN`-Tokens) gelesen und **case-insensitiv
-  gegen die Net-Labels des Kind-Plans** (FLAG-Namen via
-  `netsFromAst`) gematcht. Pin ohne Namen oder ohne passendes Label →
+  gegen die gesanitizten Net-Labels des Kind-Plans** (FLAG-Namen via
+  `netsFromAst`, d. h. `sanitizeNetName(pinName)` wird verglichen —
+  Pin `+` matcht den FLAG-`+`, dessen Name `_2b` ist) gematcht. Pin ohne
+  Namen oder ohne passendes Label →
   stabiler englischer Fehler `block subcircuit '<name>' pin <k> has no
   net label '<PinName>'` bzw. `… pin <k> has no name` (das UI rahmt
-  ihn ein). Die Ports des `.subckt`-Kopfs = Pin-Namen in
-  `pinOrder()`-Reihenfolge (die X-Zeile nutzt dieselbe Reihenfolge →
-  positionelle Bindung).
+  ihn ein). Die Ports des `.subckt`-Kopfs = die **gematchten
+  gesanitizten FLAG-Namen** (nicht die rohen Pin-Namen — so stimmen
+  Körper-Netze und Ports immer überein; rgspice-Knotennamen sind
+  case-sensitiv) in `pinOrder()`-Reihenfolge (die X-Zeile nutzt
+  dieselbe Reihenfolge → positionelle Bindung).
 - **Körper**: `.subckt <name> <ports…>` + alle Bauteil-Zeilen des
   Kind-Plans (dieselben Regeln wie „Netlist-Generator":
   Synthese/explizit/parameter-only; Netze via der geteilten
@@ -1052,12 +1111,16 @@ web/
   `warnings.length > 0` zusätzlich Sektion „Warnungen" / en
   "Warnings" (`[data-sim-warnings]`, eine Zeile je Eintrag). Bei
   **Fehlern** (Netlist-Generator oder rgspice) zeigt das Fenster
-  einen Fehler-Block `[data-sim-error]` (rot, Theme-Fehlerfarbe):
-  Generator-Fehler = i18n-Rahmen + stabile englische Meldung
-  (de „Netlist-Fehler:" / en "Netlist error:"), rgspice-Fehler =
-  der geworfene `Display`-String verbatim (beginnt mit
-  `simulation: …`); keine Uncaught-Exception, kein separates
-  Fehler-Panel.
+  einen Fehler-Block `[data-sim-error]` (rot, Theme-Fehlerfarbe).
+  Generator-Fehler (Task 39): Liste **aller** gesammelten
+  Generator-Fehler — Überschrift „Netlist-Fehler (N)" / en
+  "Netlist errors (N)" (`data-i18n="simNetlistErrors"`, Zähler
+  `count`), darunter `ul[data-sim-errors]` mit je einer Zeile
+  `[data-sim-error-line]` pro Fehler (AST-Reihenfolge,
+  `textContent`); rgspice-Fehler = der geworfene `Display`-String
+  verbatim (beginnt mit `simulation: …`) als einzelne Zeile —
+  rgspice sammelt erst ab R10; keine Uncaught-Exception, kein
+  separates Fehler-Panel.
 - `.asc` laden per „Open…" (File-Menü) + DropZone; Laden:
   `file.arrayBuffer()` → `Uint8Array` → WASM `parse()` → `JSON.parse`
 - `.asy`-Symbolauflösung (Abschnitte „Symbol-Rendering (.asy)" und
@@ -1378,17 +1441,33 @@ Uncaught-Exception.
     LTspice-Pläne von Block-Symbolen wie `pot_log`; s.
     „Hierarchie (Block-Symbole)"). Verbatim wie die anderen
     Modelldateien erfasst; geparst/expandiert erst zur `.op`-
-    Simulation. Top-Level-`.asc` bleibt Plan (kein Modell).
-  Endungs-Matching ist case-insensitiv; **nur** diese vier Orte
+    Simulation. Top-Level-`.asc` bleibt Plan (kein Modell) —
+    **außer** es ist gepaart (nächster Bullet).
+  - **Paarungs-Regel (Bugfix 2026-12-05, LTspice-Konvention)**: jede
+    `*.asc`, deren lowercaseder Basename (ohne Endung) mit einer
+    `*.asy`-Datei **im selben Ordner** übereinstimmt, ist ein
+    Simulations-Modell (Abschnitt 4) — unabhängig vom Ordner (z. B.
+    `lib/sym/pot_log.asc` + `lib/sym/pot_log.asy`). Das ist
+    LTspice's Distributions-Konvention für hierarchische Symbole
+    (`.asy` ohne `SYMATTR Prefix` + Plan-`.asc` daneben im
+    Symbol-Ordner). Paarung ist **datei-existenzbasiert** (nicht
+    parse-basiert): ein defekter `.asy` aktiviert das Paar trotzdem;
+    die Extraktion lässt den Eintrag später unverändert, wenn das
+    Symbol fehlt. Paarung case-insensitiv (Ordner + Basename).
+    Ungepaarte `.asc` bleiben Pläne/ignoriert (z. B. die
+    `examples/Educational/`-Pläne oder Jig-Testpläne, deren `.asy`
+    in anderen Ordnern liegen).
+  Endungs-Matching ist case-insensitiv; **nur** diese Orte
   zählen — Modelldateien in anderen Ordnern (z. B. `lib/dio/`,
   beliebige Sub-Ordner) werden ignoriert, wie auch alles außerhalb
   des Walks.
 - Bibliotheks-Key (`StoredModel.name`) = **Basename mit Endung,
   lowercased** (SPICE referenziert Modelldateien per Dateiname,
   z. B. `.include standard.dio`). Kollision (gleicher Key aus
-  `lib/cmp/`, `lib/sub/`, Top-Level oder `lib/sim/`): Walk-Reihenfolge
-  entscheidet — `lib/cmp` (alphabetisch) → `lib/sub` (alphabetisch)
-  → Top-Level (alphabetisch) → `lib/sim` (alphabetisch), **späterer
+  `lib/cmp/`, `lib/sub/`, Top-Level, `lib/sim/` oder Paarung):
+  Walk-Reihenfolge entscheidet — `lib/cmp` (alphabetisch) →
+  `lib/sub` (alphabetisch) → Top-Level (alphabetisch) → `lib/sim`
+  (alphabetisch) → Paarungs-`.asc` (alphabetisch), **späterer
   Eintrag gewinnt** (wie bei Symbolen).
 - `raw` = roher Dateiinhalt unverändert; `source`/`importedAt`
   wie bei Symbolen; Modelle werden **nicht** geparst und nicht
@@ -1965,6 +2044,16 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
     Einstellungen
   - `web/screenshots/task36-04-export-selected.png` — Task 36:
     Auswahl eingeschränkt (nur eine Kategorie angekreuzt)
+- `web/screenshots/task39-01-sim-multi-error.png` — Task 39:
+  Fehler-Block des Simulations-Ergebnisfensters mit **zwei**
+  Generator-Fehler (de): Schaltung mit zwei unbekannten Symbolen
+  (`bogus`/`F1`, `nada`/`F2`, keine Symbol-Bibliothek) →
+  Überschrift `Netlist-Fehler (2)` + Liste mit beiden Fehlern in
+  AST-Reihenfolge (`unresolved symbol "bogus" (instance "F1")`,
+  `unresolved symbol "nada" (instance "F2")`); DOM-verifiziert:
+  `[data-sim-error]` mit `ul[data-sim-errors]` und 2×
+  `li[data-sim-error-line]`; Hinweis: Screenshot nicht visuell
+  prüfbar (kein Bild-Input), Verifikation über DOM-Struktur
 - `web/screenshots/no-sheet-frame.png` — 2026-12-04 Bugfix
   (SHEET-Blatt-Rahmen entfernt): `Lumex.asc` geladen — Plan ohne
   überlagerndes Rahmen-Rechteck (vorher: `<rect>` (0,0, 2872×1160)
@@ -1981,6 +2070,25 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
   `<line>` + 19 `<path>` (echte `.asy`-Geometrie); Hinweis: Screenshot
   nicht visuell prüfbar (kein Bild-Input), Verifikation über
   Statuszeile + DOM-Audit
+- `web/screenshots/task37-lumex-prefix-synthesis.png` — 2026-12-05
+  Task 37 (Prefix-basierte Synthese): `Lumex.asc` mit minimaler
+  Bibliothek (8 Symbole, `triode` aus `sym/Misc/` mit `Prefix X`) —
+  Rendering korrekt (Statuszeile `Symbole: 102/102`, 0 Fallback-Boxen),
+  `.op`-Analyse zeigt `simulation: include file not found 'MaxTubes.lib'
+  (line 103)`: die Trioden (`Misc\triode`, `V1a`/`Value 12AX7`)
+  erzeugen jetzt `XV…`-Zeilen statt der vorher defekten
+  `V1a 1 2 3 12AX7`-Zeile; der Error liegt allein am nicht
+  auflösbaren `!.inc MaxTubes.lib` (Datei existiert nirgends im Repo,
+  Einbindung ist Follow-up). Hinweis: Screenshot nicht visuell
+  prüfbar (kein Bild-Input), Verifikation über DOM-Status
+- `web/screenshots/task38-lumex-k-passthrough.png` — 2026-12-05
+  Task 38 (`K`-Zeilen durchlassen): `Lumex.asc` mit minimaler
+  Bibliothek (8 Symbole) — `.op`-Analyse unverändert wie vor Task 38
+  (`simulation: include file not found 'MaxTubes.lib' (line 103)`:
+  der Error liegt am nicht auflösbaren Include, nicht an den jetzt
+  durchgelassenen `!K1`/`!K2`-Zeilen; rgspice R11 stampft `K` nicht,
+  `.op`-Ergebnis ist dadurch unverändert). Hinweis: Screenshot nicht
+  visuell prüfbar (kein Bild-Input), Verifikation über DOM-Status
 ### Grenzen
 - `.asy`: keine `SYMKEY`-/Parameter-Bindung (Window-Slots werden alle
   **geparst**, gerendert werden nur {0,3,39} — s. „Symbol-Korpora"),
@@ -2564,8 +2672,8 @@ Toleranz + Korpus-Abdeckung:
   lowercased; `raw` verbatim; `meta.models` gezählt); Modell-
   Endungen in anderen Ordnern (z. B. `lib/dio/x.dio`,
   `foo/x.dio`) **und** fremde Endungen an Top-Level
-  **ignoriert**; Kollision `lib/cmp`/`lib/sub`/
-  Top-Level → Walk-Reihenfolge (cmp → sub → Top-Level, jeweils
+  **ignoriert**; Kollisionen → Walk-Reihenfolge (`lib/cmp` →
+  `lib/sub` → Top-Level → `lib/sim` → Paarung, jeweils
   alphabetisch), späterer Eintrag gewinnt; Zip mit gleicher
   Struktur → gleiche Modelle (Entry-Pfad); Re-Import (Verzeichnis/
   Zip/Archiv) → Merge nach Name (gleicher Modell-Name überschreibt
@@ -2601,8 +2709,8 @@ Toleranz + Korpus-Abdeckung:
     Nets auto-numeriert in Erstverwendungsreihenfolge.
   - `.op`-Synthese: kein `!`-TEXT → `.op` wird angehängt;
     vorhandenes `!.op` → **nicht** dupliziert; `!.tran 0 1m` →
-    unverändert übernommen (Generator-Fehler **nicht** — scheitert
-    später sauber in rgspice).
+    verworfen (seit Bugfix 2026-12-05, s. „Ab Bugfix 2026-12-05
+    (Analysen-/K-Filter)").
   - SpiceLine (explizit): `?` + `InstName` → Substitution; `?` ohne
     `InstName` → Fehler; kein `?` → Zeile unverändert; weniger
     Knoten-Tokens (nach Namenseintrag) als Pins → Fehler.
@@ -2829,7 +2937,232 @@ Toleranz + Korpus-Abdeckung:
     Net-Maschine): Net-Namen/Auto-Nummerierung wie im Generator —
     Generator-Tests decken die Semantik weiter ab.
 
+**Bugfix 2026-12-05 (Paarungs-Regel, `symbol-library.spec.ts`):**
+- `symbol-library.spec.ts`:
+  - Verzeichnis mit `lib/sym/pot_log.asc` + `lib/sym/pot_log.asy`
+    (gleicher Ordner) → das `.asc` wird als Modell erfasst (Key
+    `pot_log.asc`, Abschnitt 4) **und** das Symbol `pot_log`
+    gespeichert; Top-Level-Paar `foo.asc` + `foo.asy` → Modell;
+    case-insensitive Paarung (`POT_LOG.ASC` + `pot_log.asy`).
+  - `.asc`, dessen gleichnamiges `.asy` in einem **anderen** Ordner
+    liegt (Jig-Muster: `examples/jigs/x.asc` + `lib/sym/x.asy`) →
+    **ignoriert** (bleibt Plan); defekter `.asy` (`PARSE_ERROR`)
+    aktiviert das Paar trotzdem (datei-existenzbasiert, nicht
+    parse-basiert) → Modell erfasst, Symbol nicht gespeichert.
+  - Kollision `lib/sim/pot.asc` + gepaartes `lib/sym/pot.asc`
+    (+ `lib/sym/pot.asy`) → späterer Eintrag (Abschnitt 4) gewinnt.
+  - Zip-Variante: `lib/sym/pot_log.asc` + `lib/sym/pot_log.asy` →
+    Modell (Entry-Pfad).
+
+**Bugfix 2026-12-05 (Netz-Namen mit illegalen Zeichen,
+`netlist.spec.ts` / `block-extract.spec.ts`):**
+- `netlist.spec.ts`: `sanitizeNetName` (Unit): legale Zeichen
+  unverändert, `+` → `_2b`, `-` → `_2d`, `+5V` → `_2b5V`, `0` → `0`;
+  FLAG `a b!` → `a_20b_21` und FLAG `---` → `_2d_2d_2d` (Mapping,
+  nicht Entfernen; kein „bleibt nichts übrig"-Fall mehr).
+- `netlist.spec.ts`: FLAGs `+`/`-` (fuse2-Muster) → Bauteil-Zeile mit
+  `_2b`/`_2d` als Knotennamen.
+- `block-extract.spec.ts`: Plan mit `+`/`-`-FLAGs (fuse2-Muster) +
+  Pins `+`(1)/`-`(2) → `.subckt fuse2 _2b _2d` + Körperzeilen +
+  `.ends`; Pin `A` matcht Flag `a` (case-insensitiv) → Port ist `a`
+  (gesanitizter FLAG-Name, nicht der rohe Pin-Name).
+
+**Bugfix 2026-12-05 (Analysen-Filter im Netlist-Generator,
+`netlist.spec.ts`; Task 38: `K`-Zeilen gehen durch):**
+- `!.tran 0 1m` → Zeile verworfen (stille Filterung, s.
+  „Netlist-Generator" → „`.op`-Synthese"); `.op` wird angehängt,
+  da keine `.op`-Direktive übrig bleibt.
+- `.ac 1 100` / `.dc V1 0 5` / `.noise V1` / `.tf V1` → ebenso
+  verworfen; Groß-/Kleinschreibung egal (`.TRAN`, `.Ac` …).
+- Nicht-Analysen-Direktiven bleiben unberührt: `!.param X=5`,
+  `!.op`, unauflösbare `!.inc missing.lib` (bleibt verbatim, rgspice
+  meldet den Fehler).
+- `K`-Zeilen (ab Task 38): `!K1 L1 L2 1` und `!k2 L1 L2 1` →
+  **durchgelassen** (rgspice R11; für `.op` numerisch irrelevant);
+  ein bloßes `k` ebenfalls durchgelassen (rgspice-Validierungsfehler
+  downstream).
+- Einbettung: `.lib`-Expansion aus einer Modelldatei mit
+  `.tran`-/`K`-Zeilen → `.tran` entfällt, `K`- und `.model`-Zeilen
+  bleiben; `.op`-Synthese unangetastet.
+
+**Ab Task 37 (Prefix-basierte Synthese, `netlist.spec.ts`):**
+- Triode-Synthese (`Prefix X`, `InstName V1a`, `Value 12AX7`, 3 Pins)
+  → `XV1a <Pin-Knoten> 12AX7` (Präfix unbedingt vor den verbatimen
+  Instanznamen; Value = Subcircuit-Name und in `referenced`).
+- `Prefix X` + InstName, der schon mit `X` beginnt (`X9`) → `XX9 …`
+  (unbedingtes Voranstellen, per `-netlist`-Probe verifiziert).
+- `Prefix X` ohne `Value` → `XV1a <Knoten>` ohne Name-Token, **kein**
+  Generator-Fehler.
+- `Prefix J` (Jumper, 2 Pins, ohne `Value`) → `JW1 <Knoten> <Knoten>`.
+- Prefix fehlt / leer / sonstiger Wert (z. B. `R`) → `InstName`
+  verbatim unverändert (kein Präfix-Zusatz).
+- `Lumex`-nahes Fixture (`Misc\\triode`, `InstName V1a`, `Value
+  12AX7`) → X-Zeile statt `V1a …` (der Task-37-Defektfall).
+
+**Ab Task 39 (Mehrfehler-Sammlung im Netlist-Generator,
+`netlist.spec.ts` / `block-extract.spec.ts` /
+`schematic-viewer.spec.ts`):**
+- `netlist.spec.ts`: zwei oder mehr defekte Instanzen → `errors`
+  enthält **alle** Meldungen in AST-Reihenfolge (kein Early
+  Return); defekte Instanzen erzeugen keine Bauteil-Zeile,
+  gültige Instanzen ringsum werden weiterhin emittiert.
+- `netlist.spec.ts`: einzelner Fehler → `errors` ist eine Liste
+  mit einem Eintrag (Wortlaut wie vor Task 39).
+- `block-extract.spec.ts`: mehrere fehlerhafte Einträge → alle
+  Fehler gesammelt (dedupliziert), Einträge bleiben verbatim.
+- `schematic-viewer.spec.ts` (de + en): Fixture mit mehreren
+  Generator-Fehlern → Fehler-Block mit Überschrift
+  „Netlist-Fehler (N)" / "Netlist errors (N)" und je einer Zeile
+  pro Fehler.
+
 ### Changelog
+- 2026-12-05 - Task 38 (webspice-Teil, `K`-Zeilen durchlassen):
+  rgspice R11 (`K` mutual inductances) ist fertig — der `isKLine`-
+  Filter in `generateNetlist` entfällt, `K`-Direktiven
+  (`!K1 L1 L2 1` …) gehen unverändert ins Netlist (rgspice parst/
+  validiert `Kn ind1 ind2 <k>`, k ∈ −1..1, stampft nicht →
+  `.op`-Ergebnisse unverändert, auch für `Lumex.asc`; dortiger
+  Endzustand weiter `include file not found 'MaxTubes.lib'`).
+  Filter für Nicht-`.op`-Analysen bleibt. Docs: „Netlist-Generator"
+  → „`.op`-Synthese", „Required test cases", „Evidence (GUI-Abnahme)".
+- 2026-12-05 - Task 37 (Prefix-basierte Synthese im Netlist-Generator,
+  R8(e)): der Synthese-Pfad leitet den Device-Token aus dem `.asy`-
+  `Prefix` ab statt `InstName` verbatim — `Prefix X` → `X<InstName>`-
+  Zeile (Subcircuit-Name = `Value` → `referenced`; fehlt `Value` →
+  kein Name-Token, kein Generator-Fehler), `Prefix J` → `J<InstName>`-
+  Zeile (rgspice R8; Divergenz zu LTspice dokumentiert: einziger
+  `Prefix J`-Symbol ist der Jumper = Litze, LTspice emittiert keine
+  Zeile und verschaltet die Pins — Follow-up-Kandidat Netz-
+  Verschaltung; User-Entscheidung 2026-12-05), Prefix fehlt/leer/
+  sonstiger Wert → unverändert (`InstName` verbatim). Ground-Truth
+  per `XVIIx64.exe -netlist`-Probe: das Präfix wird unbedingt vor den
+  verbatimmen Instanznamen gestellt (`V1a`→`XV1a`, `X9`→`XX9`);
+  LTspice-JFETs tragen `Prefix JN`/`JP` (rgspice kennt nur `J`).
+  `Lumex.asc`-Trioden werden damit als `XV1a …`-Zeilen emittiert
+  (Ende des `V1a`-Defekts); der `.op` scheitert downstream weiterhin
+  an `MaxTubes.lib` (Include-Auflösung aus dem Modellspeicher =
+  separater Follow-up-Kandidat). Docs: „Netlist-Generator" (Synthese),
+  „Required test cases" (Ab Task 37), „Evidence (GUI-Abnahme)".
+- 2026-12-05 - Task 39 (Mehrfehler-Sammlung im Netlist-Generator):
+  `generateNetlist`/`emitComponentLines` und `extractBlockSubckts`
+  sammeln alle Fehler statt Early Return (Result-Typen mit
+  `errors: string[]`, AST-Reihenfolge, dedupliziert, Wortlaut
+  unverändert); das Simulations-Ergebnisfenster listet alle
+  Generator-Fehler („Netlist-Fehler (N)" / "Netlist errors (N)");
+  rgspice bleibt Einzel-Fehler bis R10.
+- 2026-12-05 - User-Report (`.op` von `Lumex.asc` scheitert an
+  `functional sources (e.g. 'SINE') are not yet implemented (line 1)`
+  — `V1` trägt `SYMATTR Value SINE(0 50m 1k)`): rgspice wertet
+  funktionale Quellen jetzt bei t=0 aus (`SIN`/`SINE`/`PULSE`/`EXP`/
+  `PWL`/`SFFM`/`AM`; C-treu via `vsrcload.c:75-377`: explizites
+  `DC <v>` gewinnt, sonst Funktionswert bei t=0; `AC <v>` wird mit
+  geparst und in `.op` ignoriert; Klammern-Gruppierung über
+  Whitespace-Tokens). User-Entscheidung: rgspice-Parser erweitern
+  (gleiche Muster wie bei `.model`/`10PF`, keine Normalisierung im
+  webspice-Generator — der lässt `SINE(...)` verbatim durch); dortige
+  Docs: `netlist-subset.md` „Functional sources (t=0 evaluation)" +
+  Required-Test-Cases 24–25, `spec.md`. Kein webspice-Code-Change —
+  nur Verhalten der Abhängigkeit rgspice. WASM neu gebaut
+  (`npm run build-wasm`, byte-verifiziert); `npm run test` grün (377).
+  End-to-End-Prüfung (wegwerfbares Node-Harness: WASM-Parse von
+  `Lumex.asc` → `generateNetlist` → `simulate_op`): `V1 IN 0
+  SINE(0 50m 1k)` wird jetzt geparst und simuliert (t=0 → 0 V, wie
+  LTspice); der gesamte `.op` von `Lumex.asc` scheitert danach weiter
+  an den Trioden-Zeilen (`V1a 1 2 3 12AX7` aus dem `triode`-Symbol,
+  Prefix `Q`) — JFET gehört nicht zur rgspice-S1-Teilmenge
+  (`netlist-subset.md` „Out of scope"), getrennte Frage beim Nutzer.
+- 2026-12-05 - User-Report (`.op` von `Lumex.asc` scheitert an
+  `invalid value '10PF'` — Werte in `MaxTubes.lib` tragen einen
+  redundanten Unit-Buchstaben hinter dem SI-Suffix): rgspice-Parser
+  erweitert (User-Entscheidung wie beim `.model`-Fix, keine
+  Normalisierung im webspice-Generator): Buchstabenfolge nach einem
+  Einzelzeichen-Suffix wird als redundante Unit-Schreibweise ignoriert,
+  aber nur wenn sie ausschließlich aus ASCII-Buchstaben besteht
+  (`10PF` = 10p, `100nF` = 100n; C-treu via `inpeval.c:143-193`
+  `default: break`, auf Buchstaben begrenzt, damit `1k*2`, `5k.`,
+  `1k5m` weiter Fehler bleiben). Mid-Number-Form gewinnt, wo sie
+  passt (`1k5` = 1.5e3); `Meg`/`Mil` müssen weiter das Token
+  beenden. Kein webspice-Code-Change — nur Verhalten der
+  Abhängigkeit rgspice (dortige Docs: `netlist-subset.md`
+  „Numeric values" + Required-Test-Case 23, `spec.md`). WASM neu
+  gebaut (`npm run build-wasm`); `npm run test` grün (377).
+- 2026-12-05 - User-Report (`.op` von `Lumex.asc` scheitert an
+  `unknown model type 'D(IS=1N'` — die IDB-Bibliothek `MaxTubes.lib`
+  schreibt `.model`-Zeilen im LTspice-Stil: Upper-CASE-Typ-Token,
+  Parameter in Klammern). User-Entscheidung: rgspice-Parser erweitern
+  (keine Normalisierung im webspice-Generator): auf `.model`-Zeilen
+  trennen `(`/`)` Token (C-treu via `INPgetTok`), Typ-Token und
+  Parameter-Namen werden case-insensitiv gematcht (bewusste Divergenz
+  vom C-`strcmp`; Werte behalten ihre Case: `1M` = 1e6 vs `1m` = 1e-3).
+  Kein webspice-Code-Change — nur Verhalten der Abhängigkeit rgspice
+  (externes Repo `D:/rust/rgspice`; dortige Docs:
+  `netlist-subset.md`, `spec.md`, `open-tasks.md` R7). WASM neu gebaut
+  (`npm run build-wasm`); `npm run test` grün (377).
+- 2026-12-05 - User-Report (`Lumex.asc` `.op`-Simulation schlägt
+  fehl: `!.tran 0 5 4995m` → rgspice `unsupported statement '.tran'`;
+  `!K1`/`!K2` → `unrecognized device 'K1'`): User-Entscheidungen —
+  (1) `generateNetlist` verwirft Nicht-`.op`-Analysen-Direktiven
+  (`.tran`/`.ac`/`.dc`/`.noise`/`.tf`, erster Token
+  case-insensitiv) stillschweigend, (2) ebenso `K`-Zeilen (erster
+  Token `k` + mindestens ein `[A-Za-z0-9_]`-Zeichen); rgspice S1
+  unterstützt nur `.op`, und K ist für `.op` numerisch irrelevant
+  (Induktivitäten = DC-Kurzslüsse, `op.rs`). Filter läuft in
+  `emitDirective()` nach dem Leer-Check → greift auch für
+  eingebettete Modelldatei-Inhalte. Vollständige `K`-Implementierung
+  (rgspice Parser + Stamp) als Task 37 notiert. Docs:
+  „Netlist-Generator" → „`.op`-Synthese", „Simulation (Task 33)",
+  „Required test cases" („Ab Bugfix 2026-12-05 (Analysen-/K-Filter)").
+- 2026-12-05 - User-Report (Simulation von `fuse2.asc` scheitert an
+  `block subcircuit 'fuse2' pin 1 has no net label '+'`): LTspice
+  behält `+`/`-` als Netznamen wortwörtlich (Ground-Truth-Probe
+  `XVIIx64.exe -netlist`: `R1 + - {Ra}`), rgspice erlaubt nur
+  `[A-Za-z0-9_.]` als Knotennamen (`parser.rs` → `node()`). Bisher
+  entfernte webspice illegale Zeichen aus FLAG-Namen (`+` → leer →
+  verworfen), daher fehlten die Ports in `flagNames` und das Matching
+  scheiterte. User-Entscheidung: Mapping in webspice (kein
+  rgspice-Change): neuer exportierter purer Helper `sanitizeNetName`
+  in `netlist.ts` — jedes-illegale-Zeichen → `_`+Hex-Codepunkt
+  (injektiv, z. B. `+` → `_2b`); `netsFromAst` nutzt ihn (der
+  Leer-String-Fall entfällt, `0` braucht keinen Sonderfall);
+  `block-extract.ts` matcht `sanitizeNetName(pinName)`
+  case-insensitiv gegen `nets.flagNames` und nimmt den **gematchten
+  gesanitizten FLAG-Namen** als Port (vorher roher Pin-Name —
+  behebt nebenbei einen latenten Case-Mismatch-Bug, da rgspice-
+  Knotennamen case-sensitiv sind). Tests: `netlist.spec.ts`
+  (Mapping + alter Entfernungs-Test aktualisiert),
+  `block-extract.spec.ts` (fuse2-Muster, Case-Mismatch). Doku:
+  „Netlist-Generator" (Net-Namen-Bullet), „Hierarchie
+  (Block-Symbole)" (Ports-Bullet), „Required test cases".
+- 2026-12-05 - User-Report (Simulation der Nutzer-Pläne scheitert
+  **weiterhin** an `simulation: unknown subcircuit 'pot_log'`,
+  obwohl der LTspiceXVII-Ordner importiert wurde: die Distribution
+  hat **kein** `lib\sim\`-Verzeichnis — `pot_log.asc` + `pot_log.asy`
+  liegen in `lib\sym\`; die reine `lib/sim`-Importregel erfasst
+  nichts): User-Entscheidung (Pairing-Regel): eine `.asc`, deren
+  Basename zu einem importierten `.asy`-Symbol passt, wird
+  Simulations-Modell. Verfeinerung nach Korpus-Evidenz: Paarung
+  **nur im selben Ordner** (LTspice's Distributions-Konvention:
+  hierarchischer `.asy` ohne `SYMATTR Prefix` + Plan-`.asc` daneben
+  im Symbol-Ordner) — eine breitere „irgendein Ordner"-Regel hätte
+  im Nutzer-Ordner 1158 `.asc`-Dateien erfasst (überwiegend
+  `examples\jigs\`-Testpläne, deren `.asy` in anderen Ordnern
+  liegen); die Same-Folder-Regel erfasst exakt die 6 realen `lib\sym\`-
+  Paare (`fuse`, `fuse2`, `pot`, `pot_log`, `spdt`, `spst`).
+  Implementation (Web only, keine Rust-Änderungen — rgspice akzeptiert
+  `params:`-Overrides für undeklarierte Subckt-Parameter bereits,
+  Test `t6_pot_log_body_expressions`): `symbol-library.ts` baut aus
+  allen `.asy`-Einträgen (Verzeichnis-Walk und Zip) eine Menge an
+  Paarungs-Keys (Ordner + lowercaseder Basename ohne Endung);
+  `modelSection()` liefert für `.asc` mit Paar den neuen Abschnitt
+  `4`; Walk-Reihenfolge erweitert: `lib/cmp` → `lib/sub` → Top-Level
+  → `lib/sim` → Paarung (späterer Eintrag gewinnt); Paarung
+  datei-existenzbasiert (nicht parse-basiert). Tests:
+  `symbol-library.spec.ts` (Paarung Verzeichnis/Zip, anderer Ordner
+  ignoriert, defekter `.asy`, Kollision). Doku: „Modelldateien
+  (Task 32)" (fünfte Quelle + Kollisionsreihenfolge), „Simulation
+  (Task 33)", „Hierarchie (Block-Symbole)", „Required test cases".
+  Nutzer muss den Ordner **erneut importieren** (IDB-`models`-Store
+  ist derzeit leer).
 - 2026-12-05 - User-Report (Bug 4: Simulation der Nutzer-Pläne
   scheitert an `simulation: unknown subcircuit 'pot_log'`, obwohl die
   Poti-Modelle als Block-Symbol-Pläne vorliegen: `pot_log.asc` liegt

@@ -11,12 +11,14 @@
  */
 
 import type { AsySymbol, Schematic } from '../types/ast';
-import { emitComponentLines, netsFromAst, pinOrder, stripSpiceComment } from './netlist';
+import { emitComponentLines, netsFromAst, pinOrder, sanitizeNetName, stripSpiceComment } from './netlist';
 
-/** Extraction result: replaced models map or stable English error message. */
+/** Extraction result: replaced models map or the collected error
+ *  messages (Task 39: all errors, deduplicated; docs „Hierarchie
+ *  (Block-Symbole)" → „Mehrfehler-Sammlung"). */
 export type BlockExtractResult =
   | { ok: true; models: Map<string, string> }
-  | { ok: false; error: string };
+  | { ok: false; errors: string[] };
 
 /**
  * Parses a raw `.asc` plan text into a `Schematic`; `null` on parse
@@ -51,10 +53,10 @@ function planBaseName(key: string): string {
 
 /**
  * Internal per-entry outcome of the recursive extraction: success carries
- * no payload (the replaced entry lives in the output map), failure is the
- * stable English error message.
+ * no payload (the replaced entry lives in the output map), failure carries
+ * the collected error messages (Task 39; the failed entry stays verbatim).
  */
-type ExtractOutcome = { ok: true } | { ok: false; error: string };
+type ExtractOutcome = { ok: true } | { ok: false; errors: string[] };
 
 /**
  * Runs the block-symbol extraction over a models map (docs
@@ -65,7 +67,9 @@ type ExtractOutcome = { ok: true } | { ok: false; error: string };
  *
  * Block symbols inside a child plan are expanded recursively (depth
  * first); a cycle → `recursive block '<name>'`. Entries that are no plan
- * (detection or parse failure, no symbol match) stay verbatim.
+ * (detection or parse failure, no symbol match) stay verbatim. Errors
+ * are collected (Task 39): component, pin and recursion errors of every
+ * entry, deduplicated; a failed entry stays verbatim, the loop continues.
  */
 export function extractBlockSubckts(
   models: ReadonlyMap<string, string>,
@@ -87,7 +91,7 @@ export function extractBlockSubckts(
     const name = planBaseName(key);
     // Recursion guard (docs „Hierarchie (Block-Symbole)" → „Rekursion").
     if (stack.includes(name)) {
-      return { ok: false, error: `recursive block '${name}'` };
+      return { ok: false, errors: [`recursive block '${name}'`] };
     }
     const ast = parsePlan(raw);
     if (ast === null) return { ok: true }; // parse failure → unchanged
@@ -96,30 +100,44 @@ export function extractBlockSubckts(
     stack.push(name);
     processed.add(key);
 
+    /** Collected errors of this entry (Task 39); the entry stays verbatim. */
+    const errors: string[] = [];
+    /** Fail this entry: pop the recursion stack, return the collected errors. */
+    const fail = (): ExtractOutcome => {
+      stack.pop();
+      return { ok: false, errors };
+    };
+
     // --- Component lines (shared emitter, docs „Körper") ----------------
     const nets = netsFromAst(ast);
     const comp = emitComponentLines(ast, symbols, nets);
-    if (comp.ok === false) return { ok: false, error: comp.error };
+    const compLines: string[] = comp.ok === true ? comp.lines : [];
+    const referenced: Set<string> = comp.ok === true ? comp.referenced : new Set();
+    if (comp.ok === false) errors.push(...comp.errors);
 
-    // --- Ports: pin names in `pinOrder()` order, matched against the
-    //     child plan's FLAG labels (case-insensitive) -------------------
+    // --- Ports: pin names in `pinOrder()` order, matched case-insensitively
+    //     against the child plan's SANITIZED FLAG names (`sanitizeNetName`,
+    //     docs „Hierarchie (Block-Symbole)" → Ports); the port is the matched
+    //     sanitized flag name (rgspice node names are case-sensitive) -------
     const ports: string[] = [];
     const order = pinOrder(asy.pins);
     for (let k = 0; k < order.length; k += 1) {
       const pin = asy.pins[order[k]];
       const pinName = (pin.properties['PinName'] ?? pin.name ?? '').trim();
       if (pinName === '') {
-        return { ok: false, error: `block subcircuit '${name}' pin ${k + 1} has no name` };
+        errors.push(`block subcircuit '${name}' pin ${k + 1} has no name`);
+        continue;
       }
-      const matched = nets.flagNames.some((f) => f.toLowerCase() === pinName.toLowerCase());
-      if (!matched) {
-        return {
-          ok: false,
-          error: `block subcircuit '${name}' pin ${k + 1} has no net label '${pinName}'`,
-        };
+      const sanitizedPin = sanitizeNetName(pinName).toLowerCase();
+      const matched = nets.flagNames.find((f) => f.toLowerCase() === sanitizedPin);
+      if (matched === undefined) {
+        errors.push(`block subcircuit '${name}' pin ${k + 1} has no net label '${pinName}'`);
+        continue;
       }
-      ports.push(pinName);
+      ports.push(matched);
     }
+
+    if (errors.length > 0) return fail();
 
     // --- Directives: child TEXTs (`is_command`, leading `!` removed,
     //     `;`-stripping like the generator); the child `.op` is dropped
@@ -136,28 +154,39 @@ export function extractBlockSubckts(
 
     // --- Recursion: X-line references that are block plans themselves
     //     are expanded depth-first (cycle guard via `stack`) ------------
-    for (const ref of comp.referenced) {
+    for (const ref of referenced) {
       const refKey = planKeyByName.get(ref.toLowerCase());
       if (refKey === undefined) continue;
       const refRaw = models.get(refKey);
       if (refRaw === undefined) continue;
       const sub = extract(refKey, refRaw, stack);
-      if (sub.ok === false) return sub;
+      if (sub.ok === false) {
+        errors.push(...sub.errors);
+        return fail();
+      }
     }
     stack.pop();
 
-    const body = [`.subckt ${name} ${ports.join(' ')}`, ...comp.lines, ...directives, `.ends ${name}`].join(
+    const body = [`.subckt ${name} ${ports.join(' ')}`, ...compLines, ...directives, `.ends ${name}`].join(
       '\n',
     );
     out.set(key, body);
     return { ok: true };
   };
 
+  /** Collected across entries (Task 39), deduplicated; a failed entry
+   *  stays verbatim, the loop continues with the next entry. */
+  const allErrors: string[] = [];
   for (const [key, raw] of models) {
     if (processed.has(key)) continue; // already expanded via recursion
     if (!isPlanText(raw)) continue;
     const result = extract(key, raw, []);
-    if (result.ok === false) return result;
+    if (result.ok === false) {
+      for (const e of result.errors) {
+        if (!allErrors.includes(e)) allErrors.push(e);
+      }
+    }
   }
+  if (allErrors.length > 0) return { ok: false, errors: allErrors };
   return { ok: true, models: out };
 }

@@ -118,6 +118,10 @@ TypeScript (`web/`):
 - Ask before: adding dependencies, changing the public API or the JSON/WASM contract,
   changing documented semantics.
 - No unrelated refactoring.
+- The companion project rgspice (`D:\rust\rgspice`, path dependency) is read-only from
+  this project: never implement anything there. Requirements for rgspice (e.g. new
+  device support) must be documented in rgspice's own docs (`docs/open-tasks.md`,
+  `docs/netlist-subset.md`) instead.
 
 ## Communication
 - Concise: what changed, why, which doc sections were updated.

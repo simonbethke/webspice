@@ -8,8 +8,9 @@
  * WASM API `parseAsy()`; broken or foreign files/entries are skipped
  * and counted in `skipped` (no hard error — real corpora may contain
  * broken files). Task 32: additionally, LTspice **model files** are
- * captured verbatim (`lib/cmp/`, `lib/sub/`, top level, `lib/sim/`;
- * see docs „Modelldateien (Task 32)").
+ * captured verbatim (`lib/cmp/`, `lib/sub/`, top level, `lib/sim/`,
+ * plus `.asc` files paired with a same-folder `.asy`; see docs
+ * „Modelldateien (Task 32)").
  *
  * The result is a **merge (upsert by name)** in IndexedDB (`idb.ts`,
  * Task 27); afterwards `navigator.storage.persist()` (best-effort, docs „Cache").
@@ -71,6 +72,9 @@ export async function importFromDirectory(
   const entries: CollectedEntry[] = [];
   await collectEntries(dir, '', entries);
   const asyEntries = entries.filter((entry) => ASY_EXT.test(entry.name));
+  // Pairing rule (bugfix 2026-12-05): keys of all `.asy` files,
+  // file-existence-based (a broken `.asy` still enables its `.asc` pair).
+  const asyPairs = new Set<string>(asyEntries.map((entry) => modelPairKey(entry.rel)));
   const byName = new Map<string, StoredSymbol>();
   let done = 0;
   for (const entry of asyEntries) {
@@ -81,7 +85,7 @@ export async function importFromDirectory(
     onProgress?.(done, asyEntries.length);
     if (done % PROGRESS_YIELD_EVERY === 0) await yieldToUi();
   }
-  const models = await collectModels(entries, source, importedAt);
+  const models = await collectModels(entries, asyPairs, source, importedAt);
   return commitLibrary(
     [...byName.values()],
     models,
@@ -105,6 +109,15 @@ export async function importFromZip(file: File): Promise<LibraryMeta> {
   const importedAt = Date.now();
   const bytes = new Uint8Array(await file.arrayBuffer());
   const { files: entries, unsupported } = await readZip(bytes);
+  // Pairing rule (bugfix 2026-12-05): keys of all `.asy` entries,
+  // file-existence-based (a broken `.asy` still enables its `.asc` pair).
+  const asyPairs = new Set<string>();
+  for (const entry of entries) {
+    const rel = normalizeRelPath(entry.name);
+    if (ASY_EXT.test(rel)) {
+      asyPairs.add(modelPairKey(rel));
+    }
+  }
   const byName = new Map<string, StoredSymbol>();
   const candidates: ModelCandidate[] = [];
   for (const entry of entries) {
@@ -113,7 +126,7 @@ export async function importFromZip(file: File): Promise<LibraryMeta> {
       const stored = await parseStoredSymbol(rel, entry.data, source, importedAt);
       if (stored !== null) byName.set(stored.name, stored);
     } else {
-      const section = modelSection(rel);
+      const section = modelSection(rel, asyPairs);
       if (section !== null) {
         candidates.push({ section, key: modelNameKey(rel), data: entry.data });
       }
@@ -190,9 +203,9 @@ interface CollectedEntry {
   file: File;
 }
 
-/** Model candidate (Task 32): `section` = walk order (0 `lib/cmp`, 1 `lib/sub`, 2 top level, 3 `lib/sim`). */
+/** Model candidate (Task 32): `section` = walk order (0 `lib/cmp`, 1 `lib/sub`, 2 top level, 3 `lib/sim`, 4 paired `.asc`). */
 interface ModelCandidate {
-  section: 0 | 1 | 2 | 3;
+  section: 0 | 1 | 2 | 3 | 4;
   key: string;
   file?: File;
   data?: Uint8Array;
@@ -224,22 +237,43 @@ async function collectEntries(
  * (component extensions), `lib/sub/` (subcircuit extensions), top level
  * (union of both extension sets), `lib/sim/` (simulation models, `.asc`
  * block symbol plans, bugfix 2026-12-05); extensions case-insensitive;
- * anything else ignored (top-level `.asc` stays a plan, not a model).
- * @returns `section` (0/1/2/3) or `null` (not a model)
+ * anything else ignored (top-level `.asc` stays a plan, not a model —
+ * unless paired, next rule). Bugfix 2026-12-05 (pairing rule): an
+ * `.asc` whose lowercased basename matches a **same-folder** `.asy`
+ * (file-existence-based, not parse-based) is a simulation model
+ * (section 4), regardless of folder.
+ * @returns `section` (0/1/2/3/4) or `null` (not a model)
  */
-function modelSection(rel: string): 0 | 1 | 2 | 3 | null {
+function modelSection(
+  rel: string,
+  asyPairs: ReadonlySet<string>,
+): 0 | 1 | 2 | 3 | 4 | null {
   const parts = rel.split('/').filter((p) => p.length > 0);
   if (parts.length === 0) return null;
   const ext = extensionName(parts[parts.length - 1]);
   if (parts.length === 1) {
-    return TOP_MODEL_EXTS.has(ext) ? 2 : null;
+    if (TOP_MODEL_EXTS.has(ext)) return 2;
+  } else if (parts.length === 3 && parts[0].toLowerCase() === 'lib') {
+    if (parts[1].toLowerCase() === 'cmp' && CMP_MODEL_EXTS.has(ext)) return 0;
+    if (parts[1].toLowerCase() === 'sub' && SUB_MODEL_EXTS.has(ext)) return 1;
+    if (parts[1].toLowerCase() === 'sim' && SIM_MODEL_EXTS.has(ext)) return 3;
   }
-  if (parts.length === 3 && parts[0].toLowerCase() === 'lib') {
-    if (parts[1].toLowerCase() === 'cmp') return CMP_MODEL_EXTS.has(ext) ? 0 : null;
-    if (parts[1].toLowerCase() === 'sub') return SUB_MODEL_EXTS.has(ext) ? 1 : null;
-    if (parts[1].toLowerCase() === 'sim') return SIM_MODEL_EXTS.has(ext) ? 3 : null;
-  }
+  // Pairing rule (bugfix 2026-12-05): fall-through for every other
+  // location — paired `.asc` (section 4) wins over "not a model".
+  if (ext === 'asc' && asyPairs.has(modelPairKey(rel))) return 4;
   return null;
+}
+
+/**
+ * Pairing key (bugfix 2026-12-05, docs „Modelldateien (Task 32)" →
+ * Paarungs-Regel): lowercased folder path + lowercased basename
+ * **without** extension, e.g. `lib/sym/POT_LOG.asc` → `lib/sym/pot_log`.
+ */
+function modelPairKey(rel: string): string {
+  const parts = rel.split('/').filter((p) => p.length > 0);
+  const base = parts[parts.length - 1].replace(/\.[^.]*$/, '');
+  const folder = parts.slice(0, -1).map((p) => p.toLowerCase()).join('/');
+  return `${folder}/${base.toLowerCase()}`;
 }
 
 /** Extension name lowercased (empty if none). */
@@ -264,17 +298,20 @@ function normalizeRelPath(name: string): string {
  * Model candidates (directory, Task 32) → list of `StoredModel`.
  * Deterministic order (docs „Modelldateien (Task 32)"):
  * `lib/cmp` (alphabetical) → `lib/sub` (alphabetical) → top level
- * (alphabetical) → `lib/sim` (alphabetical); **later entry wins**
- * (same keys overwrite).
+ * (alphabetical) → `lib/sim` (alphabetical) → paired `.asc`
+ * (alphabetical); **later entry wins** (same keys overwrite).
+ * @param asyPairs pairing keys of all `.asy` files (file-existence-
+ * based, bugfix 2026-12-05 pairing rule)
  */
 async function collectModels(
   entries: readonly CollectedEntry[],
+  asyPairs: ReadonlySet<string>,
   source: string,
   importedAt: number,
 ): Promise<StoredModel[]> {
   const candidates: ModelCandidate[] = [];
   for (const entry of entries) {
-    const section = modelSection(entry.rel);
+    const section = modelSection(entry.rel, asyPairs);
     if (section !== null) {
       candidates.push({ section, key: modelNameKey(entry.rel), file: entry.file });
     }

@@ -4224,7 +4224,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(items).toEqual(['erste Warnung', 'zweite Warnung']);
   });
 
-  it('Generator-Fehler (fehlendes InstName bei Synthese) → Fehler-Block „Netlist-Fehler: …" im Fenster, keine Exception', async () => {
+  it('Generator-Fehler (fehlendes InstName bei Synthese) → Fehler-Block „Netlist-Fehler (1)" mit Fehler-Liste im Fenster, keine Exception', async () => {
     await setupGeneratorError();
     const p = await page();
     await flush();
@@ -4232,9 +4232,12 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     await runSimulation(p);
     const overlay = simOverlayOf(p);
     expect(overlay.hidden).toBe(false);
-    expect(overlay.querySelector('[data-sim-error]')?.textContent).toBe(
-      'Netlist-Fehler: SpiceLine requires an InstName for instance (symbol "res")'
-    );
+    const block = overlay.querySelector('[data-sim-error]');
+    expect(block?.querySelector('h3')?.textContent).toBe('Netlist-Fehler (1)');
+    const lines = Array.from(
+      block?.querySelectorAll('[data-sim-errors] li[data-sim-error-line]') ?? [],
+    ).map((li) => li.textContent);
+    expect(lines).toEqual(['SpiceLine requires an InstName for instance (symbol "res")']);
     expect(overlay.querySelector('[data-sim-table]')).toBeNull();
     expect(simState.calls).toHaveLength(0); // no WASM call on generator error
   });
@@ -4252,6 +4255,93 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
       "simulation: no analysis specified — stage S1 supports only '.op'"
     );
     expect(overlay.querySelector('[data-sim-table]')).toBeNull();
+  });
+
+  it('Generator-Fehler (Task 39): alle Fehler als Liste (Überschrift „Netlist-Fehler (2)", eine Zeile je Fehler, AST-Reihenfolge)', async () => {
+    // Library: `res` ohne `SpiceLine` (Synthese-Pfad), `volt` mit SpiceLine.
+    await mergeLibrary(
+      [
+        refSymbol('res', undefined, [
+          [0, 0],
+          [50, 0],
+        ]),
+        refSymbol('volt', 'V? 0 0 5', [
+          [0, 0],
+          [0, 50],
+        ]),
+      ],
+      [],
+      metaFor('korpus', 100, 2, 2, 0),
+    );
+    simState.ast = {
+      ...REFERENCE_AST,
+      symbols: [
+        REFERENCE_AST.symbols[0], // volt V1 (gültig)
+        { name: 'res', x: 100, y: 100, orientation: 'R0', attributes: {}, windows: [] },
+        { name: 'foo', x: 200, y: 100, orientation: 'R0', attributes: { InstName: 'F1' }, windows: [] },
+      ],
+    };
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const overlay = simOverlayOf(p);
+    expect(overlay.hidden).toBe(false);
+    const block = overlay.querySelector('[data-sim-error]');
+    expect(block?.querySelector('h3')?.textContent).toBe('Netlist-Fehler (2)');
+    const lines = Array.from(
+      block?.querySelectorAll('[data-sim-errors] li[data-sim-error-line]') ?? [],
+    ).map((li) => li.textContent);
+    expect(lines).toEqual([
+      'SpiceLine requires an InstName for instance (symbol "res")',
+      'unresolved symbol "foo" (instance "F1")',
+    ]);
+    expect(overlay.querySelector('[data-sim-table]')).toBeNull();
+    expect(simState.calls).toHaveLength(0); // no WASM call on generator error
+  });
+
+  it('i18n (en, Task 39): Überschrift „Netlist errors (2)" mit allen Fehlerzeilen', async () => {
+    Object.defineProperty(navigator, 'language', {
+      configurable: true,
+      value: 'en-US',
+    });
+    await mergeLibrary(
+      [
+        refSymbol('res', undefined, [
+          [0, 0],
+          [50, 0],
+        ]),
+        refSymbol('volt', 'V? 0 0 5', [
+          [0, 0],
+          [0, 50],
+        ]),
+      ],
+      [],
+      metaFor('korpus', 100, 2, 2, 0),
+    );
+    simState.ast = {
+      ...REFERENCE_AST,
+      symbols: [
+        REFERENCE_AST.symbols[0], // volt V1 (gültig)
+        { name: 'res', x: 100, y: 100, orientation: 'R0', attributes: {}, windows: [] },
+        { name: 'foo', x: 200, y: 100, orientation: 'R0', attributes: { InstName: 'F1' }, windows: [] },
+      ],
+    };
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const overlay = simOverlayOf(p);
+    const block = overlay.querySelector('[data-sim-error]');
+    expect(block?.querySelector('h3')?.textContent).toBe('Netlist errors (2)');
+    const lines = Array.from(
+      block?.querySelectorAll('[data-sim-errors] li[data-sim-error-line]') ?? [],
+    ).map((li) => li.textContent);
+    expect(lines).toEqual([
+      'SpiceLine requires an InstName for instance (symbol "res")',
+      'unresolved symbol "foo" (instance "F1")',
+    ]);
+    expect(simState.calls).toHaveLength(0);
   });
 
   it('Schließen per ✕, per Footer „Schließen" und per Escape (Escape-Kette: oberstes Simulation-Fenster)', async () => {
@@ -4283,7 +4373,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(libWindowOf(p).hidden).toBe(true);
   });
 
-  it('i18n (en): Titel „Simulate"/„Run .op analysis", Fenstertitel „.op analysis", „Close", „Warnings", „Netlist error:"', async () => {
+  it('i18n (en): Titel „Simulate"/„Run .op analysis", Fenstertitel „.op analysis", „Close", „Warnings", „Netlist errors (N)"', async () => {
     Object.defineProperty(navigator, 'language', {
       configurable: true,
       value: 'en-US',
@@ -4300,9 +4390,12 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     await runSimulation(p);
     const overlay = simOverlayOf(p);
     expect(overlay.querySelector('.sim-title')?.textContent).toBe('.op analysis');
-    expect(overlay.querySelector('[data-sim-error]')?.textContent).toBe(
-      'Netlist error: SpiceLine requires an InstName for instance (symbol "res")'
-    );
+    const block = overlay.querySelector('[data-sim-error]');
+    expect(block?.querySelector('h3')?.textContent).toBe('Netlist errors (1)');
+    const lines = Array.from(
+      block?.querySelectorAll('[data-sim-errors] li[data-sim-error-line]') ?? [],
+    ).map((li) => li.textContent);
+    expect(lines).toEqual(['SpiceLine requires an InstName for instance (symbol "res")']);
     expect(buttonIn(overlay, 'Close')).toBeInstanceOf(HTMLButtonElement);
     closeXOf(overlay).click();
     await flush();

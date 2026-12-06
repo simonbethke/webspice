@@ -1282,12 +1282,12 @@ export class SchematicViewer {
       const extracted = extractBlockSubckts(models, this.symbols, parsePlan);
       if (extracted.ok === false) {
         // Stable English error from the pure core, framed by the UI.
-        this.showSimError(`${this.tr('simNetlistError')} ${extracted.error}`);
+        this.showSimErrors(extracted.errors);
         return;
       }
       const gen = generateNetlist(ast, this.symbols, extracted.models);
       if (gen.ok === false) {
-        this.showSimError(`${this.tr('simNetlistError')} ${gen.error}`);
+        this.showSimErrors(gen.errors);
         return;
       }
       const json = await simulateOp(gen.netlist);
@@ -1357,6 +1357,28 @@ export class SchematicViewer {
     if (this.simEl !== null) this.simEl.hidden = false;
   }
 
+  private showSimErrors(errors: string[]): void {
+    const body = this.simBodyEl;
+    if (body === null) return;
+    body.innerHTML = '';
+    const error = document.createElement('div');
+    error.classList.add('sim-error');
+    error.setAttribute('data-sim-error', '');
+    const heading = document.createElement('h3');
+    heading.setAttribute('data-i18n', 'simNetlistErrors');
+    heading.textContent = this.fmt('simNetlistErrors', { count: String(errors.length) });
+    const list = document.createElement('ul');
+    list.setAttribute('data-sim-errors', '');
+    for (const message of errors) {
+      const item = document.createElement('li');
+      item.setAttribute('data-sim-error-line', '');
+      item.textContent = message;
+      list.append(item);
+    }
+    error.append(heading, list);
+    body.append(error);
+    if (this.simEl !== null) this.simEl.hidden = false;
+  }
   /** „Schließen" (simulation window, ✕ + footer). */
   private onSimClose = (): void => {
     this.closeSim();

@@ -91,7 +91,7 @@ export interface Translations {
   menuSimulateOp: string;
   simTitle: string;
   simWarnings: string;
-  simNetlistError: string;
+  simNetlistErrors: string;
   simClose: string;
   // Export window (Task 36)
   exportTitle: string;
@@ -188,7 +188,7 @@ export const translations: Record<Language, Translations> = {
     menuSimulateOp: '`.op`-Analyse starten',
     simTitle: '.op-Analyse',
     simWarnings: 'Warnungen',
-    simNetlistError: 'Netlist-Fehler:',
+    simNetlistErrors: 'Netlist-Fehler ({count})',
     simClose: 'Schließen',
     exportTitle: 'Bibliothek exportieren',
     exportCount: '{symbol}{model}',
@@ -283,7 +283,7 @@ export const translations: Record<Language, Translations> = {
     menuSimulateOp: 'Run .op analysis',
     simTitle: '.op analysis',
     simWarnings: 'Warnings',
-    simNetlistError: 'Netlist error:',
+    simNetlistErrors: 'Netlist errors ({count})',
     simClose: 'Close',
     exportTitle: 'Export library',
     exportCount: '{symbol}{model}',
