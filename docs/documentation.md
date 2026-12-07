@@ -3265,7 +3265,9 @@ Toleranz + Korpus-Abdeckung:
   `.gitignore` ausgeschlossen — `tests/fixtures/*.asc` (Integrations-
   Fixtures) bleiben getrackt; (2) Wegwerf-Verzeichnis `tmp/`
   (Alt-Notizen + zwei Einmal-Skripte aus November 2026) entfernt und
-  `tmp/` ignoriert. Kein Code-Change. Doku: „Projektstruktur".
+  `tmp/` ignoriert; (3) Root-`splash/` mit zwei Flux3-Zwischenbildern
+  (~3,6 MB, Entwürfe für `web/splash/splash.png`) komplett gelöscht.
+  Kein Code-Change. Doku: „Projektstruktur".
 - 2026-12-07 - User-Request (rgspice-Dependency vom lokalen Pfad auf
   das GitHub-Repo umbiegen): `Cargo.toml` —
   `rgspice-sim = { path = "D:/rust/rgspice/rgspice-sim" }` →
