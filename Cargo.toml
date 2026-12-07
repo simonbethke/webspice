@@ -3,6 +3,8 @@ name = "webspice"
 version = "0.1.0"
 edition = "2021"
 description = "Parser library for LTspice .asc schematic files"
+license = "MIT"
+repository = "https://github.com/simonbethke/webspice"
 
 # `cdylib` für den wasm32-Build (wasm-pack), `rlib` damit die Library
 # weiterhin normal aus Rust konsumierbar bleibt.

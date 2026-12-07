@@ -36,7 +36,9 @@ das strukturierte AST `Schematic` (siehe Abschnitt "Model / AST").
 - `web/` — Web-Frontend (Stencil + TypeScript), siehe „Web-Frontend (MVP)“ → „Struktur“
 - `docs/documentation.md` — diese Datei; `docs/spec/` — Format-Spezifikationen
 - `tasks/` — Task-Queue (`tasklog.md` + eine Datei je offenem Task)
-- `AGENTS.md` — Agentenregeln; `README.md`
+- `AGENTS.md` — Agentenregeln; `README.md` (englisch, für GitHub);
+  `LICENSE` (MIT) + `THIRD-PARTY-LICENSES.md` (BSD-3-Notice für rgspice/ngspice
+  im WASM-Bundle; s. Changelog 2026-12-07 „README/Lizenz")
 - Beispiel-Pläne im Root (z. B. `Lumex.asc`, `jtk3.asc`) sind
   **git-ignoriert** (`/*.asc`, nur lokal); die Test-Fixtures unter
   `tests/fixtures/` bleiben getrackt. Wegwerf-Verzeichnisse wie `tmp/`
@@ -3259,6 +3261,14 @@ Toleranz + Korpus-Abdeckung:
   Name + `v(…) = …`; ohne Ergebnis → ausgeblendet.
 
 ### Changelog
+- 2026-12-07 - README/Lizenz (User-Request): englische `README.md`
+  neu angelegt (Features, Architektur, Build, Live-Demo-Link,
+  Screenshot `web/screenshots/gh-pages-live.png`); `LICENSE` (MIT,
+  Copyright 2026 Simon Bethke) + `THIRD-PARTY-LICENSES.md` (BSD-3-
+  Notice für rgspice/ngspice im WASM-Bundle) added; `Cargo.toml`
+  ergänzt um `license = "MIT"` und `repository` (bebt die
+  wasm-pack-Warnung „Optional fields missing"). Kein Code-Change.
+  Doku: „Projektstruktur".
 - 2026-12-07 - Repo-Aufräumen (User-Request): (1) Beispiel-Pläne im
   Root (`Lumex.asc`, `jtk3.asc`, `Elemetar_Terra_15W_MKII.asc`)
   enttrackt (`git rm --cached`, lokal behalten) und per `/*.asc` in
