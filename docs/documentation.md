@@ -521,9 +521,10 @@ Browser-Export der Library (wasm32), vom Web-Frontend (Abschnitt
 - `[lib] crate-type = ["cdylib", "rlib"]` (wasm-Export benötigt `cdylib`;
   `rlib` bleibt für Rust-Konsumenten)
 - Dependencies: `serde` (derive) + `serde_json` (host & wasm);
-  `rgspice-sim` = Cargo-**Path-Dependency**
-  `{ path = "D:/rust/rgspice/rgspice-sim" }` (Task 33, expliziter
-  User-Request; read-only, keine transitiven Dependencies,
+  `rgspice-sim` = Cargo-**Git-Dependency**
+  `{ git = "https://github.com/simonbethke/rgspice", branch = "main",
+  subdirectory = "rgspice-sim" }` (Task 33, expliziter User-Request;
+  read-only, keine transitiven Dependencies,
   s. „Simulation (Task 33)"); `wasm-bindgen` **nur** im
   `[target.'cfg(target_arch = "wasm32")'.dependencies]`
 - WASM-Export: `parse(bytes: &[u8]) -> Result<String, Error>` (`src/wasm.rs`)
@@ -565,10 +566,13 @@ das Web-Frontend erzeugt aus AST + aufgelösten `.asy`-Symbolen ein
 SPICE-Netlist (pure TS-Funktion, s. „Netlist-Generator" unten) und ruft
 den WASM-Export auf, der die lokale Crate `rgspice` ausführt.
 
-- **Anbindung**: Cargo-**Path-Dependency** (expliziter Teil des
-  User-Request trotz „keine neuen Dependencies"-Regel; lokal, **kein**
-  crates.io-/Git-Pin) — nur von der Fassade:
-  `rgspice-sim = { path = "D:/rust/rgspice/rgspice-sim" }`. `rgspice`
+- **Anbindung**: Cargo-**Git-Dependency** (expliziter Teil des
+  User-Request trotz „keine neuen Dependencies"-Regel; seit 2026-12-07
+  vom lokalen Pfad auf das GitHub-Repo umgestellt) — nur von der
+  Fassade:
+  `rgspice-sim = { git = "https://github.com/simonbethke/rgspice",
+  branch = "main", subdirectory = "rgspice-sim" }` (die Crate liegt im
+  Unterverzeichnis `rgspice-sim` des Repos). `rgspice`
   selbst bleibt unverändert (read-only-Integration), hat **keine**
   externen Dependencies und kompiliert für `wasm32-unknown-unknown`.
 - **Unterstützt: nur `.op`** (rgspice Stages S1–S2 + T1a/T1b: lineare
@@ -3251,6 +3255,14 @@ Toleranz + Korpus-Abdeckung:
   Name + `v(…) = …`; ohne Ergebnis → ausgeblendet.
 
 ### Changelog
+- 2026-12-07 - User-Request (rgspice-Dependency vom lokalen Pfad auf
+  das GitHub-Repo umbiegen): `Cargo.toml` —
+  `rgspice-sim = { path = "D:/rust/rgspice/rgspice-sim" }` →
+  `rgspice-sim = { git = "https://github.com/simonbethke/rgspice",
+  branch = "main", subdirectory = "rgspice-sim" }` (Crate liegt im
+  Unterverzeichnis `rgspice-sim` des Repos; `Cargo.lock` wird von
+  Cargo aktualisiert). Kein Code-Change. Doku: „WASM / Web-Export"
+  (Dependencies), „Simulation (Task 33)" (Anbindung).
 - 2026-12-07 - Bugfix (Folge des Lumex-Laufs: 2 von 27 DATAFLAG-Labels
   blieben `???`): (1) **DATAFLAG mitten auf einem Wire**: `netsFromAst`
   kannte nur exakte Union-Find-Punkte (Wire-Endpunkte/FLAGs/BUSTAPs) —

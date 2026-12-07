@@ -13,9 +13,10 @@ crate-type = ["cdylib", "rlib"]
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Task 33: `.op`-Simulation (lokale Crate, expliziter User-Request;
-# read-only-Integration, kein crates.io-/Git-Pin).
-rgspice-sim = { path = "D:/rust/rgspice/rgspice-sim" }
+# Task 33: `.op`-Simulation; seit 2026-12-07 Git-Dependency auf das
+# GitHub-Repo (Crate im Unterverzeichnis `rgspice-sim`;
+# read-only-Integration, expliziter User-Request).
+rgspice-sim = { git = "https://github.com/simonbethke/rgspice", branch = "main", subdirectory = "rgspice-sim" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
