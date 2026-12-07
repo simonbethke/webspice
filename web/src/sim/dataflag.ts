@@ -53,6 +53,61 @@ export function parseDataFlags(extras: readonly string[]): DataFlag[] {
 }
 
 // ---------------------------------------------------------------------------
+// Label placement (2026-12-06, User-Request: Ausrichtung nach Wire-Richtung)
+// ---------------------------------------------------------------------------
+
+/** Wire segment shape used by `dataFlagTextAnchor` (subset of `Wire`). */
+export interface DataFlagWire {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+/**
+ * `text-anchor` for the label of a DATAFLAG at `(x, y)`, derived from the
+ * wire directions at that point (docs „Ergebnis-Darstellung auf dem Plan"
+ * → „Label-Ausrichtung"): the wire runs **only right** of the point →
+ * `end` (text sits left of it); **only left** → `start`; anything else
+ * (vertical only, both horizontal directions, horizontal + vertical, no
+ * wire, interior point) → `middle`. Degenerate (zero-length) wires are
+ * ignored.
+ */
+export function dataFlagTextAnchor(
+  x: number,
+  y: number,
+  wires: readonly DataFlagWire[]
+): 'start' | 'middle' | 'end' {
+  let left = false;
+  let right = false;
+  let vertical = false;
+  for (const w of wires) {
+    const dx = w.x2 - w.x1;
+    const dy = w.y2 - w.y1;
+    if (dx === 0 && dy === 0) continue; // degenerate
+    // Point on the segment? (wires are axis-aligned in practice; the
+    // collinearity + bounding-box test also covers diagonals)
+    const minX = Math.min(w.x1, w.x2);
+    const maxX = Math.max(w.x1, w.x2);
+    const minY = Math.min(w.y1, w.y2);
+    const maxY = Math.max(w.y1, w.y2);
+    if (x < minX || x > maxX || y < minY || y > maxY) continue;
+    const cross = (x - w.x1) * dy - (y - w.y1) * dx;
+    if (cross !== 0) continue;
+    if (dy === 0) {
+      // Horizontal wire: directions from the point towards both ends.
+      if (x < maxX) right = true;
+      if (x > minX) left = true;
+    } else {
+      vertical = true;
+    }
+  }
+  if (right && !left && !vertical) return 'end';
+  if (left && !right && !vertical) return 'start';
+  return 'middle';
+}
+
+// ---------------------------------------------------------------------------
 // Expression evaluation (recursive descent, whitelisted functions)
 // ---------------------------------------------------------------------------
 

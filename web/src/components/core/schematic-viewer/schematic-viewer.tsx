@@ -30,6 +30,7 @@ import type { SimulationResult } from '../../../types/sim';
 import { generateNetlist, netsFromAst, Nets } from '../../../sim/netlist';
 import { extractBlockSubckts } from '../../../sim/block-extract';
 import {
+  dataFlagTextAnchor,
   DataFlag,
   evalDataFlag,
   formatDataFlagValue,
@@ -1375,13 +1376,13 @@ export class SchematicViewer {
   }
 
   /**
-   * Throbber on/off (2026-12-06): `[data-sim-busy]` overlay over the
-   * canvas; aria-label via i18n key `simBusy`.
+   * Sim progress card on/off (2026-12-06, User-Request): `[data-sim-busy]`
+   * is a small popup card with an animated indeterminate bar; the visible
+   * text carries the i18n key `simBusy` (rendered via `data-i18n`).
    */
   private setSimBusy(busy: boolean): void {
     const el = this.simBusyEl;
     if (el === null) return;
-    el.setAttribute('aria-label', this.tr('simBusy'));
     el.hidden = !busy;
   }
 
@@ -1492,6 +1493,10 @@ export class SchematicViewer {
       const t = document.createElementNS(ns, 'text');
       t.setAttribute('x', String(flag.x));
       t.setAttribute('y', String(flag.y - 2));
+      // Wire-direction anchor (2026-12-06, User-Request): wire only to the
+      // right → `end` (text left of the point), only left → `start`,
+      // otherwise `middle` (docs „Ergebnis-Darstellung auf dem Plan").
+      t.setAttribute('text-anchor', dataFlagTextAnchor(flag.x, flag.y, ast.wires));
       t.setAttribute('fill', defaultConfig.dataFlagColor);
       t.setAttribute('font-family', defaultConfig.fontFamily);
       t.setAttribute('font-size', String(defaultConfig.fontSize));
@@ -1561,7 +1566,9 @@ export class SchematicViewer {
     const voltage = this.simVoltageFor(net);
     if (voltage === null) return '???';
     const value = evalDataFlag(flag.expr, voltage);
-    return value === null ? '???' : formatDataFlagValue(value);
+    // Unit suffix (2026-12-06, User-Request): `.op` DATAFLAG values are
+    // node voltages → ` V` behind the number (docs „Plan-Labels").
+    return value === null ? '???' : `${formatDataFlagValue(value)} V`;
   }
 
   /** `.op` sample of `v(<net>)`, `null` if the net is not in the result. */
@@ -2848,13 +2855,17 @@ export class SchematicViewer {
           <div class="no-file" hidden data-i18n="noFile">
             {this.tr('noFile')}
           </div>
-          {/* Throbber overlay (2026-12-06): visible during the `.op` run
-              (`setSimBusy`), three pulsing dots like the wizard throbber;
+          {/* Sim progress card (2026-12-06, User-Request: small popup with
+              an animated indeterminate bar instead of the full-canvas
+              throbber): visible during the `.op` run (`setSimBusy`);
               docs „Ergebnis-Darstellung auf dem Plan". */}
-          <div class="sim-busy" data-sim-busy hidden>
-            <span></span>
-            <span></span>
-            <span></span>
+          <div class="sim-busy" data-sim-busy role="status" hidden>
+            <div class="sim-busy-card">
+              <div class="sim-busy-text" data-i18n="simBusy">{this.tr('simBusy')}</div>
+              <div class="sim-busy-bar">
+                <div class="sim-busy-bar-fill"></div>
+              </div>
+            </div>
           </div>
           {/* Hover hint (2026-12-06): net name + voltage, positioned near
               the mouse over the canvas (delegated hit-layer handlers). */}

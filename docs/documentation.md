@@ -676,12 +676,22 @@ unübersichtlichen Dialog angezeigt werden"), sondern — wie in LTspice —
 - **Plan-Labels** (Viewer, `<g data-sim-labels>` im Viewport-`<g>` →
   pan/zoom mit dem Plan): pro DATAFLAG ein `<text>` — ohne Ergebnis bzw.
   ohne Wert: `???` (LTspice-Platzhalter); mit Ergebnis: formatierter
-  Auswertungswert (`formatDataFlagValue`: Ganzzahl → Ganzzahl, sonst bis
-  4 Nachkommastellen, nachgestrichene Nullen abgeschnitten). Netz nicht
-  im Ergebnis oder Auswertung `null` → bleibt `???`. Farbe über Render-
-  Config `dataFlagColor` (s. „Render-Konfiguration"). Der Layer wird bei
-  jedem Plan-Rendering (`loadFile`/`refreshSchematic`) neu aufgebaut und
-  bei jedem Simulations-Lauf aktualisiert.
+  Auswertungswert **mit Einheit** (`<Wert> V`; alle `.op`-DATAFLAG-Werte
+  sind Knotenspannungen — `formatDataFlagValue`: Ganzzahl → Ganzzahl,
+  sonst bis 4 Nachkommastellen, nachgestrichene Nullen abgeschnitten;
+  z. B. `round($*10)/10` bei 2,236 V → `2.2 V`). Netz nicht im Ergebnis
+  oder Auswertung `null` → bleibt `???` (ohne Einheit). Farbe über
+  Render-Config `dataFlagColor` (s. „Render-Konfiguration"). Der Layer
+  wird bei jedem Plan-Rendering (`loadFile`/`refreshSchematic`) neu
+  aufgebaut und bei jedem Simulations-Lauf aktualisiert.
+- **Label-Ausrichtung** (2026-12-06, User-Request): aus den Wires, deren
+  Segment den DATAFLAG-Punkt enthalten (endpoints mitzählen,
+  Degenerate ignoriert), wird die Richtung **vom Punkt zum anderen Ende**
+  abgeleitet: Draht läuft nur nach **rechts** → `text-anchor: end`
+  (Text sitzt links vom Punkt); nur nach **links** → `text-anchor:
+  start`; sonst (nur senkrecht, beide Horizontalrichtungen, horizontal +
+  senkrecht, kein Wire) → `text-anchor: middle`. Vertikal bleibt der
+  Text **über** dem Punkt (`y - 2`, wie bisher).
 - **Hover-Hints** (Viewer): unsichtbare Hover-Ziele
   (`<g data-sim-hits>` im Viewport: pro Wire eine stroke-transparente
   Linie (Strichbreite 10, `pointer-events: stroke`) + pro FLAG ein Kreis
@@ -691,12 +701,15 @@ unübersichtlichen Dialog angezeigt werden"), sondern — wie in LTspice —
   Ergebnis existiert. **Ströme sind reserviert** (rgspice `.op` liefert
   bislang nur Knotenspannungen; Follow-up-Task für rgspice, danach
   Erweiterung des Hinweises). Ohne Ergebnis → kein Hint.
-- **Throbber** (Viewer, `[data-sim-busy]`): Spinner-Overlay über dem
-  Canvas während des `.op`-Laufs (Netlist-Synthese + WASM-Simulation);
-  vor dem blockierenden WASM-Aufruf **doppeltes
+- **Sim-Progress** (Viewer, `[data-sim-busy]`; 2026-12-06 umbaut: kein
+  Vollcanvas-Overlay mehr): kleine **Progress-Karte** (Popup) mit
+  animiertem, **indeterminate**em Balken + Text „Simuliere …" (i18n-Key
+  `simBusy`) während des `.op`-Laufs (Netlist-Synthese + WASM-
+  Simulation); vor dem blockierenden WASM-Aufruf **doppeltes
   `requestAnimationFrame`** (Fallback `setTimeout(0)`), damit der Browser
-  den Indicator zuerst malt; am Ende ausgeblendet (Erfolg oder Fehler).
-  Aria-Label über i18n-Key `simBusy` (de „rechne …" / en „calculating…").
+  die Karte zuerst malt; am Ende ausgeblendet (Erfolg oder Fehler).
+  Echter Fortschritt ist erst mit rgspice-Fortschritts-Callback möglich
+  (`.op` ist synchron; rgspice ist read-only → Follow-up doku-seitig).
 - **Ergebnisfenster-Änderung**: bei Erfolg öffnet das Fenster **nicht**
   mehr (Ergebnistabelle `[data-sim-table]`/`[data-sim-row]` entfernt);
   `warnings.length > 0` → Fenster öffnet sich nur mit der Warnungs-
@@ -2216,6 +2229,14 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
    der App nicht ausführen (externes `12AX7`-Subckt via `MaxTubes.lib`
    nicht auflösbar), daher Probeplan statt Lumex; Screenshot nicht
    visuell prüfbar (kein Bild-Input), Verifikation über DOM-Werte
+- `web/screenshots/dataflag-labels-progress.jpeg` — 2026-12-06
+   Label-Ausrichtung + ` V`-Suffix + Progress-Karte (Probeplan):
+   Labels vor `.op` = `???` mit `text-anchor` nach Wire-Richtung
+   (`middle`/`start`/`middle`), danach `5 V` / `2.2361 V` / `0 V`;
+   Progress-Karte `[data-sim-busy]` während des Laufs sichtbar
+   (`.sim-busy-card` + `.sim-busy-bar-fill`, Text „rechne …"),
+   danach verborgen (DOM-verifiziert). Screenshot nicht visuell
+   prüfbar (kein Bild-Input), Verifikation über DOM-Werte
 
 ### Grenzen
 - `.asy`: keine `SYMKEY`-/Parameter-Bindung (Window-Slots werden alle
@@ -3177,18 +3198,36 @@ Toleranz + Korpus-Abdeckung:
   abgeschnitten).
 - Viewer: DATAFLAG in `extras` → `<g data-sim-labels>` nach dem Plan-
   Laden mit je einem `???`-Text pro DATAFLAG; nach erfolgreichem `.op`:
-  DATAFLAG auf einem Netz mit Ergebnis → formatierter Wert; Netz nicht
-  im Ergebnis → `???`.
+  DATAFLAG auf einem Netz mit Ergebnis → formatierter Wert **mit
+  ` V`-Suffix**; Netz nicht im Ergebnis → `???` (ohne Suffix).
+- Viewer (Label-Ausrichtung, 2026-12-06): Draht nur rechts vom Punkt →
+  `text-anchor: end`; nur links → `start`; senkrecht/beide Richtungen/
+  kein Wire → `middle`.
 - Viewer: Erfolg → Simulations-Fenster bleibt geschlossen
   (`[data-sim]` hidden), keine Ergebnistabelle; Erfolg mit `warnings` →
   Fenster öffnet nur mit Warnungs-Sektion.
-- Viewer: Throbber `[data-sim-busy]` während des Laufs sichtbar, nach
-  Erfolg und nach Fehler ausgeblendet.
+- Viewer: Progress-Karte `[data-sim-busy]` (mit Balken-Element) während
+  des Laufs sichtbar, nach Erfolg und nach Fehler ausgeblendet.
 - Viewer: Hover-Ziele (`[data-sim-hits]`) pro Wire/FLAG vorhanden; Hover
   über einem Netz mit Ergebnis → `[data-sim-hint]` sichtbar mit Netz-
   Name + `v(…) = …`; ohne Ergebnis → ausgeblendet.
 
 ### Changelog
+- 2026-12-06 - User-Report (Label-Ausrichtung, Einheit, Progress):
+  (1) **DATAFLAG-Labels ausrichten + vereinbaren**: Ausrichtung aus den
+  Wire-Richtungen am Punkt — nur rechts → `text-anchor: end`, nur links
+  → `start`, sonst `middle` (Text bleibt über dem Punkt); Label-Wert
+  bekommt **` V`-Suffix** (`5 V`, `2.2 V` für `round($*10)/10`),
+  `???` bleibt ohne Einheit. (2) **Throbber → Progress-Karte**:
+  `[data-sim-busy]` ist jetzt eine kleine Popup-Karte mit animiertem
+  indeterminate Balken + `simBusy`-Text statt Vollcanvas-Overlay
+  (echter Fortschritt erst mit rgspice-Callback möglich — rgspice
+  read-only, Follow-up doku-seitig). Doku: „Ergebnis-Darstellung auf dem
+  Plan" (Labels/Ausrichtung/Progress), „Required test cases",
+  „Evidence (GUI-Abnahme)" (Screenshot `dataflag-labels-progress.jpeg`,
+  DOM-verifiziert). Tests: `dataflag.spec.ts` (7 `dataFlagTextAnchor`-
+  Fälle), `schematic-viewer.spec.ts` (`5 V`-Label + Anker, Progress-
+  Karte mit Balken, Hint `5.001 V`).
 - 2026-12-06 - User-Request (Ergebnis-Darstellung wie LTspice, Throbber,
   Hover-Hints): (1) **DATAFLAG-Ergebnis-Labels am Plan**: neues PURE-
   Modul `web/src/sim/dataflag.ts` — `parseDataFlags(extras)` (aus

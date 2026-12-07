@@ -569,11 +569,14 @@ const REFERENCE_AST: Schematic = {
   extras: ['DATAFLAG 100 120 "round($*10)/10"'],
 };
 
-/** Reference `SimulationResult` JSON (rgspice order: `v(…)` then `i(…)`). */
+/** Reference `SimulationResult` JSON (rgspice order: `v(…)` then `i(…)`).
+ * `v(1) = 5.001` (2026-12-06, User-Request): non-integer so the label
+ * test exercises `round($*10)/10` → `5 V` while the hover hint shows the
+ * raw `5.001 V`. */
 const REFERENCE_SIM_JSON = JSON.stringify({
   title: null,
   waveforms: [
-    { name: 'v(1)', points: [5] },
+    { name: 'v(1)', points: [5.001] },
     { name: 'v(0)', points: [0] },
     { name: 'i(R1)', points: [0.005] },
     { name: 'i(V1)', points: [-0.005] },
@@ -4104,10 +4107,10 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     return hint;
   }
 
-  /** Throbber overlay (`[data-sim-busy]`, 2026-12-06). */
+  /** Sim progress card (`[data-sim-busy]`, 2026-12-06). */
   function simBusyOf(p: SpecPage): HTMLElement {
     const busy = shadowOf(p).querySelector<HTMLElement>('[data-sim-busy]');
-    if (busy === null) throw new Error('Throbber (`[data-sim-busy]`) nicht gefunden');
+    if (busy === null) throw new Error('Progress-Karte (`[data-sim-busy]`) nicht gefunden');
     return busy;
   }
 
@@ -4182,16 +4185,22 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simState.calls).toEqual(['V1 1 0 5\nR1 1 0 1k\n.op']);
   });
 
-  it('DATAFLAG-Plan-Labels (2026-12-06): `???` vor dem Lauf, formatierter Wert (`round($*10)/10` → 5) danach', async () => {
+  it('DATAFLAG-Plan-Labels (2026-12-06): `???` vor dem Lauf, Wert mit ` V`-Suffix danach; Anker nach Wire-Richtung', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
     await loadAst(p);
     // Label layer exists in the viewport `<g>`, one `???` per DATAFLAG.
     expect(simLabelTextsOf(p)).toEqual(['???']);
+    // Anchor (2026-12-06, User-Request): the wire at (100, 120) is
+    // vertical → `middle` (docs „Label-Ausrichtung").
+    const label = shadowOf(p)
+      .querySelector('[data-sim-labels]')!
+      .querySelector('text')!;
+    expect(label.getAttribute('text-anchor')).toBe('middle');
     await runSimulation(p);
-    // Net `1` at (100, 120): v(1) = 5 → round(5·10)/10 = 5 → `5`.
-    expect(simLabelTextsOf(p)).toEqual(['5']);
+    // Net `1` at (100, 120): v(1) = 5.001 → round(50.01)/10 = 5 → `5 V`.
+    expect(simLabelTextsOf(p)).toEqual(['5 V']);
     // Success without warnings → window stays closed.
     expect(simOverlayOf(p).hidden).toBe(true);
   });
@@ -4210,12 +4219,15 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simOverlayOf(p).hidden).toBe(true);
   });
 
-  it('Throbber (2026-12-06): sichtbar während des Laufs, danach ausgeblendet', async () => {
+  it('Sim-Progress-Karte (2026-12-06): sichtbar während des Laufs, danach ausgeblendet', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
     await loadAst(p);
     expect(simBusyOf(p).hidden).toBe(true);
+    // Progress card: text + indeterminate bar (docs „Sim-Progress").
+    expect(simBusyOf(p).querySelector('.sim-busy-card')).not.toBeNull();
+    expect(simBusyOf(p).querySelector('.sim-busy-bar-fill')).not.toBeNull();
     menuTitleOf(p, 'simulate').click();
     await flush();
     simEntryOf(p).click();
@@ -4225,7 +4237,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simBusyOf(p).hidden).toBe(true);
   });
 
-  it('Hover-Hints (2026-12-06): Hit-Layer mit `data-net`; ohne Ergebnis kein Hint, danach `v(1) = 5.000 V`', async () => {
+  it('Hover-Hints (2026-12-06): Hit-Layer mit `data-net`; ohne Ergebnis kein Hint, danach `v(1) = 5.001 V`', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4246,7 +4258,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     const hint = simHintOf(p);
     expect(hint.hidden).toBe(false);
     expect(hint.querySelector('.sim-hint-net')?.textContent).toBe('1');
-    expect(hint.querySelector('.sim-hint-value')?.textContent).toBe('v(1) = 5.000 V');
+    expect(hint.querySelector('.sim-hint-value')?.textContent).toBe('v(1) = 5.001 V');
     // Pointer-out hides the hint again.
     hoverSimHit(p, 0, 'pointerout');
     expect(simHintOf(p).hidden).toBe(true);

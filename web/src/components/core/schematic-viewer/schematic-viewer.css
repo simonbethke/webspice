@@ -899,17 +899,17 @@ svg.panning {
    results now go onto the plan (docs „Ergebnis-Darstellung auf dem
    Plan"); the window only carries the warnings section. */
 
-/* Throbber overlay (2026-12-06, `data-sim-busy`): full-canvas overlay
-   during the `.op` run — three pulsing dots like `.wizard-throbber`.
-   Below the results window (z-40), above the SVG. */
+/* Sim progress card (2026-12-06, `data-sim-busy`; User-Request: small
+   popup with animated indeterminate bar instead of the full-canvas
+   throbber). The wrapper covers the canvas but is click-through; the
+   card itself sits centered above the SVG (below the results window). */
 .sim-busy {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  background: rgba(0, 0, 0, 0.25);
+  pointer-events: none;
   z-index: 35;
 }
 
@@ -917,20 +917,49 @@ svg.panning {
   display: none;
 }
 
-.sim-busy span {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.sim-busy-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 180px;
+  padding: 10px 14px;
+  background: #1E1B17;
+  border: 1px solid #332E27;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.sim-busy-text {
+  color: #ECE5DA;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Indeterminate bar: a 40 %-wide fill slides left → right on a loop
+   (real progress needs an rgspice callback — docs „Sim-Progress"). */
+.sim-busy-bar {
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: #332E27;
+  overflow: hidden;
+}
+
+.sim-busy-bar-fill {
+  width: 40%;
+  height: 100%;
+  border-radius: 2px;
   background: #E18D1A;
-  animation: wizard-throbber-pulse 1.05s ease-in-out infinite;
+  animation: sim-busy-indeterminate 1.1s ease-in-out infinite;
 }
 
-.sim-busy span:nth-child(2) {
-  animation-delay: 0.15s;
-}
-
-.sim-busy span:nth-child(3) {
-  animation-delay: 0.3s;
+@keyframes sim-busy-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
 }
 
 /* Hover hint (2026-12-06, `data-sim-hint`): net name + voltage near the

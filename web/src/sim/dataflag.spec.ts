@@ -6,7 +6,12 @@
  * `extras` lines and expressions.
  */
 
-import { evalDataFlag, formatDataFlagValue, parseDataFlags } from './dataflag';
+import {
+  dataFlagTextAnchor,
+  evalDataFlag,
+  formatDataFlagValue,
+  parseDataFlags,
+} from './dataflag';
 
 describe('parseDataFlags', () => {
   it('extracts {x, y, expr} in file order', () => {
@@ -91,5 +96,55 @@ describe('formatDataFlagValue', () => {
   it('non-finite → placeholder', () => {
     expect(formatDataFlagValue(NaN)).toBe('???');
     expect(formatDataFlagValue(Infinity)).toBe('???');
+  });
+});
+
+describe('dataFlagTextAnchor', () => {
+  it('wire only to the right → end (text sits left of the point)', () => {
+    expect(dataFlagTextAnchor(100, 100, [{ x1: 100, y1: 100, x2: 160, y2: 100 }])).toBe('end');
+    // Wire stored the other way round (point is still the left end).
+    expect(dataFlagTextAnchor(100, 100, [{ x1: 160, y1: 100, x2: 100, y2: 100 }])).toBe('end');
+  });
+
+  it('wire only to the left → start (text sits right of the point)', () => {
+    expect(dataFlagTextAnchor(160, 100, [{ x1: 100, y1: 100, x2: 160, y2: 100 }])).toBe('start');
+  });
+
+  it('both horizontal directions → middle', () => {
+    const wires = [
+      { x1: 100, y1: 100, x2: 60, y2: 100 },
+      { x1: 100, y1: 100, x2: 160, y2: 100 },
+    ];
+    expect(dataFlagTextAnchor(100, 100, wires)).toBe('middle');
+  });
+
+  it('vertical wire (either direction) → middle', () => {
+    expect(dataFlagTextAnchor(100, 120, [{ x1: 100, y1: 100, x2: 100, y2: 150 }])).toBe('middle');
+    expect(dataFlagTextAnchor(100, 120, [{ x1: 100, y1: 150, x2: 100, y2: 100 }])).toBe('middle');
+  });
+
+  it('horizontal + vertical at the point → middle', () => {
+    const wires = [
+      { x1: 100, y1: 100, x2: 160, y2: 100 },
+      { x1: 100, y1: 100, x2: 100, y2: 150 },
+    ];
+    expect(dataFlagTextAnchor(100, 100, wires)).toBe('middle');
+  });
+
+  it('no wire / point not on any segment → middle', () => {
+    expect(dataFlagTextAnchor(100, 100, [])).toBe('middle');
+    // Point off the wire (not collinear) → the wire does not count.
+    expect(dataFlagTextAnchor(100, 110, [{ x1: 60, y1: 100, x2: 160, y2: 100 }])).toBe('middle');
+    // Point beyond the wire end → not on the segment.
+    expect(dataFlagTextAnchor(200, 100, [{ x1: 60, y1: 100, x2: 160, y2: 100 }])).toBe('middle');
+  });
+
+  it('degenerate (zero-length) wires are ignored', () => {
+    expect(
+      dataFlagTextAnchor(100, 100, [
+        { x1: 100, y1: 100, x2: 100, y2: 100 },
+        { x1: 100, y1: 100, x2: 160, y2: 100 },
+      ])
+    ).toBe('end');
   });
 });
