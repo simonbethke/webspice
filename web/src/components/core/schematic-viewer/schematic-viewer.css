@@ -880,7 +880,11 @@ svg.panning {
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   width: min(420px, 100%);
-  max-height: 100%;
+  /* User-Request 2026-12-07: max. 75 % der Viewport-Höhe — viele
+     Fehlermeldungen bleiben durch `overflow-y: auto` im Dialog
+     scrollbar (docs „Verhalten <schematic-viewer>" →
+     „Simulations-Dialog"). */
+  max-height: min(75vh, 100%);
   overflow-y: auto;
   padding: 16px 20px 12px;
 }
@@ -895,38 +899,35 @@ svg.panning {
   margin-bottom: 12px;
 }
 
+/* Duration line (2026-12-07): shown at the end of every run, above the
+   warnings/errors section (docs „Verhalten <schematic-viewer>" →
+   „Simulations-Dialog"). */
+.sim-duration {
+  margin: 2px 0 8px;
+  font-size: 12px;
+  color: #A29888;
+}
+
 /* Table (`.sim-table`): removed 2026-12-06 with the results table —
    results now go onto the plan (docs „Ergebnis-Darstellung auf dem
    Plan"); the window only carries the warnings section. */
 
-/* Sim progress card (2026-12-06, `data-sim-busy`; User-Request: small
-   popup with animated indeterminate bar instead of the full-canvas
-   throbber). The wrapper covers the canvas but is click-through; the
-   card itself sits centered above the SVG (below the results window). */
-.sim-busy {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-  z-index: 35;
-}
-
-.sim-busy[hidden] {
-  display: none;
-}
-
-.sim-busy-card {
+/* Sim run state inside the dialog (2026-12-07, User-Request: Timer +
+   Dauer + OK — der separate Progress-Spinner `[data-sim-busy]` von
+   2026-12-06 entfällt; der Dialog zeigt während des Laufs Busy-Text +
+   Live-Timer + indeterminate Balken, am Ende die Dauer-Zeile). */
+.sim-run {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-width: 180px;
-  padding: 10px 14px;
-  background: #1E1B17;
-  border: 1px solid #332E27;
-  border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  padding: 4px 0;
+}
+
+.sim-run-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .sim-busy-text {
@@ -935,8 +936,16 @@ svg.panning {
   white-space: nowrap;
 }
 
+.sim-run-timer {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  color: #A29888;
+  white-space: nowrap;
+}
+
 /* Indeterminate bar: a 40 %-wide fill slides left → right on a loop
-   (real progress needs an rgspice callback — docs „Sim-Progress"). */
+   (real progress needs an rgspice callback — docs „Ergebnis-
+   Darstellung auf dem Plan" → „Simulations-Dialog mit Timer"). */
 .sim-busy-bar {
   width: 100%;
   height: 4px;
@@ -1008,6 +1017,34 @@ svg.panning {
   padding-left: 18px;
   font-size: 12px;
   color: #A29888;
+}
+
+/* Operating-point report (User-Request 2026-12-07): a successful run
+   shows the LTspice-style V/I report in the dialog — scrollable, not
+   red (theme text color; docs „Verhalten <schematic-viewer>" →
+   „Simulations-Dialog"). */
+.sim-report {
+  margin-top: 10px;
+}
+
+.sim-report h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sim-report pre {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 30vh;
+  overflow: auto;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  color: #ECE5DA;
+  background: #141210;
+  border: 1px solid #332E27;
+  border-radius: 6px;
+  white-space: pre;
 }
 
 /* Error block (generator/rgspice errors, red, theme error color). */

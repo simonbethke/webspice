@@ -1,7 +1,5 @@
 /* @ts-self-types="./wasm.d.ts" */
 
-//#region exports
-
 /**
  * Parses `.asc` bytes and returns the [crate::Schematic] as a JSON string.
  *
@@ -14,7 +12,6 @@ export function parse(bytes) {
     let deferred3_0;
     let deferred3_1;
     try {
-        _assertArrayLike(bytes, 'Uint8Array');
         const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.parse(ptr0, len0);
@@ -46,7 +43,6 @@ export function parse_asy(bytes) {
     let deferred3_0;
     let deferred3_1;
     try {
-        _assertArrayLike(bytes, 'Uint8Array');
         const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.parse_asy(ptr0, len0);
@@ -127,28 +123,21 @@ export function simulate_op_collect(netlist) {
         wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
     }
 }
-
-//#endregion
-
-//#region wasm imports
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
-        __wbg___wbindgen_throw_4c88d8bf264fd984: function(arg0, arg1) {
-            throw new Error(getStringFromWasm0(arg0, arg1));
-        },
-        __wbindgen_generic_0000000000000001: function() { return logError(function (arg0, arg1) {
+        __wbindgen_generic_0000000000000001: function(arg0, arg1) {
             // Cast intrinsic for `Ref(String) -> Externref`.
             const ret = getStringFromWasm0(arg0, arg1);
             return ret;
-        }, arguments); },
-        __wbindgen_generic_0000000000000002: function() { return logError(function (arg0, arg1) {
+        },
+        __wbindgen_generic_0000000000000002: function(arg0, arg1) {
             var v0 = getArrayJsValueFromWasm0(arg0, arg1);
             wasm.__wbindgen_free(arg0, arg1 * 4, 4);
             // Cast intrinsic for `Vector(NamedExternref("string")) -> Externref`.
             const ret = v0;
             return ret;
-        }, arguments); },
+        },
         __wbindgen_init_externref_table: function() {
             const table = wasm.__wbindgen_externrefs;
             table.set(0, undefined);
@@ -162,18 +151,6 @@ function __wbg_get_imports() {
         __proto__: null,
         "./webspice_bg.js": import0,
     };
-}
-
-
-//#endregion
-
-//#region intrinsics
-function _assertArrayLike(n, typedArray) {
-    if (typeof(n) !== 'object' || n === null || typeof(n.length) !== 'number') {
-        const expected = typedArray === undefined ? 'an array' : `an array or ${typedArray}`;
-        const found = n === null ? 'null' : typeof(n) === 'object' ? Object.prototype.toString.call(n).slice(8, -1) : typeof(n);
-        throw new Error(`expected ${expected}, found ${found}`);
-    }
 }
 
 function getArrayJsValueFromWasm0(ptr, len) {
@@ -208,22 +185,6 @@ function getUint8ArrayMemory0() {
     return cachedUint8ArrayMemory0;
 }
 
-function logError(f, args) {
-    try {
-        return f.apply(this, args);
-    } catch (e) {
-        let error = (function () {
-            try {
-                return e instanceof Error ? `${e.message}\n\nStack:\n${e.stack}` : e.toString();
-            } catch(_) {
-                return "<failed to stringify thrown value>";
-            }
-        }());
-        console.error("wasm-bindgen: imported JS function that was not marked as `catch` threw an error:", error);
-        throw e;
-    }
-}
-
 function passArray8ToWasm0(arg, malloc) {
     const ptr = malloc(arg.length * 1, 1) >>> 0;
     getUint8ArrayMemory0().set(arg, ptr / 1);
@@ -232,7 +193,6 @@ function passArray8ToWasm0(arg, malloc) {
 }
 
 function passStringToWasm0(arg, malloc, realloc) {
-    if (typeof(arg) !== 'string') throw new Error(`expected a string argument, found ${typeof(arg)}`);
     if (realloc === undefined) {
         const buf = cachedTextEncoder.encode(arg);
         const ptr = malloc(buf.length, 1) >>> 0;
@@ -260,7 +220,7 @@ function passStringToWasm0(arg, malloc, realloc) {
         ptr = realloc(ptr, len, len = offset + arg.length * 3, 1) >>> 0;
         const view = getUint8ArrayMemory0().subarray(ptr + offset, ptr + len);
         const ret = cachedTextEncoder.encodeInto(arg, view);
-        if (ret.read !== arg.length) throw new Error('failed to pass whole string');
+
         offset += ret.written;
         ptr = realloc(ptr, len, offset, 1) >>> 0;
     }
@@ -304,10 +264,6 @@ if (!('encodeInto' in cachedTextEncoder)) {
 
 let WASM_VECTOR_LEN = 0;
 
-
-//#endregion
-
-//#region wasm loading
 let wasmModule, wasmInstance, wasm;
 function __wbg_finalize_init(instance, module) {
     wasmInstance = instance;
@@ -413,5 +369,3 @@ async function __wbg_init_once(module_or_path) {
 }
 
 export { initSync, __wbg_init as default };
-//#endregion
-export { wasm as __wasm }

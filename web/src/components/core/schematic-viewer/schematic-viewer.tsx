@@ -29,6 +29,7 @@ import { AsySymbol, Schematic } from '../../../types/ast';
 import type { SimulationResult } from '../../../types/sim';
 import { generateNetlist, netsFromAst, Nets } from '../../../sim/netlist';
 import { extractBlockSubckts } from '../../../sim/block-extract';
+import { formatOpReport } from '../../../sim/op-report';
 import {
   dataFlagTextAnchor,
   DataFlag,
@@ -291,17 +292,27 @@ export class SchematicViewer {
   private lastFile: { name: string; bytes: number; ms: number } | null = null;
   /** Settings language select (Task 31, `data-language-select`). */
   private languageSelectEl: HTMLSelectElement | null = null;
-  /** Simulation results window (Task 33, `data-sim`), imperative via `hidden`. */
+  /** Simulation dialog (Task 33, `data-sim`), imperative via `hidden`. */
   private simEl: HTMLElement | null = null;
-  /** Results body of the simulation window (Task 33, `[data-sim-body]`). */
+  /** Body of the simulation dialog (Task 33, `[data-sim-body]`). */
   private simBodyEl: HTMLElement | null = null;
   /**
-   * Throbber overlay during the `.op` run (2026-12-06,
-   * `[data-sim-busy]`): shown before the (blocking) WASM call — double
-   * `requestAnimationFrame` + `setTimeout(0)` fallback so the browser
-   * paints the indicator first (docs „Ergebnis-Darstellung auf dem Plan").
+   * „OK" footer button of the simulation dialog (2026-12-07,
+   * `[data-sim-ok]`): hidden while the run is going, shown (and the
+   * duration line added) when the run finishes (docs „Verhalten
+   * `<schematic-viewer>`" → „Simulations-Dialog").
    */
-  private simBusyEl: HTMLElement | null = null;
+  private simOkEl: HTMLButtonElement | null = null;
+  /**
+   * Run bookkeeping of the simulation dialog (2026-12-07): start
+   * timestamp (`performance.now()`), the live-timer interval handle
+   * and the dismiss flag — closing the dialog mid-run keeps it closed
+   * at the end (no re-pop) (docs „Ergebnis-Darstellung auf dem Plan"
+   * → „Simulations-Dialog mit Timer").
+   */
+  private simRunStartedAt: number | null = null;
+  private simTimerHandle: number | null = null;
+  private simDialogDismissed = false;
   /** Hover-hint tooltip over the canvas (2026-12-06, `[data-sim-hint]`). */
   private simHintEl: HTMLElement | null = null;
   /** `.canvas` element: positioning reference for the hover hint. */
@@ -576,11 +587,11 @@ export class SchematicViewer {
     this.libraryExportBtnEl = root.querySelector('[data-library-export]') as
       | HTMLButtonElement
       | null;
-    // Task 33: simulation results window (imperative, like Settings).
+    // Task 33: simulation dialog (imperative, like Settings).
     this.simEl = root.querySelector('[data-sim]');
     this.simBodyEl = root.querySelector('[data-sim-body]');
-    // 2026-12-06: throbber overlay, hover hint + canvas positioning ref.
-    this.simBusyEl = root.querySelector('[data-sim-busy]');
+    // 2026-12-07: „OK" footer button; hover hint + canvas positioning ref.
+    this.simOkEl = root.querySelector('[data-sim-ok]') as HTMLButtonElement | null;
     this.simHintEl = root.querySelector('[data-sim-hint]');
     this.canvasEl = root.querySelector('.canvas');
     // Task 36: export window (imperative, like Settings).
@@ -605,6 +616,8 @@ export class SchematicViewer {
     document.removeEventListener('click', this.onDocClick);
     document.removeEventListener('keydown', this.onDocKeydown);
     window.removeEventListener('resize', this.onWindowResize);
+    // 2026-12-07: stop the simulation live-timer interval.
+    this.stopSimTimer();
     // Task 28: end ongoing dialog drag (detach window listeners).
     if (this.dialogDrag !== null) this.onDialogDragEnd();
   }
@@ -1285,10 +1298,12 @@ export class SchematicViewer {
    * „`.op`-Analyse starten" (simulation menu, Task 33): block-symbol
    * extraction → netlist generator → WASM `simulateOpCollect()` (Task 40,
    * rgspice R10) → results on the plan (2026-12-06: DATAFLAG labels +
-   * hover hints; the window opens only on warnings/errors). Errors
-   * (extraction, generator or rgspice) are shown as a clear error block
-   * in the window — never as an uncaught exception (docs
-   * „Simulations-Ergebnisfenster", „Hierarchie (Block-Symbole)",
+   * hover hints). 2026-12-07 (User-Request): the run opens the
+   * simulation dialog immediately in its running state (busy text +
+   * live timer + indeterminate bar); the dialog stays open at the end
+   * with the duration line and the „OK" button, carrying any
+   * error/warning content directly — never an uncaught exception
+   * (docs „Verhalten `<schematic-viewer>`" → „Simulations-Dialog",
    * „Ergebnis-Darstellung auf dem Plan").
    */
   private onSimulateOp = async (): Promise<void> => {
@@ -1299,9 +1314,9 @@ export class SchematicViewer {
     // `.include`/`.inc`/`.lib` directives (docs „Simulation (Task 33)"
     // → „Datei-Einbindung"); keys are already lowercased basenames.
     const models = new Map(this.libraryModels.map((m) => [m.name, m.raw]));
-    // Throbber: visible over the canvas for the whole run (2026-12-06);
-    // `waitForPaint` lets the browser paint it before the heavy work.
-    this.setSimBusy(true);
+    // Running state (timer + bar) before the (blocking) WASM call;
+    // `waitForPaint` lets the browser paint it first (2026-12-06).
+    this.openSimRun();
     await this.waitForPaint();
     try {
       const api = await ensureWasm();
@@ -1337,57 +1352,157 @@ export class SchematicViewer {
         this.showSimError(typeof err === 'string' ? err : String(err));
       }
     } finally {
-      this.setSimBusy(false);
+      this.finishSimRun();
     }
   };
 
   /**
+   * Opens the simulation dialog in its running state (2026-12-07):
+   * busy text (`simBusy`) + live timer (`[data-sim-timer]`, updated
+   * every 100 ms) + indeterminate bar; „OK" hidden. Also resets the
+   * Task-28 drag offset (opening is centered, like the other dialogs)
+   * and starts the timer interval.
+   */
+  private openSimRun(): void {
+    const overlay = this.simEl;
+    const body = this.simBodyEl;
+    if (overlay === null || body === null) return;
+    this.simDialogDismissed = false;
+    this.simRunStartedAt = performance.now();
+    body.innerHTML = '';
+    const run = document.createElement('div');
+    run.classList.add('sim-run');
+    const line = document.createElement('div');
+    line.classList.add('sim-run-line');
+    const text = document.createElement('span');
+    text.classList.add('sim-busy-text');
+    text.setAttribute('data-i18n', 'simBusy');
+    text.textContent = this.tr('simBusy');
+    const timer = document.createElement('span');
+    timer.classList.add('sim-run-timer');
+    timer.setAttribute('data-sim-timer', '');
+    timer.textContent = `${this.formatSimSeconds(0)} s`;
+    line.append(text, timer);
+    const bar = document.createElement('div');
+    bar.classList.add('sim-busy-bar');
+    const fill = document.createElement('div');
+    fill.classList.add('sim-busy-bar-fill');
+    bar.append(fill);
+    run.append(line, bar);
+    body.append(run);
+    if (this.simOkEl !== null) this.simOkEl.hidden = true;
+    this.resetDialogOffset(overlay.querySelector('.sim-window'));
+    overlay.hidden = false;
+    this.startSimTimer();
+  }
+
+  /**
+   * Run end (2026-12-07): stops the timer, replaces the running state
+   * with the duration line (`[data-sim-duration]`, prepended above any
+   * error/warning content) and shows „OK". The error/warning renderers
+   * already cleared the body; a successful run without warnings may
+   * still hold the running state → cleared here (Hygiene). If the user
+   * closed the dialog mid-run (`simDialogDismissed`), it stays closed.
+   */
+  private finishSimRun(): void {
+    const started = this.simRunStartedAt;
+    this.simRunStartedAt = null;
+    this.stopSimTimer();
+    const body = this.simBodyEl;
+    if (body === null) return;
+    if (body.querySelector('.sim-run') !== null) body.innerHTML = '';
+    if (this.simDialogDismissed) return;
+    if (started !== null) {
+      const duration = document.createElement('div');
+      duration.classList.add('sim-duration');
+      duration.setAttribute('data-sim-duration', '');
+      const seconds = (performance.now() - started) / 1000;
+      duration.textContent = this.fmt('simDuration', {
+        time: `${this.formatSimSeconds(seconds)} s`,
+      });
+      body.prepend(duration);
+    }
+    const overlay = this.simEl;
+    if (overlay !== null) overlay.hidden = false;
+    if (this.simOkEl !== null) this.simOkEl.hidden = false;
+  }
+
+  /** Starts the 100 ms live-timer interval (2026-12-07). */
+  private startSimTimer(): void {
+    this.stopSimTimer();
+    this.simTimerHandle = window.setInterval(() => this.updateSimTimer(), 100);
+  }
+
+  /** Stops the live-timer interval (idempotent). */
+  private stopSimTimer(): void {
+    if (this.simTimerHandle !== null) {
+      window.clearInterval(this.simTimerHandle);
+      this.simTimerHandle = null;
+    }
+  }
+
+  /** Refreshes the running-state timer text from the start timestamp. */
+  private updateSimTimer(): void {
+    const started = this.simRunStartedAt;
+    const el = this.simBodyEl?.querySelector('[data-sim-timer]');
+    if (started === null || el === null) return;
+    el.textContent = `${this.formatSimSeconds((performance.now() - started) / 1000)} s`;
+  }
+
+  /**
+   * Simulation duration in seconds with one decimal, locale decimal
+   * separator (de `1,2` / en `1.2`; 2026-12-07).
+   */
+  private formatSimSeconds(seconds: number): string {
+    return seconds.toLocaleString(localeOf(this.language), {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
+  }
+
+  /**
    * Success (2026-12-06): results go onto the plan (DATAFLAG labels via
-   * `updateSimLabels()`); the window does **not** open — only `warnings`
-   * open it, with the warnings section (docs „Ergebnis-Darstellung auf
-   * dem Plan" → „Ergebnisfenster-Änderung").
+   * `updateSimLabels()`). 2026-12-07: the dialog stays open — the body
+   * is rebuilt (running state + stale content removed); with warnings
+   * the warnings section is added, the duration line comes from
+   * `finishSimRun()`. 2026-12-07 (User-Request „Ergebnis statt
+   * Netlist"): a successful run shows the LTspice-style operating-point
+   * report (`[data-sim-report]`, V/I lines from the `SimulationResult`;
+   * replaces the earlier netlist box — docs „Verhalten
+   * `<schematic-viewer>`" → „Simulations-Dialog").
    */
   private showSimResult(result: SimulationResult): void {
     this.simResult = result;
     this.updateSimLabels();
     const body = this.simBodyEl;
     if (body === null) return;
-    if (result.warnings.length === 0) {
-      // No warnings → no window (a previously opened one closes); the
-      // body is cleared so a stale error block cannot survive a
-      // successful run (Hygiene 2026-12-07, docs „Verhalten
-      // <schematic-viewer>" → Simulations-Ergebnisfenster).
-      body.innerHTML = '';
-      this.closeSim();
-      return;
-    }
     body.innerHTML = '';
-    const warnings = document.createElement('section');
-    warnings.classList.add('sim-warnings');
-    warnings.setAttribute('data-sim-warnings', '');
-    const heading = document.createElement('h3');
-    heading.setAttribute('data-i18n', 'simWarnings');
-    heading.textContent = this.tr('simWarnings');
-    const list = document.createElement('ul');
-    for (const warning of result.warnings) {
-      const item = document.createElement('li');
-      item.textContent = warning;
-      list.append(item);
+    if (result.warnings.length > 0) {
+      const warnings = document.createElement('section');
+      warnings.classList.add('sim-warnings');
+      warnings.setAttribute('data-sim-warnings', '');
+      const heading = document.createElement('h3');
+      heading.setAttribute('data-i18n', 'simWarnings');
+      heading.textContent = this.tr('simWarnings');
+      const list = document.createElement('ul');
+      for (const warning of result.warnings) {
+        const item = document.createElement('li');
+        item.textContent = warning;
+        list.append(item);
+      }
+      warnings.append(heading, list);
+      body.append(warnings);
     }
-    warnings.append(heading, list);
-    body.append(warnings);
-    if (this.simEl !== null) this.simEl.hidden = false;
-  }
-
-  /**
-   * Sim progress card on/off (2026-12-06, User-Request): `[data-sim-busy]`
-   * is a small popup card with an animated indeterminate bar; the visible
-   * text carries the i18n key `simBusy` (rendered via `data-i18n`).
-   */
-  private setSimBusy(busy: boolean): void {
-    const el = this.simBusyEl;
-    if (el === null) return;
-    el.hidden = !busy;
+    const reportSection = document.createElement('section');
+    reportSection.classList.add('sim-report');
+    const reportHeading = document.createElement('h3');
+    reportHeading.setAttribute('data-i18n', 'simOpPoint');
+    reportHeading.textContent = this.tr('simOpPoint');
+    const pre = document.createElement('pre');
+    pre.setAttribute('data-sim-report', '');
+    pre.textContent = formatOpReport(result);
+    reportSection.append(reportHeading, pre);
+    body.append(reportSection);
   }
 
   /**
@@ -1411,7 +1526,7 @@ export class SchematicViewer {
     });
   }
 
-  /** Error: red error block in the window (no separate panel). */
+  /** Error: red error block in the dialog (no separate panel). */
   private showSimError(message: string): void {
     const body = this.simBodyEl;
     if (body === null) return;
@@ -1421,7 +1536,6 @@ export class SchematicViewer {
     error.setAttribute('data-sim-error', '');
     error.textContent = message;
     body.append(error);
-    if (this.simEl !== null) this.simEl.hidden = false;
   }
 
   /**
@@ -1449,17 +1563,21 @@ export class SchematicViewer {
     }
     error.append(heading, list);
     body.append(error);
-    if (this.simEl !== null) this.simEl.hidden = false;
   }
-  /** „Schließen" (simulation window, ✕ + footer). */
+  /** „Schließen" (simulation dialog, ✕ + footer „OK"). */
   private onSimClose = (): void => {
     this.closeSim();
   };
 
-  /** Close the simulation window (✕ / footer / Escape — backdrop does not close). */
+  /**
+   * Close the simulation dialog (✕ / „OK" / Escape — backdrop does not
+   * close). Closing **during** a run sets `simDialogDismissed` so the
+   * run end does not re-open it (2026-12-07).
+   */
   private closeSim(): void {
     const overlay = this.simEl;
     if (overlay === null) return;
+    if (this.simRunStartedAt !== null) this.simDialogDismissed = true;
     overlay.hidden = true;
     // Task 28: reset the card drag offset (next opening centered).
     this.resetDialogOffset(overlay.querySelector('.sim-window'));
@@ -2862,18 +2980,6 @@ export class SchematicViewer {
           <div class="no-file" hidden data-i18n="noFile">
             {this.tr('noFile')}
           </div>
-          {/* Sim progress card (2026-12-06, User-Request: small popup with
-              an animated indeterminate bar instead of the full-canvas
-              throbber): visible during the `.op` run (`setSimBusy`);
-              docs „Ergebnis-Darstellung auf dem Plan". */}
-          <div class="sim-busy" data-sim-busy role="status" hidden>
-            <div class="sim-busy-card">
-              <div class="sim-busy-text" data-i18n="simBusy">{this.tr('simBusy')}</div>
-              <div class="sim-busy-bar">
-                <div class="sim-busy-bar-fill"></div>
-              </div>
-            </div>
-          </div>
           {/* Hover hint (2026-12-06): net name + voltage, positioned near
               the mouse over the canvas (delegated hit-layer handlers). */}
           <div class="sim-hint" data-sim-hint hidden aria-hidden="true"></div>
@@ -3337,11 +3443,13 @@ export class SchematicViewer {
             </div>
           </div>
         </div>
-        {/* Simulation result window (Task 33, docs „Simulations-
-            Ergebnisfenster"): Task-28 conventions (`.dialog-header` +
-            drag + ✕, footer, Escape; backdrop does not close). Content
-            (table/`warnings`/error block) is built imperatively into
-            `[data-sim-body]`. */}
+        {/* Simulation dialog (Task 33, docs „Verhalten
+            <schematic-viewer>" → „Simulations-Dialog"): opens with the
+            run (running state: timer + bar), stays open at the end with
+            the duration line + „OK" (2026-12-07, User-Request). Task-28
+            conventions (`.dialog-header` + drag + ✕, footer, Escape;
+            backdrop does not close). Content (warnings/errors) is built
+            imperatively into `[data-sim-body]`. */}
         <div class="sim-overlay" data-sim hidden>
           <div
             class="sim-window"
@@ -3371,10 +3479,12 @@ export class SchematicViewer {
               <button
                 type="button"
                 class="sim-close"
-                data-i18n="simClose"
+                data-sim-ok
+                data-i18n="simOk"
+                hidden
                 onClick={this.onSimClose}
               >
-                {this.tr('simClose')}
+                {this.tr('simOk')}
               </button>
             </div>
           </div>

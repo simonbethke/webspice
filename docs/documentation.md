@@ -661,7 +661,8 @@ den WASM-Export auf, der die lokale Crate `rgspice` ausführt.
   `simulation: <message> (line N)`; s. „Errors"). `simulate_op` wirft den
   ersten Fehler als String (wie alle WASM-`Err`); `simulate_op_collect`
   (Task 40, vom UI genutzt) wirft ein JS-Array aller gesammelten
-  `Display`-Strings — das UI listet sie auf (s. „Simulations-Ergebnisfenster").
+  `Display`-Strings — das UI listet sie auf (s. „Verhalten
+  `<schematic-viewer>`" → „Simulations-Dialog").
 
 ### Ergebnis-Darstellung auf dem Plan (2026-12-06, User-Request)
 Das `.op`-Ergebnis erscheint **nicht mehr** als Tabelle im
@@ -722,24 +723,63 @@ unübersichtlichen Dialog angezeigt werden"), sondern — wie in LTspice —
   (r 8)); bei Hover zeigt der Tooltip `[data-sim-hint]` (HTML-`<div>` im
   Canvas, nahe der Maus, an den Canvas-Rändern geklemmt) den Netz-Namen
   und `v(<name>) = <Wert> V` (3 Nachkommastellen) — nur wenn ein
-  Ergebnis existiert. **Ströme sind reserviert** (rgspice `.op` liefert
-  bislang nur Knotenspannungen; Follow-up-Task für rgspice, danach
-  Erweiterung des Hinweises). Ohne Ergebnis → kein Hint.
-- **Sim-Progress** (Viewer, `[data-sim-busy]`; 2026-12-06 umbaut: kein
-  Vollcanvas-Overlay mehr): kleine **Progress-Karte** (Popup) mit
-  animiertem, **indeterminate**em Balken + Text „Simuliere …" (i18n-Key
-  `simBusy`) während des `.op`-Laufs (Netlist-Synthese + WASM-
-  Simulation); vor dem blockierenden WASM-Aufruf **doppeltes
-  `requestAnimationFrame`** (Fallback `setTimeout(0)`), damit der Browser
-  die Karte zuerst malt; am Ende ausgeblendet (Erfolg oder Fehler).
-  Echter Fortschritt ist erst mit rgspice-Fortschritts-Callback möglich
+  Ergebnis existiert. Der Hint zeigt weiterhin **nur die Spannung**;
+  rgspice `.op` liefert zwar auch Bauteilströme `i(<name>)` (s.
+  „JSON-Vertrag `SimulationResult`"), ein Strom-Hint bleibt ein
+  Follow-up — die Ströme stehen seit 2026-12-07 im
+  Operating-Point-Report im Simulations-Dialog (unten). Ohne Ergebnis
+  → kein Hint.
+- **Simulations-Dialog mit Timer** (Viewer, `[data-sim]`; User-Request
+  2026-12-07: **ein** Dialog statt Progress-Karte + Ergebnisfenster):
+  der `.op`-Lauf öffnet beim Start den Simulations-Dialog mit
+  **Running-Zustand** — Text „rechne …" (i18n-Key `simBusy`),
+  **Live-Timer** (`[data-sim-timer]`, alle 100 ms aktualisiert,
+  Format `1,2 s` bzw. `1.2 s`, locale-abhängiges Dezimaltrennzeichen)
+  und animiertem **indeterminate**em Balken (`.sim-busy-bar`); vor dem
+  blockierenden WASM-Aufruf **doppeltes `requestAnimationFrame`**
+  (Fallback `setTimeout(0)`), damit der Browser den Dialog zuerst malt.
+  **Am Ende bleibt der Dialog offen** (Erfolg, Warnung oder Fehler):
+  der Running-Zustand wird durch die **Dauer-Zeile**
+  (`[data-sim-duration]`, i18n `simDuration`: „Dauer: {time}" /
+  „Duration: {time}") ersetzt — bei Fehlern/Warnungen steht sie über
+  dem Fehler-Block bzw. über der Warnungs-Sektion — und der Footer-
+  Button „OK" (`[data-sim-ok]`) wird eingeblendet. Fehler/Warnungen
+  werden **direkt im Dialog** gezeigt (kein separates Fenster mehr).
+  Hinweis: während des blockierenden WASM-Aufrufs kann der Timer nicht
+  ticken (Main-Thread besetzt); der Endwert kommt durch
+  `performance.now()`-Differenz trotzdem exakt zustande. Echter
+  Fortschritt ist erst mit rgspice-Fortschritts-Callback möglich
   (`.op` ist synchron; rgspice ist read-only → Follow-up doku-seitig).
-- **Ergebnisfenster-Änderung**: bei Erfolg öffnet das Fenster **nicht**
-  mehr (Ergebnistabelle `[data-sim-table]`/`[data-sim-row]` entfernt);
-  `warnings.length > 0` → Fenster öffnet sich nur mit der Warnungs-
-  Sektion; Fehler unverändert (Fehler-Block/-Liste, s. „Verhalten
-  `<schematic-viewer>`"). Plan-Labels + Hover-Hints sind die
-  Ergebnis-Darstellung.
+- **Kein Ergebnistable-Fenster**: die Ergebnistabelle
+  (`[data-sim-table]`/`[data-sim-row]`) ist entfernt (2026-12-06) —
+  Plan-Labels + Hover-Hints sind die Ergebnis-Darstellung am Plan.
+- **Operating-Point-Report im Simulations-Dialog** (2026-12-07,
+  User-Request „Ergebnis statt Netlist": ersetzt die Netlist-Box vom
+  gleichen Tag; Vergleichsformat der LTspice-Error-Log-Datei
+  `Lumex_op_ltspice.txt`): bei **Erfolg** zeigt der Body unter der
+  Dauer-Zeile (und ggf. der Warnungs-Sektion) den `.op`-Report in
+  einer scrollbaren Box (`section.sim-report` → Überschrift i18n
+  `simOpPoint`, de/en „Operating Point" + `pre[data-sim-report]`),
+  **nicht** rot (Theme-Textfarbe, Monospace, eigene Scrollfläche).
+  **Zeilen**: eine je Welle aus dem `SimulationResult`, in
+  rgspice-Reihenfolge (zuerst alle `v(<node>)` in
+  Erscheinreihenfolge inkl. `v(0)`, dann alle `i(<name>)` in
+  Netlist-Reihenfolge), Format je Zeile
+  `V(<node>): <Wert> voltage` bzw. `I(<name>): <Wert>
+  device_current` — der Wellenname startet **großgeschrieben**
+  (rgspice liefert `v(…)`/`i(…)` klein). **Zahlenformat**
+  (`formatOpNumber`, pure in `web/src/sim/op-report.ts`) wie der
+  LTspice-Error-Log: bis **6 signifikante Stellen**,
+  nachgestrichene Nullen abgeschnitten (`224.7`, `320`, `0`);
+  Exponent-Form, wenn der dezimale Exponent < −4 oder ≥ 6 ist
+  (`8.94684e-005`, `1.23457e+006`), sonst Dezimalform
+  (`0.000113092`); Exponent mit Vorzeichen und **mindestens 3
+  Stellen** (`e-005`, `e-020`); negatives Vorzeichen als `-`.
+  **Limitierung**: rgspice liefert keine Subckt-Pin-Ströme
+  (`Ix(<subckt>:<pin>) … subckt_current` im LTspice-Report) —
+  Nachfolge-Anforderung in `D:/rust/rgspice/docs/open-tasks.md`
+  (R17; rgspice read-only). Bei Fehlern steht statt des Reports der
+  Fehler-Block (s. „Simulations-Dialog mit Timer" oben).
 
 ### Netlist-Generator (`web/src/sim/netlist.ts`, PURE)
 `generateNetlist(ast: Schematic, symbols: Map<string, AsySymbol>,
@@ -1084,9 +1124,9 @@ web/
     │   ├── render.ts                   # PURE: AST → SVG-DOM (Task 27: + `renderSymbolPreview()`)
     │   └── render.spec.ts              # jsdom-Unit-Tests (inkl. `renderSymbolPreview`, Task 27)
     └── components/core/schematic-viewer/
-        ├── schematic-viewer.tsx        # Start-Erfahrung: Splash (Hero-Strip, Task 25) + Setup-Wizard (Verzeichnis/Zip) + No-File-Hinweis (löst Task 23/20 ab) + Menüleiste File/Edit/View/Simulation/Help + Simulation-Ergebnisfenster (Task 33) + Settings-Fenster (Bibliothek, Task 22) + Bibliotheks-Fenster (Task 27), DropZone, Status, Error-Panel, Pan/Zoom (freies Drag, Task 19; 2-Finger-Pinch, Task 21)
+        ├── schematic-viewer.tsx        # Start-Erfahrung: Splash (Hero-Strip, Task 25) + Setup-Wizard (Verzeichnis/Zip) + No-File-Hinweis (löst Task 23/20 ab) + Menüleiste File/Edit/View/Simulation/Help + Simulations-Dialog (Task 33) + Settings-Fenster (Bibliothek, Task 22) + Bibliotheks-Fenster (Task 27), DropZone, Status, Error-Panel, Pan/Zoom (freies Drag, Task 19; 2-Finger-Pinch, Task 21)
         ├── schematic-viewer.css
-        ├── schematic-viewer.spec.ts    # Spec-Tests: freies Pan-Start/Ende, 1:1-Pan-Mathematik (Task 17, 19), Pinch (Task 21), Start-Erfahrung: Splash + Wizard + No-File (Task 25, löst 23/20 ab), Menü + Settings (Task 22), Bibliotheks-Fenster + Merge + Archiv (Task 27), Simulation-Menü + Ergebnisfenster + Fehler (Task 33)
+        ├── schematic-viewer.spec.ts    # Spec-Tests: freies Pan-Start/Ende, 1:1-Pan-Mathematik (Task 17, 19), Pinch (Task 21), Start-Erfahrung: Splash + Wizard + No-File (Task 25, löst 23/20 ab), Menü + Settings (Task 22), Bibliotheks-Fenster + Merge + Archiv (Task 27), Simulation-Menü + Simulations-Dialog + Fehler (Task 33)
         ├── viewport.ts                 # PURE: Pan/Zoom-Viewport-Mathmetik (Task 17, + pinchStep Task 21, + gridRect 2026-11-29, + visibleViewBox Task 30)
         └── viewport.spec.ts            # Unit-Tests: Pan-Delta, Zoom-Anker, Fit (Task 17), pinchStep (Task 21), gridRect (User-Request 2026-11-29), visibleViewBox (Task 30)
 ```
@@ -1115,7 +1155,9 @@ web/
     (sonst `disabled`, Klick ohne Schematic tut nichts); startet
     `generateNetlist()` (s. „Simulation (Task 33)" → „Netlist-Generator")
     → WASM `simulateOpCollect()` (Task 40, rgspice R10) →
-    Simulations-Ergebnisfenster (unten).
+    Simulations-Dialog (öffnet beim Lauf-Start, bleibt am Ende mit
+    Dauer + „OK" offen; s. „Verhalten `<schematic-viewer>`" →
+    „Simulations-Dialog").
   - **Help**: „Info" → kleines Modal-Fenster (Projekt-Info).
   - Alle Menüs-Texte (Titel + Einträge) sind i18n-übergreifbar (Task 31).
 - **Sprache / i18n (Task 31)**: Die gesamte UI unterstützt **Deutsch** und
@@ -1216,27 +1258,47 @@ web/
   ansehen…"; im zweiten Fall liegt es **über** dem geöffneten
   Settings-Fenster (`z-index` über `z-30`, wie Settings über dem
   Splash), Settings bleibt darunter geöffnet; Escape-Kette (Task 33
-  ergänzt das Simulations-Ergebnisfenster als oberstes Fenster,
+  ergänzt den Simulations-Dialog als oberstes Fenster,
   Task 36 ergänzt das Export-Fenster über Settings):
   Simulation → Export → Bibliothek → Settings → Info → Menüs.
-- **Simulations-Ergebnisfenster (Task 33, `.sim-overlay` /
-  `data-sim`)**: modales Dialog-Fenster nach den Task-28-
-  Konventionen (`.dialog-header` + Drag + ✕, Footer „Schließen" /
-  en „Close", Escape, Theme Task 26; `role="dialog"`, A11y-Muster wie
-  Settings; **Backdrop-Klick schließt nicht**). Wird vom
-  Simulation-Menü-Punkt geöffnet (jeweils nur ein Fenster; erneut
-  starten ersetzt den Inhalt). Titel „.op-Analyse" (en „.op analysis").
-  **Seit 2026-12-06 ohne Ergebnistabelle** (User-Request; s. „Ergebnis-
-  Darstellung auf dem Plan"): bei Erfolg öffnet das Fenster **nicht** —
-  die Werte stehen am Plan (DATAFLAG-Labels + Hover-Hints); nur bei
-  `warnings.length > 0` öffnet es sich mit der Warnungs-Sektion
-  „Warnungen" / en "Warnings" (`[data-sim-warnings]`, eine Zeile je
-  Eintrag). Bei Erfolg **ohne** Warnungen wird der Fenster-Body
-  zusätzlich geleert (Hygiene 2026-12-07: ein früherer Fehler-Block
-  überlebt keinen erfolgreichen Lauf mehr, auch nicht im geschlossenen
-  Fenster). Bei
-  **Fehlern** (Netlist-Generator oder rgspice) zeigt das Fenster
-  einen Fehler-Block `[data-sim-error]` (rot, Theme-Fehlerfarbe).
+- **Simulations-Dialog (Task 33, `.sim-overlay` /
+  `data-sim`; seit 2026-12-07 mit Timer + Dauer, User-Request)**:
+  modales Dialog-Fenster nach den Task-28-Konventionen
+  (`.dialog-header` + Drag + ✕, Footer, Escape, Theme Task 26;
+  `role="dialog"`, A11y-Muster wie Settings; **Backdrop-Klick
+  schließt nicht**). Der Simulation-Menü-Punkt startet den `.op`-Lauf
+  und öffnet dabei den Dialog im **Running-Zustand** (Busy-Text +
+  **Live-Timer** + indeterminate Balken, s. „Ergebnis-Darstellung auf
+  dem Plan" → „Simulations-Dialog mit Timer"); **am Ende bleibt der
+  Dialog offen** — Dauer-Zeile `[data-sim-duration]` („Dauer: {time}"
+  / en „Duration: {time}", i18n `simDuration`) + Footer-Button **„OK"**
+  (`[data-sim-ok]`, i18n `simOk`; während des Laufs ausgeblendet).
+  Schließen per ✕ / „OK" / Escape; wird der Dialog **während** des
+  Laufs geschlossen, bleibt er am Ende zu (kein Wieder-Aufpoppen).
+  Titel „.op-Analyse" (en „.op analysis"). Die Karte ist auf
+  **`max-height: min(75vh, 100%)`** begrenzt (User-Request
+  2026-12-07: 75 % der Viewport-Höhe) — viele Fehlermeldungen sind
+  durch `overflow-y: auto` im Dialog scrollbar. **Seit 2026-12-06 ohne
+  Ergebnistabelle** (User-Request; s. „Ergebnis-Darstellung auf dem
+  Plan"): die Werte stehen am Plan (DATAFLAG-Labels + Hover-Hints);
+  bei `warnings.length > 0` zeigt der Dialog zusätzlich die
+  Warnungs-Sektion „Warnungen" / en "Warnings"
+  (`[data-sim-warnings]`, eine Zeile je Eintrag). **Bei Erfolg** zeigt
+  der Body unter der Dauer-Zeile den **Operating-Point-Report**
+  (User-Request 2026-12-07 „Ergebnis statt Netlist"; ersetzt die
+  frühere Netlist-Box vom gleichen Tag): `section.sim-report` mit
+  Überschrift (i18n `simOpPoint`, de/en „Operating Point") und
+  `pre[data-sim-report]` — je Welle eine Zeile
+  `V(<node>): <Wert> voltage` / `I(<name>): <Wert> device_current`
+  (Zahlen- und Reihenfolge-Format s. „Ergebnis-Darstellung auf dem
+  Plan" → „Operating-Point-Report im Simulations-Dialog") in einer
+  **scrollbaren Box** (`max-height: 30vh`, `overflow: auto`),
+  **nicht rot** (Theme-Textfarbe `#ECE5DA`, Monospace, dunkle
+  Fläche); gilt auch für Erfolg ohne Warnungen (Hygiene
+  2026-12-07: ein früherer Fehler-Block überlebt keinen erfolgreichen
+  Lauf mehr). Bei **Fehlern** (Netlist-Generator oder rgspice) zeigt
+  der Dialog einen Fehler-Block `[data-sim-error]` (rot,
+  Theme-Fehlerfarbe) unter der Dauer-Zeile — **ohne** Report-Box.
   Generator-Fehler (Task 39): Liste **aller** gesammelten
   Generator-Fehler — Überschrift „Netlist-Fehler (N)" / en
   "Netlist errors (N)" (`data-i18n="simNetlistErrors"`, Zähler
@@ -1252,10 +1314,11 @@ web/
   `JSON.parse`-Fehler im Simulations-Pfad) bleibt der einzelne
   Fehler-Block `simulation: …` verbatim. Keine Uncaught-Exception, kein
   separates Fehler-Panel.
-- Throbber/Plan-Labels/Hover-Hints (2026-12-06): Spinner
-  `[data-sim-busy]` über dem Canvas während des `.op`-Laufs; DATAFLAG-
+- Plan-Labels/Hover-Hints (2026-12-06): DATAFLAG-
   Labels (`???` → Wert) und Netz-Hover-Hints am Plan — Details s.
-  „Ergebnis-Darstellung auf dem Plan".
+  „Ergebnis-Darstellung auf dem Plan". (Der separate
+  Progress-Spinner `[data-sim-busy]` entfällt seit 2026-12-07 —
+  Lauf-Anzeige ist jetzt Teil des Simulations-Dialogs.)
 - `.asc` laden per „Open…" (File-Menü) + DropZone; Laden:
   `file.arrayBuffer()` → `Uint8Array` → WASM `parse()` → `JSON.parse`
 - `.asy`-Symbolauflösung (Abschnitte „Symbol-Rendering (.asy)" und
@@ -1768,7 +1831,7 @@ Uncaught-Exception.
 ### Build / Run (npm, aus `web/`)
 | Script | Wirkung |
 |---|---|
-| `npm run build-wasm` | `wasm-pack build --target web --dev` + `normalize-wasm.cjs` → `web/wasm/{wasm.js,wasm_bg.wasm,wasm.d.ts}` |
+| `npm run build-wasm` | `wasm-pack build --target web --release` + `normalize-wasm.cjs` → `web/wasm/{wasm.js,wasm_bg.wasm,wasm.d.ts}` |
 | `npm run build` | `build-wasm` + `stencil build` + `copy-index.cjs` → Output `web/www/` (inkl. `index.html`, `build/`, `wasm/`, `splash/` — **keine** .asy-Dateien und kein Symbolverzeichnis, Task 15; s. „Symbol-Korpora") |
 | `npm run dev` | `build` + `serve -l 8080 www` |
 | `npm run serve` | statischer Server `serve -l 8080 www` |
@@ -2274,6 +2337,50 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
    `180.4 V`, `266 V`), Statuszeile `Symbole: 102/102`
    (DOM-verifiziert). Hinweis: Screenshot nicht visuell prüfbar
    (kein Bild-Input), Verifikation über DOM-Werte
+
+- `web/screenshots/simdialog-2026-12-07-success.jpeg` — 2026-12-07
+   Simulations-Dialog mit Timer (User-Request): Referenzschaltung
+   (synthetischer Plan `op-ref.asc`: V1 5 V + R1 1 k, Bibliothek
+   `evidence` = `res`/`voltage` aus `sym/`) — nach dem `.op`-Lauf
+   bleibt der Dialog **offen** mit Dauer-Zeile `Dauer: 0,0 s` +
+   Footer-„OK"; kein `[data-sim-table]` (DOM-verifiziert:
+   `[data-sim-duration]`, `[data-sim-ok]` sichtbar). Der Running-
+   Zustand (`.sim-run` mit Live-Timer) vergeht vor dem ersten
+   Screenshot (WASM-Lauf < 100 ms) — abgedeckt durch den Unit-Test
+   mit `hold` (~300 ms). Hinweis: Screenshot nicht visuell prüfbar
+   (kein Bild-Input), Verifikation über DOM-Zustand
+- `web/screenshots/simdialog-2026-12-07-error.jpeg` — 2026-12-07:
+   derselbe Dialog im Fehlerfall (Plan `op-err.asc`: R1 ohne
+   `InstName`) — Fehler-Block „Netlist-Fehler (1)"
+   (`SpiceLine requires an InstName for instance (symbol "res")`)
+   **unter** der Dauer-Zeile, „OK" sichtbar (DOM-verifiziert: Body =
+   `[data-sim-duration]` + `[data-sim-error]`); `.sim-window` ist auf
+   `max-height: min(75vh, 100%)` + `overflow-y: auto` begrenzt
+   (Stylesheet, User-Request 75 % Viewport-Höhe). Hinweis:
+   Screenshot nicht visuell prüfbar (kein Bild-Input), Verifikation
+   über DOM-Zustand
+- `web/screenshots/simdialog-netlist-2026-12-07.jpeg` — 2026-12-07
+   Netlist im Simulations-Dialog bei Erfolg (User-Request):
+   Referenzschaltung `op-ref.asc` (synthetisch: V1 5 V + R1 1 k +
+   `!.op`; Bibliothek `op-ref-library.zip` = `res`/`voltage` aus
+   `web/webspice-symbols/`) — nach dem `.op`-Lauf zeigt der offene
+   Dialog Dauer `0,0 s` + Netlist-Box: Überschrift „Netlist" +
+   `[data-sim-netlist]` mit dem Generator-Output verbatim
+   (`V1 1 0 5\nR1 1 0 1k\n.op`), **nicht rot**
+   (`color: rgb(236,229,218)` = `#ECE5DA`, Monospace,
+   `overflow: auto`, `max-height: 30vh`), kein Fehler-Block
+   (DOM-verifiziert). Hinweis: Screenshot nicht visuell prüfbar
+   (kein Bild-Input), Verifikation über DOM-Zustand
+- `web/screenshots/simdialog-opreport-2026-12-07.jpeg` — 2026-12-07
+   Operating-Point-Report im Simulations-Dialog bei Erfolg:
+   Referenzschaltung `op-ref.asc` (V1 5 V + R1 1 k), Bibliothek
+   `op-symbols.zip` (`res`/`voltage`) — nach dem `.op`-Lauf zeigt der
+   Dialog Dauer `0,0 s` + Abschnitt „Operating Point" mit
+   `[data-sim-report]`: `V(1): 5 voltage`, `V(0): 0 voltage`,
+   `I(V1): -0.005 device_current`, `I(R1): 0.005 device_current`
+   (rgspice-Reihenfolge), „OK"-Button sichtbar, kein Fehler-Block
+   (DOM-verifiziert). Hinweis: Screenshot nicht visuell prüfbar
+   (kein Bild-Input), Verifikation über DOM-Zustand
 
 ### Grenzen
 - `.asy`: keine `SYMKEY`-/Parameter-Bindung (Window-Slots werden alle
@@ -2914,17 +3021,63 @@ Toleranz + Korpus-Abdeckung:
   - Menü: Titel „Simulation" (de) / „Simulate" (en) zwischen View
     und Help; Eintrag „`.op`-Analyse starten" / „Run .op analysis";
     ohne geladenes Schematic `disabled`, nach Laden aktiv.
-  - Ergebnisfenster: referenz-Schematic + gecachte
+  - Simulations-Dialog: referenz-Schematic + gecachte
     `simulateOp()` (Stub, wie die WASM-Mocks der bestehenden
-    Tests) → Fenster mit Tabelle `v(1)=5.00000`,
-    `i(R1)=0.00500000`, `i(V1)=-0.00500000`; `warnings`-Sektion
-    nur bei Einträgen; Generator-Fehler (z. B. fehlender
-    `InstName` bei Synthese, s. „Ab Task 34") und rgspice-Fehler
-    (`simulation: …`) → Fehler-Block im Fenster, keine Exception;
-    Schließen per ✕ / Footer / Escape (Task-28-Konventionen).
+    Tests) → der Dialog bleibt offen und zeigt Dauer + OK + bei
+    Erfolg den Operating-Point-Report `[data-sim-report]`
+    (`V(1): 5.001 voltage`, `I(R1): 0.005 device_current`,
+    `I(V1): -0.005 device_current` aus dem Referenz-Ergebnis,
+    kein `.sim-error`); `warnings`-Sektion nur bei
+    Einträgen; Generator-Fehler (z. B.
+    fehlender `InstName` bei Synthese, s. „Ab Task 34") und
+    rgspice-Fehler (`simulation: …`) → Fehler-Block im Dialog, keine
+    Exception; Schließen per ✕ / Footer / Escape (Task-28-Konventionen).
   - i18n: alle neuen Strings für `de` **und** `en` in `i18n.ts`
     (Menü-Titel/-Eintrag, Fenster-Titel, Footer, Fehler-Rahmen,
     Warnungen).
+
+**Ab 2026-12-07 (Simulations-Dialog mit Timer + Dauer,
+`schematic-viewer.spec.ts`; User-Request „Timer + Dauer + OK,
+max. 75 % Höhe"):**
+- Lauf-Start: der Dialog öffnet **sofort** im Running-Zustand —
+  `.sim-run` mit Busy-Text (`simBusy`), `[data-sim-timer]`
+  (Format `1,2 s`/`1.2 s`) und `.sim-busy-bar-fill`; „OK"
+  (`[data-sim-ok]`) ausgeblendet.
+- Lauf-Ende (Erfolg/Warnung/Fehler): der Running-Zustand ist weg;
+  `[data-sim-duration]` zeigt die Dauer (de „Dauer: X,X s",
+  en „Duration: X.X s"); „OK" eingeblendet; der Dialog bleibt
+  **offen** (auch bei Erfolg ohne Warnungen — früher: Fenster blieb
+  zu). Fehler-/Warnungs-Inhalte stehen unter der Dauer-Zeile.
+- Timer-Live: während eines Laufs (WASM-Mock `hold` wartet ~300 ms)
+  tickt `[data-sim-timer]` (> `0,0 s`); nach Ende kein
+  Rest-Interval (Dauer final).
+- Schließen **während** des Laufs (✕): der Dialog bleibt am Ende zu
+  (kein Wieder-Aufpoppen); danach öffnet ein neuer Lauf wieder.
+- Hygiene: nach fehlgeschlagenem Lauf räumt ein erfolgreicher Lauf
+  den Body auf (kein veralteter `[data-sim-error]`; Body = nur
+  Dauer-Zeile).
+- CSS: `.sim-window` `max-height: min(75vh, 100%)` +
+  `overflow-y: auto` (viele Fehlermeldungen scrollbar) — per DOM-/
+  Stylesheet-Inspektion abgedeckt, kein jsdom-Layout-Test.
+
+**Ab 2026-12-07 (Operating-Point-Report statt Netlist-Box,
+`op-report.spec.ts` / `schematic-viewer.spec.ts`; User-Request
+„Ergebnis statt Netlist", Vergleichsformat `Lumex_op_ltspice.txt`):**
+- `op-report.spec.ts` (pure, synthetische `SimulationResult`s):
+  `formatOpNumber` — Ganzzahl ohne Dezimalstellen (`320`, `-15`,
+  `0`); bis 6 signifikante Stellen, nachgestrichene Nullen
+  abgeschnitten (`224.7`, `5.001`); Dezimal- vs. Exponent-Grenze
+  (Exponent −4 → Dezimal `0.000113092`, −5 → Exponent
+  `8.94684e-005`; Exponent 5 → Dezimal, 6 → Exponent
+  `1.23457e+006`); Exponent null-gepuffert auf mind. 3 Stellen
+  (`e-005`, `e-020`, `e+006`); Mantissen-Nullen abgeschnitten;
+  negatives Vorzeichen. `formatOpReport` — eine Zeile je Welle in
+  rgspice-Reihenfolge, Wellenname großgeschrieben (`v(1)` →
+  `V(1): 5.001 voltage`, `i(V1)` → `I(V1): -0.005 device_current`).
+- `schematic-viewer.spec.ts`: der Erfolgs-Test prüft
+  `[data-sim-report]` statt der entfernten Netlist-Box
+  (`[data-sim-netlist]` existiert nicht mehr), Überschrift
+  „Operating Point", kein `.sim-error`.
 
 **Ab Task 34 (SpiceLine-Synthese, `netlist.spec.ts` /
 `schematic-viewer.spec.ts`):**
@@ -3261,6 +3414,67 @@ Toleranz + Korpus-Abdeckung:
   Name + `v(…) = …`; ohne Ergebnis → ausgeblendet.
 
 ### Changelog
+- 2026-12-07 - `build-wasm` von `--dev` auf `--release` umgestellt
+    (User-Request „deutlich unter eine Sekunde"): Messungen mit rgspice
+    R18 (Lumex-Netlist, nativ): Release 66 ms vs. Debug 1,10 s — der
+    Browser-Lauf (`--dev`-WASM, ca. 4,5 s) wurde dominiert vom
+    unoptimierten Build (92 % der Zeit in `load_exprs`, s. R18-Profiling
+    in rgspice `docs/open-tasks.md`), nicht vom WASM an sich.
+    Erwarteter Browser-Wert nach Umstellung: deutlich unter 1 s.
+- 2026-12-07 - Operating-Point-Report im Simulations-Dialog ersetzt
+   die Netlist-Box (User-Request „Ergebnis statt Netlist";
+   Vergleichsformat der LTspice-Error-Log-Datei
+   `Lumex_op_ltspice.txt`): bei erfolgreichem `.op`-Lauf zeigt der
+   Dialog unter der Dauer-Zeile `section.sim-report` +
+   `pre[data-sim-report]` — je Welle eine Zeile
+   `V(<node>): <Wert> voltage` / `I(<name>): <Wert> device_current`
+   (rgspice-Reihenfolge: erst `v(…)`, dann `i(…)`; Wellenname
+   großgeschrieben), Zahlen bis 6 signifikante Stellen mit
+   abgeschnittenen Nullen, Exponent-Form bei Exponent < −4 oder ≥ 6,
+   Exponent mind. 3 Stellen (`e-005`). Neues pure Modul
+   `web/src/sim/op-report.ts` (`formatOpNumber`, `formatOpReport`) +
+   `op-report.spec.ts`; i18n: `simNetlist` entfernt, `simOpPoint`
+   (de/en „Operating Point") neu; `showSimResult` ohne
+   `netlist`-Parameter; CSS `.sim-netlist` → `.sim-report`.
+   Limitierung: keine `Ix(<subckt>:<pin>)`-Zeilen (rgspice liefert
+   keine Subckt-Pin-Ströme; Nachfolger R17 in
+   `D:/rust/rgspice/docs/open-tasks.md`, rgspice read-only). Doku:
+   „Ergebnis-Darstellung auf dem Plan", „Verhalten
+   `<schematic-viewer>`" → „Simulations-Dialog", „Required test
+   cases", „Evidence (GUI-Abnahme)" (Screenshot
+   `simdialog-opreport-2026-12-07.jpeg`); Tests:
+   `op-report.spec.ts` (13), `schematic-viewer.spec.ts`
+   (Gesamt-Suite 443 grün).
+- 2026-12-07 - Netlist im Simulations-Dialog bei Erfolg (User-Request):
+   bei **erfolgreicher** `.op`-Simulation zeigt der Dialog unter der
+   Dauer-Zeile die generierte Netlist in einer scrollbaren Box
+   (`section.sim-netlist` + `pre[data-sim-netlist]`, Generator-Output
+   verbatim) — **nicht rot** (Theme-Textfarbe `#ECE5DA`, Monospace,
+   `max-height: 30vh` + `overflow: auto`); bei Fehlern weiterhin nur
+   der Fehler-Block. Neuer i18n-Key `simNetlist` (de/en „Netlist").
+   Kein Rust-Change. Doku: „Ergebnis-Darstellung auf dem Plan",
+   „Verhalten `<schematic-viewer>`" → „Simulations-Dialog",
+   „Required test cases", „Evidence (GUI-Abnahme)" (Screenshot
+   `simdialog-netlist-2026-12-07.jpeg`); Tests:
+   `schematic-viewer.spec.ts` (430 grün).
+- 2026-12-07 - Simulations-Dialog mit Timer + Dauer + „OK"
+   (User-Request): Busy-Karte und Simulations-Ergebnisfenster zu
+   **einem** Dialog vereinigt — der `.op`-Lauf öffnet den Dialog
+   sofort im Running-Zustand (Busy-Text „rechne …" + Live-Timer
+   `[data-sim-timer]`, 100-ms-Intervall, Format `1,2 s`/`1.2 s` +
+   indeterminate Balken); am Ende bleibt der Dialog **offen**
+   (Erfolg/Warnung/Fehler) mit Dauer-Zeile `[data-sim-duration]`
+   (i18n `simDuration`) + Footer-„OK" (`[data-sim-ok]`, i18n
+   `simOk` ersetzt `simClose`); Fehler-/Warnungs-Inhalte stehen im
+   Dialog unterm Box. Schließen **während** des Laufs (✕/Escape) →
+   der Dialog bleibt zu (kein Wieder-Aufpoppen). `.sim-window`:
+   `max-height: min(75vh, 100%)` (75 % Viewport-Höhe, Fehlerlisten
+   scrollbar). Progress-Karte `[data-sim-busy]` entfernt; Timer
+   tickt nicht während des blockierenden WASM-Aufrufs (Dauer via
+   `performance.now()` exakt). Kein Rust-Change. Doku: „Ergebnis-
+   Darstellung auf dem Plan", „Verhalten `<schematic-viewer>`",
+   „Required test cases", „Evidence (GUI-Abnahme)"; Tests:
+   `schematic-viewer.spec.ts` (429 grün).
 - 2026-12-07 - README/Lizenz (User-Request): englische `README.md`
   neu angelegt (Features, Architektur, Build, Live-Demo-Link,
   Screenshot `web/screenshots/gh-pages-live.png`); `LICENSE` (MIT,

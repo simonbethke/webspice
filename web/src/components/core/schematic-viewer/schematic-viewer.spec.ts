@@ -590,18 +590,28 @@ const simState: {
   result: string;
   error: string | string[] | undefined;
   calls: string[];
-} = { ast: REFERENCE_AST, result: REFERENCE_SIM_JSON, error: undefined, calls: [] };
+  /**
+   * 2026-12-07: optional hold gate — while set, `simulateOpCollect`
+   * waits for `promise` before settling (lets tests close the dialog
+   * mid-run; the live-timer interval then keeps ticking).
+   */
+  hold: { promise: Promise<void>; release: () => void } | null;
+} = { ast: REFERENCE_AST, result: REFERENCE_SIM_JSON, error: undefined, calls: [], hold: null };
 
 wasmExports.parseAsc = (): Promise<string> =>
   Promise.resolve(JSON.stringify(simState.ast));
 wasmExports.simulateOpCollect = (netlist: string): Promise<string> => {
   simState.calls.push(netlist);
-  // Error contract of the WASM side (Task 40): `simulate_op_collect`
-  // throws a JS **array** of display strings (each `simulation: …`, like
-  // `JsValue::from(Vec<String>)`). A plain string throw models the
-  // non-array path (e.g. a `JSON.parse` failure in the simulation path).
-  if (simState.error !== undefined) return Promise.reject(simState.error);
-  return Promise.resolve(simState.result);
+  const settle = async (): Promise<string> => {
+    if (simState.hold !== null) await simState.hold.promise;
+    // Error contract of the WASM side (Task 40): `simulate_op_collect`
+    // throws a JS **array** of display strings (each `simulation: …`, like
+    // `JsValue::from(Vec<String>)`). A plain string throw models the
+    // non-array path (e.g. a `JSON.parse` failure in the simulation path).
+    if (simState.error !== undefined) throw simState.error;
+    return simState.result;
+  };
+  return settle();
 };
 // Block-symbol extraction (docs „Hierarchie (Block-Symbole)"): `onSimulateOp`
 // resolves the WASM api first and injects `parse` into the pure core. The
@@ -4107,11 +4117,26 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     return hint;
   }
 
-  /** Sim progress card (`[data-sim-busy]`, 2026-12-06). */
-  function simBusyOf(p: SpecPage): HTMLElement {
-    const busy = shadowOf(p).querySelector<HTMLElement>('[data-sim-busy]');
-    if (busy === null) throw new Error('Progress-Karte (`[data-sim-busy]`) nicht gefunden');
-    return busy;
+  /** Sim run state inside the dialog (`.sim-run`, 2026-12-07). */
+  function simRunOf(p: SpecPage): HTMLElement | null {
+    return shadowOf(p).querySelector<HTMLElement>('.sim-run');
+  }
+
+  /** Live timer of the run state (`[data-sim-timer]`, 2026-12-07). */
+  function simTimerOf(p: SpecPage): HTMLElement | null {
+    return shadowOf(p).querySelector<HTMLElement>('[data-sim-timer]');
+  }
+
+  /** Duration line of the finished run (`[data-sim-duration]`). */
+  function simDurationOf(p: SpecPage): HTMLElement | null {
+    return shadowOf(p).querySelector<HTMLElement>('[data-sim-duration]');
+  }
+
+  /** „OK" footer button of the dialog (`[data-sim-ok]`, 2026-12-07). */
+  function simOkOf(p: SpecPage): HTMLButtonElement {
+    const btn = shadowOf(p).querySelector<HTMLButtonElement>('[data-sim-ok]');
+    if (btn === null) throw new Error('„OK"-Button (`[data-sim-ok]`) nicht gefunden');
+    return btn;
   }
 
   /** Dispatches a pointer event on the n-th hit target of `[data-sim-hits]`. */
@@ -4145,6 +4170,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     simState.result = REFERENCE_SIM_JSON;
     simState.error = undefined;
     simState.calls.length = 0;
+    simState.hold = null;
   });
 
   afterEach((): void => {
@@ -4170,19 +4196,52 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simEntryOf(p).disabled).toBe(false);
   });
 
-  it('Referenz-Ergebnis (seit 2026-12-06 ohne Tabelle): Fenster bleibt zu, kein `[data-sim-table]`; Netlist `V1 1 0 5\nR1 1 0 1k\n.op` an rgspice', async () => {
+  it('Referenz-Ergebnis (seit 2026-12-07 offener Dialog): kein `[data-sim-table]`, Dauer-Zeile + „OK" sichtbar; Netlist `V1 1 0 5\nR1 1 0 1k\n.op` an rgspice', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
     await loadAst(p);
     await runSimulation(p);
     const overlay = simOverlayOf(p);
-    // No warnings → no window (a previously opened one stays closed).
-    expect(overlay.hidden).toBe(true);
+    // Success keeps the dialog open (2026-12-07, User-Request) — with
+    // the duration line and the „OK" button; no results table.
+    expect(overlay.hidden).toBe(false);
     expect(overlay.querySelector('[data-sim-table]')).toBeNull();
     expect(overlay.querySelector('[data-sim-row]')).toBeNull();
+    expect(simDurationOf(p)?.textContent).toMatch(/^Dauer: \d+,\d s$/);
+    expect(simOkOf(p).hidden).toBe(false);
     // Netlist contract: generator output passed exactly to `simulateOp`.
     expect(simState.calls).toEqual(['V1 1 0 5\nR1 1 0 1k\n.op']);
+  });
+
+  it('Erfolg: Operating-Point-Report `[data-sim-report]` im Dialog — V/I-Zeilen aus dem Ergebnis, Überschrift „Operating Point", nicht rot (User-Request 2026-12-07)', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const overlay = simOverlayOf(p);
+    // The successful run shows the LTspice-style operating-point report
+    // (one line per waveform, rgspice order, names capitalized) under
+    // the duration line — replacing the earlier netlist box (which is
+    // gone: `[data-sim-netlist]` no longer exists).
+    const pre = overlay.querySelector('[data-sim-report]');
+    expect(pre).not.toBeNull();
+    expect(pre?.textContent).toBe(
+      [
+        'V(1): 5.001 voltage',
+        'V(0): 0 voltage',
+        'I(R1): 0.005 device_current',
+        'I(V1): -0.005 device_current',
+      ].join('\n'),
+    );
+    expect(
+      pre?.closest('section')?.querySelector('h3')?.textContent,
+    ).toBe('Operating Point');
+    expect(overlay.querySelector('[data-sim-netlist]')).toBeNull();
+    // Not red: the report is no error block.
+    expect(overlay.querySelector('.sim-error')).toBeNull();
+    expect(pre?.classList.contains('sim-error')).toBe(false);
   });
 
   it('DATAFLAG-Plan-Labels (2026-12-06): `???` vor dem Lauf, Wert mit ` V`-Suffix danach; Anker nach Wire-Richtung', async () => {
@@ -4201,8 +4260,8 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     await runSimulation(p);
     // Net `1` at (100, 120): v(1) = 5.001 → round(50.01)/10 = 5 → `5 V`.
     expect(simLabelTextsOf(p)).toEqual(['5 V']);
-    // Success without warnings → window stays closed.
-    expect(simOverlayOf(p).hidden).toBe(true);
+    // Success keeps the dialog open (2026-12-07: Dauer + „OK").
+    expect(simOverlayOf(p).hidden).toBe(false);
   });
 
   it('DATAFLAG mitten auf einem Wire (Bugfix 2026-12-07): Label erhält das Segment-Netz → Wert nach dem Lauf', async () => {
@@ -4233,25 +4292,93 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simLabelTextsOf(p)).toEqual([]);
     await runSimulation(p);
     expect(simLabelTextsOf(p)).toEqual([]);
-    expect(simOverlayOf(p).hidden).toBe(true);
+    expect(simOverlayOf(p).hidden).toBe(false);
   });
 
-  it('Sim-Progress-Karte (2026-12-06): sichtbar während des Laufs, danach ausgeblendet', async () => {
+  it('Sim-Dialog Running-Zustand (2026-12-07): Busy-Text + Live-Timer + Balken während des Laufs; Ende → Dauer + „OK", Running-Zustand weg', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
     await loadAst(p);
-    expect(simBusyOf(p).hidden).toBe(true);
-    // Progress card: text + indeterminate bar (docs „Sim-Progress").
-    expect(simBusyOf(p).querySelector('.sim-busy-card')).not.toBeNull();
-    expect(simBusyOf(p).querySelector('.sim-busy-bar-fill')).not.toBeNull();
+    expect(simOverlayOf(p).hidden).toBe(true);
     menuTitleOf(p, 'simulate').click();
     await flush();
     simEntryOf(p).click();
-    // `setSimBusy(true)` runs synchronously before the first `await`.
-    expect(simBusyOf(p).hidden).toBe(false);
+    // `openSimRun()` runs synchronously before the first `await`.
+    expect(simOverlayOf(p).hidden).toBe(false);
+    const run = simRunOf(p);
+    expect(run).not.toBeNull();
+    expect(run?.querySelector('.sim-busy-text')?.textContent).toBe('rechne …');
+    expect(run?.querySelector('.sim-busy-bar-fill')).not.toBeNull();
+    expect(simTimerOf(p)?.textContent).toMatch(/^\d+,\d s$/);
+    // „OK" stays hidden while the run is going.
+    expect(simOkOf(p).hidden).toBe(true);
     await flush(100);
-    expect(simBusyOf(p).hidden).toBe(true);
+    // Run end: running state replaced by the duration line + „OK".
+    expect(simRunOf(p)).toBeNull();
+    expect(simDurationOf(p)?.textContent).toMatch(/^Dauer: \d+,\d s$/);
+    expect(simOkOf(p).hidden).toBe(false);
+    // The dialog itself stays open (User-Request).
+    expect(simOverlayOf(p).hidden).toBe(false);
+  });
+
+  it('Timer tick (2026-12-07): während eines Laufs (Mock `hold` ~300 ms) zählt `[data-sim-timer]` über `0,0 s` hinaus', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    simState.hold = { promise, release };
+    menuTitleOf(p, 'simulate').click();
+    await flush();
+    simEntryOf(p).click();
+    // The run is held in `simulateOpCollect` — the 100 ms interval
+    // gets at least two ticks within ~300 ms.
+    await flush(300);
+    const timer = simTimerOf(p);
+    expect(timer).not.toBeNull();
+    const seconds = Number.parseFloat(
+      (timer?.textContent ?? '0,0').replace(',', '.'),
+    );
+    expect(seconds).toBeGreaterThanOrEqual(0.2);
+    release();
+    await flush(100);
+    // End: timer gone, final duration shown, interval stopped.
+    expect(simTimerOf(p)).toBeNull();
+    expect(simDurationOf(p)?.textContent).toMatch(/^Dauer: \d+,\d s$/);
+  });
+
+  it('Schließen während des Laufs (2026-12-07): ✕ → der Dialog bleibt am Ende zu; ein neuer Lauf öffnet ihn wieder', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    simState.hold = { promise, release };
+    menuTitleOf(p, 'simulate').click();
+    await flush();
+    simEntryOf(p).click();
+    await flush(10);
+    expect(simOverlayOf(p).hidden).toBe(false);
+    // Dismiss mid-run (✕): `closeSim` marks the dialog dismissed.
+    closeXOf(simOverlayOf(p)).click();
+    await flush();
+    expect(simOverlayOf(p).hidden).toBe(true);
+    release();
+    await flush(100);
+    // The run end does not re-open the dismissed dialog.
+    expect(simOverlayOf(p).hidden).toBe(true);
+    // A new run opens it again (dismiss flag cleared).
+    simState.hold = null;
+    await runSimulation(p);
+    expect(simOverlayOf(p).hidden).toBe(false);
+    expect(simDurationOf(p)).not.toBeNull();
   });
 
   it('Hover-Hints (2026-12-06): Hit-Layer mit `data-net`; ohne Ergebnis kein Hint, danach `v(1) = 5.001 V`', async () => {
@@ -4316,11 +4443,11 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     await runSimulation(p);
     // Netlist contract: synthesized line passed exactly to `simulateOp`.
     expect(simState.calls).toEqual(['V1 1 0 5\nR1 1 0 2k\n.op']);
-    // No warnings → window stays closed (no table since 2026-12-06).
-    expect(simOverlayOf(p).hidden).toBe(true);
+    // Success keeps the dialog open (2026-12-07: Dauer + „OK").
+    expect(simOverlayOf(p).hidden).toBe(false);
   });
 
-  it('Warnungen (2026-12-06): Fenster öffnet nur bei Warnungen — Sektion „Warnungen", eine Zeile je Eintrag, keine Tabelle', async () => {
+  it('Warnungen (2026-12-06): Sektion „Warnungen" im (offenen) Dialog — eine Zeile je Eintrag, keine Tabelle, Dauer darüber', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4331,7 +4458,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
       warnings: ['erste Warnung', 'zweite Warnung'],
     });
     await runSimulation(p);
-    // Warnings open the window — with the warnings section only.
+    // The dialog is open (run start, 2026-12-07) with the warnings section.
     expect(simOverlayOf(p).hidden).toBe(false);
     expect(simOverlayOf(p).querySelector('[data-sim-table]')).toBeNull();
     const warnings = simOverlayOf(p).querySelector<HTMLElement>('[data-sim-warnings]')!;
@@ -4339,6 +4466,13 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(warnings.querySelector('h3')?.textContent).toBe('Warnungen');
     const items = Array.from(warnings.querySelectorAll('li')).map((li) => li.textContent);
     expect(items).toEqual(['erste Warnung', 'zweite Warnung']);
+    // Duration line sits above the warnings section (2026-12-07): first
+    // child of the dialog body.
+    expect(
+      simOverlayOf(p)
+        .querySelector('[data-sim-body]')
+        ?.firstElementChild?.matches('[data-sim-duration]'),
+    ).toBe(true);
   });
 
   it('Generator-Fehler (fehlendes InstName bei Synthese) → Fehler-Block „Netlist-Fehler (1)" mit Fehler-Liste im Fenster, keine Exception', async () => {
@@ -4400,21 +4534,24 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simState.calls).toHaveLength(1); // netlist went to the WASM call
   });
 
-  it('Hygiene (2026-12-07): nach fehlgeschlagenem Lauf räumt ein erfolgreicher Lauf ohne Warnungen den Fenster-Body ab (kein veralteter `[data-sim-error]`)', async () => {
+  it('Hygiene (2026-12-07): nach fehlgeschlagenem Lauf räumt ein erfolgreicher Lauf den Dialog-Body auf (kein veralteter `[data-sim-error]`; nur Dauer-Zeile)', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
     await loadAst(p);
-    // 1. Lauf: rgspice-Fehler → Fehler-Block im (offenen) Fenster.
+    // 1. Lauf: rgspice-Fehler → Fehler-Block im (offenen) Dialog.
     simState.error = ['simulation: erster Fehler'];
     await runSimulation(p);
     expect(simOverlayOf(p).hidden).toBe(false);
     expect(simOverlayOf(p).querySelector('[data-sim-error]')).not.toBeNull();
-    // 2. Lauf: Erfolg ohne Warnungen → Fenster zu UND Body geleert.
+    // 2. Lauf: Erfolg ohne Warnungen → Dialog bleibt offen, Body nur
+    //    aus der Dauer-Zeile (kein Fehler-Block, kein Running-Zustand).
     simState.error = undefined;
     await runSimulation(p);
-    expect(simOverlayOf(p).hidden).toBe(true);
+    expect(simOverlayOf(p).hidden).toBe(false);
     expect(simOverlayOf(p).querySelector('[data-sim-error]')).toBeNull();
+    expect(simRunOf(p)).toBeNull();
+    expect(simDurationOf(p)).not.toBeNull();
   });
 
   it('Generator-Fehler (Task 39): alle Fehler als Liste (Überschrift „Netlist-Fehler (2)", eine Zeile je Fehler, AST-Reihenfolge)', async () => {
@@ -4504,27 +4641,20 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simState.calls).toHaveLength(0);
   });
 
-  it('Schließen per ✕, per Footer „Schließen" und per Escape (Escape-Kette: oberstes Simulation-Fenster)', async () => {
+  it('Schließen per ✕, per Footer „OK" und per Escape (Escape-Kette: oberstes Fenster = Simulations-Dialog)', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
     await loadAst(p);
-    // Since 2026-12-06 the window only opens with warnings → result with
-    // one warning so the close paths stay testable.
-    simState.result = JSON.stringify({
-      title: null,
-      waveforms: [{ name: 'v(1)', points: [5] }],
-      warnings: ['Hinweis'],
-    });
     // ✕
     await runSimulation(p);
     expect(simOverlayOf(p).hidden).toBe(false);
     closeXOf(simOverlayOf(p)).click();
     await flush();
     expect(simOverlayOf(p).hidden).toBe(true);
-    // Footer „Schließen"
+    // Footer „OK" (2026-12-07: ersetzt „Schließen")
     await runSimulation(p);
-    buttonIn(simOverlayOf(p), 'Schließen').click();
+    buttonIn(simOverlayOf(p), 'OK').click();
     await flush();
     expect(simOverlayOf(p).hidden).toBe(true);
     // Escape: simulation over library → Escape closes the simulation first.
@@ -4540,7 +4670,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(libWindowOf(p).hidden).toBe(true);
   });
 
-  it('i18n (en): Titel „Simulate"/„Run .op analysis", Fenstertitel „.op analysis", „Close", „Warnings", „Netlist errors (N)"', async () => {
+  it('i18n (en): Titel „Simulate"/„Run .op analysis", Fenstertitel „.op analysis", „OK", „Warnings", „Netlist errors (N)", „Duration: X.X s"', async () => {
     Object.defineProperty(navigator, 'language', {
       configurable: true,
       value: 'en-US',
@@ -4563,7 +4693,9 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
       block?.querySelectorAll('[data-sim-errors] li[data-sim-error-line]') ?? [],
     ).map((li) => li.textContent);
     expect(lines).toEqual(['SpiceLine requires an InstName for instance (symbol "res")']);
-    expect(buttonIn(overlay, 'Close')).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonIn(overlay, 'OK')).toBeInstanceOf(HTMLButtonElement);
+    // en duration format: dot as decimal separator (2026-12-07).
+    expect(simDurationOf(p)?.textContent).toMatch(/^Duration: \d+\.\d s$/);
     closeXOf(overlay).click();
     await flush();
     expect(overlay.hidden).toBe(true);

@@ -4,7 +4,7 @@
   "private": true,
   "description": "LTspice .asc Schematic-Viewer (MVP) — Stencil v4 + TypeScript",
   "scripts": {
-    "build-wasm": "wasm-pack build --target web --dev --out-dir web/.wasmtmp && node normalize-wasm.cjs",
+    "build-wasm": "wasm-pack build --target web --release --out-dir web/.wasmtmp && node normalize-wasm.cjs",
     "build": "npm run build-wasm && stencil build && node copy-index.cjs",
     "dev": "npm run build && serve -l 8080 www",
     "serve": "serve -l 8080 www",
