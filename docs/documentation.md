@@ -473,7 +473,12 @@ Web-Build gebündelt** (s. „Build / Run (npm, aus `web/`)"):
   generischer Versionen aus `sym/`), ebenfalls gitignored. Lokale
   Import-Quelle für die „Nutzer-Symbolbibliothek (Web)" — der Namensgleich
   mit der IndexedDB `webspice-symbols` ist eine **Koinzidenz**, kein
-  Code-Bezug.
+  Code-Bezug. Ausnahme `triode` (2026-12-07): statt der generischen
+  Version (Task 15, `Prefix Q`, JFET-Optik) nun das **LTspice-Original**
+  `sym/Misc/triode.asy` (`Prefix X`, Pins Plate/Grid/Cathode,
+  „subcircuit macromodel") — Röhren-Symbole emittieren `X`-Subckt-
+  Zeilen mit `Value` als Subckt-Name (Ground-Truth `Lumex.net`);
+  s. Changelog 2026-12-07.
 
 **Encodings in `sym/`** (alle 4806 parsen): 3980 gültiges UTF-8, 727
 Windows-1252 (cp1252, z. B. `0xB5` = µ), 99 **BOM-freies UTF-16LE**
@@ -673,6 +678,15 @@ unübersichtlichen Dialog angezeigt werden"), sondern — wie in LTspice —
   Anzeige bleibt `???`). `$`-Auflösung: Netzname über
   `netsFromAst(ast).nameAt(x, y)` (dieselbe Sanitisierung wie bei der
   Netlist-Erzeugung), Look-up der Welle `v(<name>)` im Simulationsergebnis.
+  Bugfix 2026-12-07: Netzname für einen DATAFLAG-Punkt kommt via
+  `Nets.nameAtPoint(x, y)` statt `nameAt` — liegt der Punkt **mitten auf
+  einem Wire-Segment** (kein Endpunkt), wird das Netz des Segments
+  zurückgegeben (Endpunkt-Union); sonst wie bisher `nameAt` (isoliert).
+  Die Union-Find-Konnektivität selbst bleibt unverändert (Pin in der
+  Wire-Mitte bleibt ohne BUSTAP getrennt). Vorher bekam jeder
+  Mittelpunkt-Punkt einen isolierten Auto-Namen, den es im
+  Simulationsergebnis nicht gab → Label blieb `???` (Realfall:
+  `Lumex.asc`-DATAFLAGs bei (1760, −48) und (1696, 624)).
 - **Plan-Labels** (Viewer, `<g data-sim-labels>` im Viewport-`<g>` →
   pan/zoom mit dem Plan): pro DATAFLAG ein `<text>` — ohne Ergebnis bzw.
   ohne Wert: `???` (LTspice-Platzhalter); mit Ergebnis: formatierter
@@ -1207,7 +1221,10 @@ web/
   die Werte stehen am Plan (DATAFLAG-Labels + Hover-Hints); nur bei
   `warnings.length > 0` öffnet es sich mit der Warnungs-Sektion
   „Warnungen" / en "Warnings" (`[data-sim-warnings]`, eine Zeile je
-  Eintrag). Bei
+  Eintrag). Bei Erfolg **ohne** Warnungen wird der Fenster-Body
+  zusätzlich geleert (Hygiene 2026-12-07: ein früherer Fehler-Block
+  überlebt keinen erfolgreichen Lauf mehr, auch nicht im geschlossenen
+  Fenster). Bei
   **Fehlern** (Netlist-Generator oder rgspice) zeigt das Fenster
   einen Fehler-Block `[data-sim-error]` (rot, Theme-Fehlerfarbe).
   Generator-Fehler (Task 39): Liste **aller** gesammelten
@@ -2237,6 +2254,16 @@ Veröffentlichung des Build-Outputs `web/www/` über GitHub Pages
    (`.sim-busy-card` + `.sim-busy-bar-fill`, Text „rechne …"),
    danach verborgen (DOM-verifiziert). Screenshot nicht visuell
    prüfbar (kein Bild-Input), Verifikation über DOM-Werte
+- `web/screenshots/lumex-dataflag-midwire-op.jpeg` — 2026-12-07
+   Bugfix DATAFLAG mitten auf einem Wire (`nameAtPoint`): `Lumex.asc`
+   (Bibliothek `lumex-library.zip`: 65 Symbole inkl. `triode` mit
+   `Prefix X`, 3 Modelle `MaxTubes.lib`/`pot.asc`/`pot_log.asc`) —
+   `.op` konvergiert ohne Fehler-Block, **27/27** DATAFLAG-Labels
+   aufgelöst (vorher 25/27; die beiden Mitten-Punkte (1760, −48) und
+   (1696, 624) jetzt `40.9 V` statt `???`, Stichproben `1.3 V`,
+   `180.4 V`, `266 V`), Statuszeile `Symbole: 102/102`
+   (DOM-verifiziert). Hinweis: Screenshot nicht visuell prüfbar
+   (kein Bild-Input), Verifikation über DOM-Werte
 
 ### Grenzen
 - `.asy`: keine `SYMKEY`-/Parameter-Bindung (Window-Slots werden alle
@@ -3200,6 +3227,17 @@ Toleranz + Korpus-Abdeckung:
   Laden mit je einem `???`-Text pro DATAFLAG; nach erfolgreichem `.op`:
   DATAFLAG auf einem Netz mit Ergebnis → formatierter Wert **mit
   ` V`-Suffix**; Netz nicht im Ergebnis → `???` (ohne Suffix).
+- `netsFromAst`/`nameAtPoint` (Bugfix 2026-12-07): DATAFLAG in `extras`
+  **mitten auf einem Wire-Segment** → `nameAtPoint` liefert den
+  Netznamen des Segments (Endpunkt-Union); Punkt **ohne** Wire unter
+  ihm → wie `nameAt` (isoliert, eigener Auto-Name); `nameAt` selbst
+  unverändert (Pin in der Wire-Mitte bleibt ohne BUSTAP getrennt,
+  generierte Netlist identisch mit/ohne DATAFLAG in `extras`).
+- Viewer (Bugfix 2026-12-07): DATAFLAG mitten auf einem Wire → nach
+  erfolgreichem `.op` der Segment-Netzwert (nicht `???`).
+- Viewer: nach fehlgeschlagenem Lauf (Fehler-Block im Fenster-Body)
+  und erfolgreichem Lauf **ohne** Warnungen → Fenster geschlossen
+  **und** Body geleert (kein `[data-sim-error]` mehr im DOM).
 - Viewer (Label-Ausrichtung, 2026-12-06): Draht nur rechts vom Punkt →
   `text-anchor: end`; nur links → `start`; senkrecht/beide Richtungen/
   kein Wire → `middle`.
@@ -3213,6 +3251,59 @@ Toleranz + Korpus-Abdeckung:
   Name + `v(…) = …`; ohne Ergebnis → ausgeblendet.
 
 ### Changelog
+- 2026-12-07 - Bugfix (Folge des Lumex-Laufs: 2 von 27 DATAFLAG-Labels
+  blieben `???`): (1) **DATAFLAG mitten auf einem Wire**: `netsFromAst`
+  kannte nur exakte Union-Find-Punkte (Wire-Endpunkte/FLAGs/BUSTAPs) —
+  ein DATAFLAG-Punkt ohne Endpunkt am selben Ort bekam einen isolierten
+  Root und damit einen Auto-Namen, den es im Simulationsergebnis nicht
+  gab (`Lumex.asc`: (1760, −48) und (1696, 624), beide mitten auf
+  Segments `1712..1824` bei y=−48 bzw. `1648..1760` bei y=624;
+  `v(15)`/`v(44)` existierten mit 40.9 V). Fix: neues `Nets.
+  nameAtPoint(x, y)` — liegt ein Wire-Segment unter dem Punkt
+  (`pointOnWire`), wird dessen Netz (Endpunkt-Union) zurückgegeben,
+  sonst wie `nameAt`; `simLabelFor` nutzt `nameAtPoint`. Die Union-Find-
+  Konnektivität bleibt unverändert (Pin in der Wire-Mitte bleibt ohne
+  BUSTAP getrennt; generierte Netlist identisch). Doku: „Ergebnis-
+  Darstellung auf dem Plan" → `$`-Auflösung, „Required test cases".
+  Tests: `netlist.spec.ts` (Mitten-Punkt → Segment-Netz; Punkt ohne
+  Wire → isoliert; Netlist mit/ohne DATAFLAG identisch) +
+  `schematic-viewer.spec.ts` (Mitten-DATAFLAG → Label-Wert; alter
+  Fehler-Block nach Erfolg weg).
+  (2) **Hygiene alter Fehler-Blöcke**: `showSimResult` leerte den
+  Fenster-Body nur bei Warnungen — nach fehlgeschlagenem Lauf blieb
+  ein `[data-sim-error]`-Block auch nach erfolgreichem Lauf (ohne
+  Warnungen) im (versteckten) Fenster-Body stehen. Fix: Body wird im
+  Erfolgs-Pfad ohne Warnungen geleert. Doku: „Verhalten
+  <schematic-viewer>" (Simulations-Ergebnisfenster), „Required test
+  cases". Test: `schematic-viewer.spec.ts` (Fehler → Erfolg → Body
+  leer). Ergebnis im Browser: **27/27** DATAFLAG-Labels aufgelöst
+  (s. „Evidence (GUI-Abnahme)").
+- 2026-12-07 - User-Report (`.op` in `Lumex.asc`/`jtk3.asc` bleibt
+  `???`; Verdacht: µ-Encoding-Bug): **µ-Untersuchung: kein Bug** —
+  die `invalid value '1?'`-Fehler (U+FFFD) stammen ausschließlich aus
+  Test-Harnesses, die Pläne per `fetch().text()` laden (verlustbehaftete
+  UTF-8-Dekodierung von Latin-1-Byte `0xB5`). Mit Byte-Load
+  (`file.arrayBuffer()`) ist die gesamte Kette sauber, stufenweise
+  verifiziert: Rust cp1252-Fallback (`0xB5` → U+00B5, bestehender
+  Unit-Test), WASM-Parse (`22µ` im AST, browser-verifiziert),
+  Netlist-Generator (gibt Werte unverändert durch, per
+  `encodeInto`-Mitschnitt bestätigt), rgspice (`suffix_factor`
+  akzeptiert U+00B5). Kein Code-Change. **Lumex-`???`** = fehlgeschlagene
+  Simulation (21 Fehler), zwei Ursachen: (1) `web/webspice-symbols/
+  triode.asy` war die generische Version aus Task 15 (`Prefix Q`,
+  JFET-Optik) → `Misc\triode` synthetisierte als `V4 34 35 36 12AX7`
+  (ungültige V-Quelle); ersetzt durch das LTspice-Original
+  `sym/Misc/triode.asy` (`Prefix X`, Plate/Grid/Cathode) →
+  `XV4 … 12AX7` (Ground-Truth `Lumex.net`; die rgspice-Seite ist in
+  `open-tasks.md` R8-e bereits als webspice-Aufgabe notiert).
+  (2) Fehlende Modelle: `MaxTubes.lib` (`.SUBCKT 12AX7`/`E182CC`),
+  `pot.asc`, `pot_log.asc` — alle lokal vorhanden (`D:\rust\_res\`,
+  `sym\`) und per Zip in den IDB-`models`-Store importiert (`.lib`
+  Top-Level, gepaarte Top-Level-`.asc` — bestehende Import-Regeln,
+  kein Code-Change). Ergebnis: `.op` konvergiert, 25/27 DATAFLAG-Labels
+  tragen Werte; die 2 verbleibenden `???` (Mitten-auf-Wire-Punkte) sind
+  im Folge-Eintrag oben gefixt (s. „Evidence (GUI-Abnahme)").
+  `jtk3.asc` benötigt zusätzliche Modelle/Symbole (Follow-up).
 - 2026-12-06 - User-Report (Label-Ausrichtung, Einheit, Progress):
   (1) **DATAFLAG-Labels ausrichten + vereinbaren**: Ausrichtung aus den
   Wire-Richtungen am Punkt — nur rechts → `text-anchor: end`, nur links

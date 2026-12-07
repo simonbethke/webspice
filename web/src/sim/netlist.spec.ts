@@ -8,7 +8,7 @@
  */
 
 import { AsyPin, AsySymbol, Orientation, Schematic, Symbol, TextDirective } from '../types/ast';
-import { generateNetlist, NetlistResult, sanitizeNetName } from './netlist';
+import { generateNetlist, NetlistResult, netsFromAst, sanitizeNetName } from './netlist';
 
 // ---------------------------------------------------------------------------
 // Builder helpers (synthetic data)
@@ -735,6 +735,45 @@ describe('netlist.ts (Task 33)', () => {
       });
       const nl = expectOk(generateNetlist(astRef, lib()));
       expect(nl.split('\n')[0]).toBe('R1 _2b _2d 1k');
+    });
+
+    it('DATAFLAG mitten auf einem Wire → Netzname des Segments (Bugfix 2026-12-07)', () => {
+      const astRef = ast({
+        wires: [{ x1: 100, y1: 100, x2: 200, y2: 100 }],
+        flags: [{ x: 100, y: 100, name: 't' }],
+        extras: ['DATAFLAG 150 100 "round($)"'],
+      });
+      const nets = netsFromAst(astRef);
+      // Vor dem Bugfix: `nameAt` auf den Mitten-Punkt → isolierter
+      // Auto-Name, nicht `t`.
+      expect(nets.nameAt(150, 100)).not.toBe('t');
+      expect(nets.nameAtPoint(150, 100)).toBe('t');
+    });
+
+    it('DATAFLAG ohne Wire unter dem Punkt bleibt isoliert (eigener Auto-Name)', () => {
+      const astRef = ast({
+        wires: [{ x1: 100, y1: 100, x2: 200, y2: 100 }],
+        flags: [{ x: 100, y: 100, name: 't' }],
+        extras: ['DATAFLAG 400 400 "round($)"'],
+      });
+      const nets = netsFromAst(astRef);
+      expect(nets.nameAtPoint(400, 400)).not.toBe('t');
+      expect(nets.nameAtPoint(400, 400)).toBe(nets.nameAt(400, 400));
+    });
+
+    it('DATAFLAG in `extras` ändert die generierte Netlist nicht (Pins/Flags sind Endpunkte)', () => {
+      const base = ast({
+        wires: [{ x1: 100, y1: 100, x2: 200, y2: 100 }],
+        flags: [
+          { x: 100, y: 100, name: 't' },
+          { x: 200, y: 100, name: '0' },
+        ],
+        symbols: [sym('volt', 150, 100, 'R0', { InstName: 'V1', SpiceLine: 'V? 0 0 5' })],
+      });
+      const withFlag = ast({ ...base, extras: ['DATAFLAG 150 100 "round($)"'] });
+      expect(expectOk(generateNetlist(withFlag, lib()))).toBe(
+        expectOk(generateNetlist(base, lib())),
+      );
     });
   });
 

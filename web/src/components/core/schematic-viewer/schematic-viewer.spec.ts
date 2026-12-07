@@ -4205,6 +4205,23 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simOverlayOf(p).hidden).toBe(true);
   });
 
+  it('DATAFLAG mitten auf einem Wire (Bugfix 2026-12-07): Label erhält das Segment-Netz → Wert nach dem Lauf', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    // (100, 130) liegt mitten auf dem Wire (100,100)–(100,150), auf
+    // keinem FLAG-Punkt (vor dem Bugfix: isolierter Auto-Name → `???`).
+    simState.ast = {
+      ...REFERENCE_AST,
+      extras: ['DATAFLAG 100 130 "round($*10)/10"'],
+    };
+    await loadAst(p);
+    await runSimulation(p);
+    // Wire-Endpunkt (100,100) → Netz `1` (FLAG (100,120) per
+    // `pointOnWire` geattached): v(1) = 5.001 → `5 V`.
+    expect(simLabelTextsOf(p)).toEqual(['5 V']);
+  });
+
   it('AST ohne `extras` (`?? []`-Guard): leeres Label-Layer, Lauf ohne Exception', async () => {
     await seedReferenceLibrary();
     const p = await page();
@@ -4381,6 +4398,23 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     ]);
     expect(overlay.querySelector('[data-sim-table]')).toBeNull();
     expect(simState.calls).toHaveLength(1); // netlist went to the WASM call
+  });
+
+  it('Hygiene (2026-12-07): nach fehlgeschlagenem Lauf räumt ein erfolgreicher Lauf ohne Warnungen den Fenster-Body ab (kein veralteter `[data-sim-error]`)', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    // 1. Lauf: rgspice-Fehler → Fehler-Block im (offenen) Fenster.
+    simState.error = ['simulation: erster Fehler'];
+    await runSimulation(p);
+    expect(simOverlayOf(p).hidden).toBe(false);
+    expect(simOverlayOf(p).querySelector('[data-sim-error]')).not.toBeNull();
+    // 2. Lauf: Erfolg ohne Warnungen → Fenster zu UND Body geleert.
+    simState.error = undefined;
+    await runSimulation(p);
+    expect(simOverlayOf(p).hidden).toBe(true);
+    expect(simOverlayOf(p).querySelector('[data-sim-error]')).toBeNull();
   });
 
   it('Generator-Fehler (Task 39): alle Fehler als Liste (Überschrift „Netlist-Fehler (2)", eine Zeile je Fehler, AST-Reihenfolge)', async () => {

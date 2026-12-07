@@ -240,6 +240,15 @@ export function pinOrder(pins: AsyPin[]): number[] {
 export interface Nets {
   /** Net name of a world coordinate (unlabeled → auto-numbered). */
   nameAt(x: number, y: number): string;
+  /**
+   * Net name for a measurement point (DATAFLAG; Bugfix 2026-12-07, docs
+   * „Ergebnis-Darstellung auf dem Plan"): if a wire segment contains the
+   * point (`pointOnWire`), the net of that segment (its endpoints are
+   * unioned); otherwise like `nameAt` (isolated point → auto-numbered).
+   * The union-find connectivity itself is unchanged — a pin in the middle
+   * of a wire stays disconnected without a BUSTAP.
+   */
+  nameAtPoint(x: number, y: number): string;
   /** Sanitized FLAG net names (AST order, first FLAG wins conflicts). */
   readonly flagNames: string[];
 }
@@ -334,6 +343,12 @@ export function netsFromAst(ast: Schematic): Nets {
 
   return {
     nameAt: (x: number, y: number): string => nameFor(uf.find(pointKey(x, y))),
+    nameAtPoint: (x: number, y: number): string => {
+      for (const w of ast.wires) {
+        if (pointOnWire(x, y, w)) return nameFor(uf.find(pointKey(w.x1, w.y1)));
+      }
+      return nameFor(uf.find(pointKey(x, y)));
+    },
     flagNames,
   };
 }

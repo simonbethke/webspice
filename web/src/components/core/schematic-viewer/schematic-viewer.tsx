@@ -1353,7 +1353,11 @@ export class SchematicViewer {
     const body = this.simBodyEl;
     if (body === null) return;
     if (result.warnings.length === 0) {
-      // No warnings → no window (a previously opened one closes).
+      // No warnings → no window (a previously opened one closes); the
+      // body is cleared so a stale error block cannot survive a
+      // successful run (Hygiene 2026-12-07, docs „Verhalten
+      // <schematic-viewer>" → Simulations-Ergebnisfenster).
+      body.innerHTML = '';
       this.closeSim();
       return;
     }
@@ -1545,7 +1549,7 @@ export class SchematicViewer {
   /**
    * Refreshes the DATAFLAG label texts from the last result: `???`
    * without a result/value or on evaluation failure, otherwise the
-   * formatted value (`$` → `v(<net>)` sample via `simNets.nameAt`).
+   * formatted value (`$` → `v(<net>)` sample via `simNets.nameAtPoint`).
    */
   private updateSimLabels(): void {
     const group = this.simLabelGroupEl;
@@ -1561,7 +1565,10 @@ export class SchematicViewer {
   /** Label text of one DATAFLAG (see `updateSimLabels`). */
   private simLabelFor(flag: DataFlag): string {
     if (this.simResult === null) return '???';
-    const net = this.simNets?.nameAt(flag.x, flag.y);
+    // `nameAtPoint` (Bugfix 2026-12-07): a DATAFLAG in the middle of a
+    // wire segment resolves to that segment's net (docs „Ergebnis-
+    // Darstellung auf dem Plan" → `$`-Auflösung).
+    const net = this.simNets?.nameAtPoint(flag.x, flag.y);
     if (net === undefined) return '???';
     const voltage = this.simVoltageFor(net);
     if (voltage === null) return '???';
