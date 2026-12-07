@@ -3,3 +3,8 @@ sym/
 .idea/
 webspice-symbols/
 tests/asy-fixtures/
+# Beispiel-Pläne im Repository-Root (lokal; Test-Fixtures unter
+# tests/fixtures/ bleiben getrackt)
+/*.asc
+# Wegwerf-Arbeitsverzeichnis (2026-12-07 entfernt)
+tmp/

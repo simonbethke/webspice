@@ -37,6 +37,10 @@ das strukturierte AST `Schematic` (siehe Abschnitt "Model / AST").
 - `docs/documentation.md` — diese Datei; `docs/spec/` — Format-Spezifikationen
 - `tasks/` — Task-Queue (`tasklog.md` + eine Datei je offenem Task)
 - `AGENTS.md` — Agentenregeln; `README.md`
+- Beispiel-Pläne im Root (z. B. `Lumex.asc`, `jtk3.asc`) sind
+  **git-ignoriert** (`/*.asc`, nur lokal); die Test-Fixtures unter
+  `tests/fixtures/` bleiben getrackt. Wegwerf-Verzeichnisse wie `tmp/`
+  werden nicht committet (`tmp/` ignoriert).
 
 ## API
 
@@ -3255,6 +3259,13 @@ Toleranz + Korpus-Abdeckung:
   Name + `v(…) = …`; ohne Ergebnis → ausgeblendet.
 
 ### Changelog
+- 2026-12-07 - Repo-Aufräumen (User-Request): (1) Beispiel-Pläne im
+  Root (`Lumex.asc`, `jtk3.asc`, `Elemetar_Terra_15W_MKII.asc`)
+  enttrackt (`git rm --cached`, lokal behalten) und per `/*.asc` in
+  `.gitignore` ausgeschlossen — `tests/fixtures/*.asc` (Integrations-
+  Fixtures) bleiben getrackt; (2) Wegwerf-Verzeichnis `tmp/`
+  (Alt-Notizen + zwei Einmal-Skripte aus November 2026) entfernt und
+  `tmp/` ignoriert. Kein Code-Change. Doku: „Projektstruktur".
 - 2026-12-07 - User-Request (rgspice-Dependency vom lokalen Pfad auf
   das GitHub-Repo umbiegen): `Cargo.toml` —
   `rgspice-sim = { path = "D:/rust/rgspice/rgspice-sim" }` →
