@@ -1,5 +1,6 @@
 /**
- * Viewport math of `<schematic-viewer>` (Task 17).
+ * Viewport math of `<ws-canvas>` (Task 17; moved from
+ * `<schematic-viewer>` in Task 45, unchanged).
  *
  * Pure model — no DOM, no browser globals:
  *   screen = S * (k * x + t)

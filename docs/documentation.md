@@ -1134,12 +1134,16 @@ web/
         │   ├── ws-toolbar.tsx         # <ws-toolbar>: shadow-DOM menu bar — props menus (ToolbarMenu[]) + escapeClose, event menu-action; open/close (toggle, outside click, Escape) internal
         │   ├── ws-toolbar.css         # menu bar styles (moved from the viewer CSS)
         │   └── ws-toolbar.spec.ts     # unit tests (open/toggle, outside click, Escape gate, menu-action payload, separator, disabled item)
+        ├── ws-canvas/                 # Task 45: reusable canvas component (section "Canvas component (Task 45)")
+        │   ├── ws-canvas.tsx          # <ws-canvas>: shadow-DOM SVG host + pan/zoom viewport + plan grid — props ast/renderConfig/symbols (symbols = data channel, no @Watch), @Method() requestRender/zoomIn/zoomOut/resetView/fitView/getViewportElement, events canvas-zoom/canvas-pan-end
+        │   ├── ws-canvas.css          # :host + svg/panning styles (moved from the viewer CSS)
+        │   ├── viewport.ts            # PURE: pan/zoom viewport math (Task 17, + pinchStep Task 21, + gridRect 2026-11-29, + visibleViewBox Task 30) — moved here from schematic-viewer/ (Task 45), unchanged
+        │   ├── viewport.spec.ts       # unit tests: pan delta, zoom anchor, fit (Task 17), pinchStep (Task 21), gridRect (user request 2026-11-29), visibleViewBox (Task 30)
+        │   └── ws-canvas.spec.ts      # unit tests: host rendering via `ast` prop, transform preserved on requestRender, zoom clamping, free pan, pinch, plan grid, events (Task 45)
         └── schematic-viewer/
-            ├── schematic-viewer.tsx   # Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar via `<ws-toolbar>` (Task 44) + simulation dialog (Task 33) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel, pan/zoom (free drag, Task 19; 2-finger pinch, Task 21)
+            ├── schematic-viewer.tsx   # Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar via `<ws-toolbar>` (Task 44) + simulation dialog (Task 33) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel; drawing area (SVG host, pan/zoom) via `<ws-canvas>` (Task 45)
             ├── schematic-viewer.css
-            ├── schematic-viewer.spec.ts  # spec tests: free pan start/end, 1:1 pan math (Task 17, 19), pinch (Task 21), Start Experience: splash + wizard + no-file (Task 25, supersedes 23/20), menu + settings (Task 22), library window + merge + archive (Task 27), simulation menu + simulation dialog + errors (Task 33); button queries match `button` and `ws-button` (Task 42)
-            ├── viewport.ts            # PURE: pan/zoom viewport math (Task 17, + pinchStep Task 21, + gridRect 2026-11-29, + visibleViewBox Task 30)
-            └── viewport.spec.ts       # unit tests: pan delta, zoom anchor, fit (Task 17), pinchStep (Task 21), gridRect (user request 2026-11-29), visibleViewBox (Task 30)
+            └── schematic-viewer.spec.ts  # spec tests: Start Experience: splash + wizard + no-file (Task 25, supersedes 23/20), menu + settings (Task 22), library window + merge + archive (Task 27), simulation menu + simulation dialog + errors (Task 33); button queries match `button` and `ws-button` (Task 42); pan/zoom/pinch/plan-grid tests moved to `ws-canvas.spec.ts` (Task 45)
 ```
 
 ### Button component (Task 42): `<ws-button>`
@@ -1321,6 +1325,89 @@ open/close state of the menus.
 - The component is presentation-only: no i18n, no schematic logic. Used by
   `<schematic-viewer>` only. The splash stays viewer/app state (Task 43),
   not toolbar state.
+
+### Canvas component (Task 45): `<ws-canvas>`
+Reusable Stencil canvas component (`web/src/components/core/ws-canvas/`,
+`shadow: true`) — the drawing area extracted from `<schematic-viewer>`:
+the SVG host, the pan/zoom viewport and the plan grid. The component does
+**not** render autonomously: it exposes imperative rendering — the pure
+`renderSchematic()` from `render.ts` (unchanged) runs on its own shadow
+SVG; only the host reference moves from viewer to canvas.
+
+- **Props**:
+  - `ast: Schematic | null` (default `null`) — the parsed schematic;
+    `@Watch` → `requestRender()` (synchronous on assignment). `null` =
+    nothing rendered (empty host).
+  - `renderConfig?: RenderConfig` — `@Watch` → `requestRender()`; passed
+    through to `renderSchematic()` (omitted = the `render.ts` default).
+- **Prop** `symbols?: Map<string, AsySymbol>` — the symbol resolution
+  map, a prop **without** `@Watch` (pure data channel): Stencil only
+  exposes *decorated* members on the host element, so a plain class field
+  would never be settable from outside (`hostEl.symbols = …` would not
+  reach the instance); and without a watcher the assignment triggers no
+  render, keeping the single-render contract — the viewer sets `symbols`
+  and `ast` together (load, symbol-library change) and two reactive inputs
+  would render twice. The consumer sets `symbols` **before** assigning
+  `ast` or calling `requestRender()`.
+- **Rendering**: `requestRender()` = `renderSchematic(ast, svg, symbols,
+  renderConfig)` on the shadow SVG + plan-grid install + `contentBox(ast)`
+  + re-apply of the current transform (the fresh viewport `<g>` starts
+  untransformed). Called from the `@Watch` handlers and explicitly. The
+  viewer appends its sim layers after `await requestRender()` via
+  `getViewportElement()` (rendering empties the host, so the layers are
+  rebuilt after every render — existing viewer behavior).
+- **Viewport (moved from the viewer, behavior unchanged)**: free-drag pan
+  with the primary button (cursor `grab`→`grabbing`, 1:1 at every zoom
+  factor), wheel zoom around the cursor, 2-finger pinch (Task 21 rules:
+  distance ratio → `k`, midpoint anchor + pan, 3+ pointers ignored,
+  seamless 2→1 handoff), `k` clamped to 0.1…50, `transform:
+  translate(…) scale(k)` on `<g class="viewport">`. The pure math stays in
+  `viewport.ts` (moved to `ws-canvas/`, unchanged) — the component only
+  wires DOM events to it.
+- **Public methods** — all `@Method() async` (Stencil only proxies
+  *decorated* members onto the host element, in the lazy build and in the
+  spec-test env alike; plain class methods would be invisible to consumers
+  — same pattern as `ws-button.focus()`): `zoomIn()` / `zoomOut()` (center
+  anchor, factor 1.25 / 1÷1.25), `resetView()` (k = 1, content centered),
+  `fitView()` (fit all content into the viewBox) — the viewer's View-menu
+  handlers call these; plus `requestRender()`. The method bodies are fully
+  synchronous, so the DOM work is done when the call returns; the returned
+  Promise only wraps the instance-promise hop of the host proxy.
+- **`getViewportElement(): Promise<SVGElement | null>`** (`@Method()` —
+  getters cannot be host-exposed) — the rendered `<g class="viewport">`
+  (`null` before the first render): the viewer appends
+  `<g data-sim-labels>` / `<g data-sim-hits>` into it so both pan/
+  zoom with the plan (docs "Result Display on the Schematic").
+- **Events** (bubbles, composed): `canvas-zoom` (`detail: { k }`, fired on
+  every effective `k` change) and `canvas-pan-end` (fired when a pan
+  gesture completes — all pointers up). `canvas-click` omitted in v1
+  (no consumer yet).
+- **Plan grid + resize (moved with the component)**: `<pattern id="plan-grid">`
+  + `<rect class="plan-grid">` as the FIRST children of the viewport `<g>`
+  after EVERY render (user request 2026-11-29, Task 30 letterbox fix);
+  bounds via `gridRect(visibleViewBox(parseViewBox(), element size), t, k)`;
+  window `resize` listener (registered in `componentDidLoad`, removed in
+  `componentWillUnmount`) recomputes the bounds — no re-render.
+- **Styles**: `ws-canvas.css` — `:host { display: block; width: 100%;
+  height: 100% }` (the host is the filling child of the viewer's `.canvas`
+  div) + the `svg`/`svg.panning` rules moved from `schematic-viewer.css`
+  (values unchanged: `display:block`, 100 %×100 %, `touch-action:none`,
+  `cursor:grab`, `user-select:none`; `svg.panning { cursor:grabbing }`).
+  The viewer's remaining SVG (the library preview) keeps the declarations
+  the former generic `svg` rule provided, now scoped to `.library-preview`
+  (values unchanged). The `.canvas` wrapper (drop target, no-file
+  watermark, sim hint) stays in the viewer; `<ws-canvas>` fills it.
+- **`renderSymbolPreview` stays in the viewer** (decision): the library
+  preview is a small standalone SVG host without viewport, grid or pan —
+  routing it through `<ws-canvas>` would add a preview mode without any
+  reuse of viewport state, so the viewer keeps calling the pure function
+  directly.
+- **Zoom status feedback**: the status bar has no zoom display (no i18n
+  key; the acceptance of this task requires a pixel-identical status bar),
+  so the viewer does **not** consume `canvas-zoom` in v1 — the event is
+  the hook for future status feedback.
+- The component holds no schematic/model data (the viewer keeps the AST and
+  passes it via props) and no i18n. Used by `<schematic-viewer>` only.
 
 ### Behavior of `<schematic-viewer>`
 - **Menu bar (Task 22, Task 33, Task 44)** instead of a toolbar:
@@ -1563,6 +1650,12 @@ open/close state of the menus.
   math (pan delta, zoom target, fit/center) lives in the pure
   `viewport.ts` function (see "Structure"); wheel zoom keeps the
   cursor point fixed (invariant `(r−t)/k` across zoom steps, Task 17).
+  Since Task 45 the SVG host, the pointer/wheel handlers and the viewport
+  state live in the `<ws-canvas>` component (see „Canvas component
+  (Task 45)"): the viewer passes the AST via the `ast` prop and delegates
+  the View-menu actions (`zoomIn`/`zoomOut`/`resetView`/`fitView`) to the
+  canvas's public methods; the `canvas-zoom`/`canvas-pan-end` events are
+  the outward hooks (unused in v1 — no zoom display in the status bar).
 - **Pinch zoom (touch, Task 21)**: two fingers on the canvas —
   `k` from the **distance ratio** of the two active pointers between
   gesture steps, anchor point = **midpoint** of both fingers;
@@ -2610,6 +2703,26 @@ Publishing the build output `web/www/` via GitHub Pages
      the file entries (accessibility list under the „Datei" title,
      browser-verified). Note: screenshot not visually verifiable
      (no image input), verification via DOM/accessibility state
+- `web/screenshots/task45-canvas-lumex.jpeg` — Task 45 (`<ws-canvas>`):
+     Lumex.asc loaded through the new canvas component (symbol library
+     `webspice-symbols` imported as zip first): status
+     „Lumex.asc · 19228 bytes · … wires: 315, flags: 84, … symbols: 102
+     … Symbole: 102/102 · Bibliothek: … 65 Symbole", rendering inside
+     the `<ws-canvas>` shadow SVG (viewBox `-362 -778 2964 1734`,
+     0 fallback boxes — all 102 symbols resolved, plan grid `<defs>` +
+     `<rect class="plan-grid">` as FIRST children of `<g class="viewport">`,
+     transform `translate(0 0) scale(1)` after load/reset), identical
+     state to `lumex-basename-fix.png` (pre-extraction) — `render.ts`
+     unchanged, viewport math moved unchanged. Browser-verified: wheel
+     zoom (`canvas-zoom` k = 1.25, anchor invariant), free pan
+     (`svg.panning` + 1:1 move, `canvas-pan-end`), public methods
+     `zoomIn`/`zoomOut`/`resetView`/`fitView`/`getViewportElement`.
+     Note: screenshot not visually verifiable (no image input),
+     verification via DOM state
+- `web/screenshots/task45-canvas-lumex-zoomed.jpeg` — Task 45, same
+     schematic zoomed to k = 1.5625 (`transform: translate(-630
+     -50.0625) scale(1.5625)`, two `zoomIn()` calls): grid + plan carry
+     the same transform (grid follows the plan)
 
 ### Limitations
 - `.asy`: no `SYMKEY`-/parameter binding (window slots are all
@@ -3719,7 +3832,87 @@ max. 75 % Höhe"):**
   backdrop-click-closes-menu behavior unchanged; language switch rebuilds
   the menu labels.
 
+**From Task 45 (`ws-canvas`, `ws-canvas.spec.ts`; migrated from `viewport.spec.ts`
++ viewer spec):**
+- `viewport.spec.ts` (pure math, moved unchanged to `ws-canvas/`): pan
+  delta, zoom anchor/target, fit/center, `pinchStep`, `gridRect`,
+  `visibleViewBox` — all existing tests, imports retargeted.
+- Host rendering: setting the `ast` prop renders into the shadow SVG
+  (viewport `<g>` with the plan content, viewBox set); `ast = null` →
+  empty host; `requestRender()` re-renders and **preserves the current
+  transform** (k/tx/ty re-applied on the fresh viewport `<g>`).
+- `symbols` data channel: without a map the instance symbol renders as the
+  fallback box; after assigning `host.symbols` (`.asy` map) +
+  `requestRender()` the resolved symbol renders (fallback gone) — the
+  assignment itself triggers no render (no `@Watch`).
+- Stencil re-render safety: the imperatively rendered SVG content survives
+  a prop-change re-render (`page.waitForChanges()`).
+- Zoom: wheel around the cursor (anchor invariant), `k` clamped to 0.1…50
+  (both boundaries), `zoomIn`/`zoomOut`/`resetView`/`fitView` public
+  methods, `canvas-zoom` event fires with the effective `k` (and not when
+  `k` is unchanged, e. g. at the clamp boundary).
+- Pan: free drag (pointerdown button 0 → `svg.panning` + 1:1 move;
+  pointerup ends + `canvas-pan-end`), non-primary buttons do not pan,
+  2→1 pinch handoff without jumps.
+- Pinch: distance ratio → `k` with midpoint anchor, midpoint movement
+  pans, degenerate start (distance 0) initializes on the first move,
+  `pointercancel` ends like `pointerup`, 3+ pointers ignored.
+- Plan grid: pattern + rect are the FIRST children of the viewport `<g>`
+  after every render; grid bounds cover the visible region (letterbox:
+  element aspect ≠ viewBox aspect); window resize recomputes the bounds.
+- Viewer spec (integration): the View-menu actions reach the canvas
+  (`ws-canvas` public methods); the viewer no longer owns the SVG host
+  (the `.canvas` div contains `<ws-canvas>`); the sim layers are appended
+  into the element from `canvas.getViewportElement()` and survive a refresh.
+
 ### Changelog
+- 2026-12-08 - Task 45 (`ws-canvas`): the drawing area moves out of the
+    `<schematic-viewer>` monolith into the new reusable Stencil component
+    `ws-canvas` (`web/src/components/core/ws-canvas/`, `shadow: true`).
+    The component owns the SVG host (shadow DOM), the pan/zoom viewport
+    (free drag, wheel, pinch — behavior unchanged) and the plan grid;
+    `render.ts` stays pure, only the host reference moves viewer→canvas.
+    Props: `ast: Schematic | null` + `renderConfig?: RenderConfig`
+    (`@Watch` → `requestRender()`) + `symbols?: Map<string, AsySymbol>`
+    (data channel, **no** `@Watch`: a plain class field would not be
+    exposed on the host element at all — Stencil only proxies decorated
+    members; without a watcher the assignment triggers no render, so the
+    single-render contract stays: the consumer sets `symbols` **before**
+    `ast`/`requestRender()`). Public methods (all `@Method() async` —
+    Stencil only exposes decorated members on the host element, lazy build
+    and spec env alike): `requestRender()`
+    (`renderSchematic` + grid + `contentBox` + re-apply of the current
+    transform), `zoomIn()`/`zoomOut()` (center, 1.25), `resetView()`
+    (1:1 centered), `fitView()`;
+    `getViewportElement(): Promise<SVGElement | null>` (the viewer
+    appends the sim label/hit layers into it). Events (bubbles, composed):
+    `canvas-zoom` (`detail: { k }`, every effective k change) and
+    `canvas-pan-end`; `canvas-click` omitted in v1 (no consumer). The
+    window-resize listener moves with the component. Styles: `ws-canvas.css`
+    (`:host` block/100 % + the `svg`/`svg.panning` rules moved from
+    `schematic-viewer.css`, values unchanged); the `.canvas` wrapper
+    (dropzone, no-file watermark, sim hint) stays in the viewer.
+    `viewport.ts` + `viewport.spec.ts` move to `ws-canvas/` (unchanged);
+    the component pan/zoom/pinch/plan-grid tests migrate from the viewer
+    spec to the new `ws-canvas.spec.ts` (retargeted to the canvas shadow
+    root) + new tests (host rendering via `ast` prop, transform preserved
+    on `requestRender`, SVG content survives a prop-change re-render,
+    events). Viewer: removed the SVG host markup, the viewport state
+    (k/tx/ty/panning/pointers/pinchState/svgEl/viewportEl/gridRectEl/box)
+    and the handlers (pointer/wheel/resize, `zoomAt`/`zoomCenter`/
+    `resetView`/`fitView`/`endPan`/`pinch*`/`parseViewBox`/
+    `clientToViewBox`/`applyTransform`/`applyGridRect`/`installPlanGrid`);
+    `loadFile`/`refreshSchematic` delegate to the canvas
+    (`symbols` + `ast`/`requestRender`, sim layers via
+    `getViewportElement()`), the View-menu handlers call the canvas methods.
+    `renderSymbolPreview` stays in the viewer (decision: the library
+    preview is a small standalone SVG without viewport/grid — see
+    „Canvas component (Task 45)"). `canvas-zoom` is not consumed in v1
+    (no zoom display in the status bar — acceptance requires it unchanged).
+    GUI evidence: screenshots `task45-canvas-lumex.jpeg` (Lumex.asc, 1:1,
+    „Symbole: 102/102") + `task45-canvas-lumex-zoomed.jpeg` (k = 1.5625,
+    grid follows the plan) in `web/screenshots/` (see
+    „Evidence (GUI acceptance)").
 - 2026-12-08 - Task 44 (`ws-toolbar`): the menu bar moves out of the
     `<schematic-viewer>` monolith into the new reusable Stencil component
     `ws-toolbar` (`web/src/components/core/ws-toolbar/`, `shadow: true`).

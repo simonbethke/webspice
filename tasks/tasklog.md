@@ -10,9 +10,6 @@ und die Task-Datei löschen. Danach beginnt der nächste Task.
 Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Pending
-- **45 — Canvas-Component** (`tasks/45-canvas-component.md`):
-  `ws-canvas` (SVG-Host + Viewport/Pan/Zoom); `render.ts` bleibt pure,
-  nur Host-Referenz wandert; `viewport.spec.ts` migriert mit.
 - **46 — Application-Root** (`tasks/46-application-root.md`):
   `app-root` orchestriert Toolbar + Canvas + Dialoge, rendert Statusbar,
   stellt die Engine (`ensureWasm`) bereit; `schematic-viewer` entfällt.
@@ -26,6 +23,53 @@ Reihenfolge: strikt aufsteigend nach Nummer.
   freien Nummer in „Pending" aufnehmen.
 
 ## Completed
+
+### 45 — Canvas-Component (`ws-canvas`)
+2026-12-08 14:54 — Wiederverwendbare Stencil-Canvas-Komponente
+(Task 45, dritter Zerlegungsschritt): neue Komponente `ws-canvas` in
+`web/src/components/core/ws-canvas/` (`ws-canvas.tsx` + `.css` +
+`.spec.ts`, `shadow: true`) — der Zeichenbereich (SVG-Host +
+Pan/Zoom-Viewport + Plan-Grid), extrahiert aus `<schematic-viewer>`.
+`render.ts` bleibt pure und unverändert; `renderSymbolPreview` bleibt
+beim Viewer (dokumentiert, kein Canvas-bezogenes Markup).
+- **Props**: `ast` + `renderConfig` mit `@Watch` → lösen
+  `requestRender()` aus; `symbols` ist ein `@Prop()` **ohne** `@Watch`
+  — reiner Datenkanal: Stencil exponiert nur dekorierte Members auf dem
+  Host-Element (Plain-Felder erreichen die Instanz nie), und ohne
+  Watcher triggert die Zuweisung kein Render ⇒ Single-Render-Vertrag:
+  `symbols` **vor** `ast`/`requestRender()` setzen.
+- **API**: alle öffentlichen Methoden `@Method() async` (Stencil
+  proxyt nur dekorierte Members auf den Host; der Body läuft
+  synchron): `requestRender`, `zoomIn`, `zoomOut`, `resetView`,
+  `fitView`, `getViewportElement()` (Getter ersetzt — Getters sind
+  nicht host-exponierbar). Events nach außen: `canvas-zoom`
+  (`detail: { k }`) + `canvas-pan-end` (bubbles/composed);
+  `canvas-click` in v1 weggelassen (kein Consumer, Statusbar
+  pixelidentisch).
+- **Migration**: `viewport.ts` + `viewport.spec.ts` per `git mv` nach
+  `ws-canvas/` (unverändert); Viewport-Logik (Pan/Pinch/Wheel/
+  Clamp/Plan-Grid/Resize) in die Komponente gewandert;
+  `schematic-viewer.tsx` hält nur noch AST/Modelldaten und gibt sie
+  per Prop/Method-Call weiter — View-Menü-Handler als `void`-Calls,
+  `rebuildSimPlanLayers`/`refreshSchematic` async (`await
+  getViewportElement()`/`requestRender()`), alle Caller.awaiten;
+  Viewer-CSS: generische `svg`-Regeln entfernt, `.library-preview`
+  scoped.
+- **Tests**: neu `ws-canvas.spec.ts` (16 Fälle inkl.
+  Symbols-Channel-Regression: Fallback-`rect[x="-16"]` weg +
+  `ellipse` vorhanden nach `requestRender()`; Zuweisung allein rendert
+  nichts); `schematic-viewer.spec.ts` auf die Promise-API umgestellt;
+  `viewport.spec.ts` migriert (16/16). `npm run test`: 490/490 grün.
+- **GUI-Evidenz**: `web/screenshots/task45-canvas-lumex.jpeg` (1:1)
+  + `task45-canvas-lumex-zoomed.jpeg` (k=1.5625) — echter Browser:
+  65-Symbol-Bibliothek + `Lumex.asc` geladen, 102/102 Symbole
+  aufgelöst (0 Fallback-Boxen), Wheel-Zoom mit `canvas-zoom`-
+  Ankerinvariante, freies Pan + `canvas-pan-end`, alle
+  View-Buttons; DOM-/console-verifiziert, Screenshot nicht visuell
+  prüfbar (kein Bild-Input) → „Evidence (GUI acceptance)".
+- Docs: „Canvas component (Task 45)", „Struktur", „Required test
+  cases" (ab Task 45), „Evidence (GUI acceptance)", Changelog.
+  Task-Datei gelöscht.
 
 ### 44 — Toolbar-Component (`ws-toolbar`)
 2026-12-08 13:55 — Wiederverwendbare Stencil-Toolbar-Komponente

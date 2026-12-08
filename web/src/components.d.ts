@@ -5,7 +5,11 @@
  * It contains typing information for all components that exist in this project.
  */
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
+import { AsySymbol, Schematic } from "./types/ast";
+import { RenderConfig } from "./render/render";
 import { ToolbarMenu } from "./components/core/ws-toolbar/ws-toolbar";
+export { AsySymbol, Schematic } from "./types/ast";
+export { RenderConfig } from "./render/render";
 export { ToolbarMenu } from "./components/core/ws-toolbar/ws-toolbar";
 export namespace Components {
     /**
@@ -18,11 +22,10 @@ export namespace Components {
      * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
      * library entry with the same base name (higher priority) and thus
      * resolve real symbol geometries instead of placeholder boxes (docs
-     * „Web-Frontend“). Pan (free drag with mouse/stylus/touch, primary
-     * button, no Space; cursor `grab`→`grabbing`; 1:1 at every
-     * zoom factor) + zoom (wheel around the cursor, `+`/`−`/`1:1`/`Fit`) via
-     * a `transform: translate scale` on `<g class="viewport">`
-     * (Task 17; Space gating removed in Task 19).
+     * „Web-Frontend“). The drawing area (SVG host + pan/zoom viewport) lives
+     * in the `<ws-canvas>` component since Task 45 (docs „Canvas component
+     * (Task 45)"); the viewer keeps the AST/model data and delegates the
+     * View-menu actions to the canvas.
      * Note: the status/error domains are updated imperatively, not via
      * `@State`. A re-render would remove the content rendered imperatively
      * into the `<svg>` (Stencil only patches declarative VNodes); this keeps
@@ -61,6 +64,56 @@ export namespace Components {
           * @default 'secondary'
          */
         "variant": 'primary' | 'secondary';
+    }
+    /**
+     * `<ws-canvas>` (docs „Canvas component (Task 45)"): the drawing area —
+     * SVG host + pan/zoom viewport + plan grid, extracted from
+     * `<schematic-viewer>`. The component does **not** render autonomously:
+     * `requestRender()` runs the pure `renderSchematic()` imperatively on its
+     * own shadow SVG; the props `ast`/`renderConfig` trigger it via `@Watch`.
+     * Like the former viewer, no `@State`: a re-render would remove the
+     * content rendered imperatively into the `<svg>` (Stencil only patches
+     * declarative VNodes) — the viewport transform and the plan grid live in
+     * plain fields + imperative DOM updates.
+     */
+    interface WsCanvas {
+        /**
+          * The parsed schematic (`null` = empty host). Changing it triggers `requestRender()` (synchronous `@Watch`); the consumer keeps the AST as its source of truth and passes it here.
+          * @default null
+         */
+        "ast": Schematic | null;
+        /**
+          * „An Fenster anpassen": fit all content into the viewBox.
+         */
+        "fitView": () => Promise<void>;
+        /**
+          * The rendered viewport `<g>` (`null` before the first render). The consumer appends its overlay layers into it (the viewer appends the sim label/hit groups so both pan/zoom with the plan). `@Method()` — getters cannot be host-exposed; `async` per the Stencil requirement for external methods (docs „Canvas component (Task 45)").
+         */
+        "getViewportElement": () => Promise<SVGElement | null>;
+        /**
+          * Render configuration passed through to `renderSchematic()` (omitted = the `render.ts` default). Changing it re-renders.
+         */
+        "renderConfig"?: RenderConfig;
+        /**
+          * Render the current `ast` into the shadow SVG (`renderSchematic`, pure) + plan grid + content box, then re-apply the current viewport transform (the fresh viewport `<g>` starts untransformed). Called from the `@Watch` handlers (synchronous on prop assignment — the body runs without awaiting) and explicitly by the consumer (e.g. symbol-map change without an AST change). Without an `ast` the host is emptied. `@Method() async` so the host element exposes it (Stencil only proxies decorated members; docs „Canvas component (Task 45)").
+         */
+        "requestRender": () => Promise<void>;
+        /**
+          * „1:1": reset to factor 1, content centered.
+         */
+        "resetView": () => Promise<void>;
+        /**
+          * Symbol resolution map for the renderer. A prop **without** `@Watch` — a pure data channel: Stencil only exposes decorated members on the host element (plain fields never reach the instance), and without a watcher the assignment triggers no render, so the consumer keeps a single render contract: set `symbols` **before** assigning `ast` or calling `requestRender()`.
+         */
+        "symbols"?: Map<string, AsySymbol>;
+        /**
+          * „Hinein zoomen": zoom in around the viewBox center (factor 1.25).
+         */
+        "zoomIn": () => Promise<void>;
+        /**
+          * „Heraus zoomen": zoom out around the viewBox center (factor 1/1.25).
+         */
+        "zoomOut": () => Promise<void>;
     }
     /**
      * Task 43 (docs „Dialog component (Task 43)"): reusable dialog — the
@@ -144,11 +197,10 @@ declare global {
      * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
      * library entry with the same base name (higher priority) and thus
      * resolve real symbol geometries instead of placeholder boxes (docs
-     * „Web-Frontend“). Pan (free drag with mouse/stylus/touch, primary
-     * button, no Space; cursor `grab`→`grabbing`; 1:1 at every
-     * zoom factor) + zoom (wheel around the cursor, `+`/`−`/`1:1`/`Fit`) via
-     * a `transform: translate scale` on `<g class="viewport">`
-     * (Task 17; Space gating removed in Task 19).
+     * „Web-Frontend“). The drawing area (SVG host + pan/zoom viewport) lives
+     * in the `<ws-canvas>` component since Task 45 (docs „Canvas component
+     * (Task 45)"); the viewer keeps the AST/model data and delegates the
+     * View-menu actions to the canvas.
      * Note: the status/error domains are updated imperatively, not via
      * `@State`. A re-render would remove the content rendered imperatively
      * into the `<svg>` (Stencil only patches declarative VNodes); this keeps
@@ -176,6 +228,23 @@ declare global {
     var HTMLWsButtonElement: {
         prototype: HTMLWsButtonElement;
         new (): HTMLWsButtonElement;
+    };
+    /**
+     * `<ws-canvas>` (docs „Canvas component (Task 45)"): the drawing area —
+     * SVG host + pan/zoom viewport + plan grid, extracted from
+     * `<schematic-viewer>`. The component does **not** render autonomously:
+     * `requestRender()` runs the pure `renderSchematic()` imperatively on its
+     * own shadow SVG; the props `ast`/`renderConfig` trigger it via `@Watch`.
+     * Like the former viewer, no `@State`: a re-render would remove the
+     * content rendered imperatively into the `<svg>` (Stencil only patches
+     * declarative VNodes) — the viewport transform and the plan grid live in
+     * plain fields + imperative DOM updates.
+     */
+    interface HTMLWsCanvasElement extends Components.WsCanvas, HTMLStencilElement {
+    }
+    var HTMLWsCanvasElement: {
+        prototype: HTMLWsCanvasElement;
+        new (): HTMLWsCanvasElement;
     };
     /**
      * Task 43 (docs „Dialog component (Task 43)"): reusable dialog — the
@@ -208,6 +277,7 @@ declare global {
         "app-root": HTMLAppRootElement;
         "schematic-viewer": HTMLSchematicViewerElement;
         "ws-button": HTMLWsButtonElement;
+        "ws-canvas": HTMLWsCanvasElement;
         "ws-dialog": HTMLWsDialogElement;
         "ws-toolbar": HTMLWsToolbarElement;
     }
@@ -223,11 +293,10 @@ declare namespace LocalJSX {
      * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
      * library entry with the same base name (higher priority) and thus
      * resolve real symbol geometries instead of placeholder boxes (docs
-     * „Web-Frontend“). Pan (free drag with mouse/stylus/touch, primary
-     * button, no Space; cursor `grab`→`grabbing`; 1:1 at every
-     * zoom factor) + zoom (wheel around the cursor, `+`/`−`/`1:1`/`Fit`) via
-     * a `transform: translate scale` on `<g class="viewport">`
-     * (Task 17; Space gating removed in Task 19).
+     * „Web-Frontend“). The drawing area (SVG host + pan/zoom viewport) lives
+     * in the `<ws-canvas>` component since Task 45 (docs „Canvas component
+     * (Task 45)"); the viewer keeps the AST/model data and delegates the
+     * View-menu actions to the canvas.
      * Note: the status/error domains are updated imperatively, not via
      * `@State`. A re-render would remove the content rendered imperatively
      * into the `<svg>` (Stencil only patches declarative VNodes); this keeps
@@ -262,6 +331,32 @@ declare namespace LocalJSX {
           * @default 'secondary'
          */
         "variant"?: 'primary' | 'secondary';
+    }
+    /**
+     * `<ws-canvas>` (docs „Canvas component (Task 45)"): the drawing area —
+     * SVG host + pan/zoom viewport + plan grid, extracted from
+     * `<schematic-viewer>`. The component does **not** render autonomously:
+     * `requestRender()` runs the pure `renderSchematic()` imperatively on its
+     * own shadow SVG; the props `ast`/`renderConfig` trigger it via `@Watch`.
+     * Like the former viewer, no `@State`: a re-render would remove the
+     * content rendered imperatively into the `<svg>` (Stencil only patches
+     * declarative VNodes) — the viewport transform and the plan grid live in
+     * plain fields + imperative DOM updates.
+     */
+    interface WsCanvas {
+        /**
+          * The parsed schematic (`null` = empty host). Changing it triggers `requestRender()` (synchronous `@Watch`); the consumer keeps the AST as its source of truth and passes it here.
+          * @default null
+         */
+        "ast"?: Schematic | null;
+        /**
+          * Render configuration passed through to `renderSchematic()` (omitted = the `render.ts` default). Changing it re-renders.
+         */
+        "renderConfig"?: RenderConfig;
+        /**
+          * Symbol resolution map for the renderer. A prop **without** `@Watch` — a pure data channel: Stencil only exposes decorated members on the host element (plain fields never reach the instance), and without a watcher the assignment triggers no render, so the consumer keeps a single render contract: set `symbols` **before** assigning `ast` or calling `requestRender()`.
+         */
+        "symbols"?: Map<string, AsySymbol>;
     }
     /**
      * Task 43 (docs „Dialog component (Task 43)"): reusable dialog — the
@@ -354,6 +449,7 @@ declare namespace LocalJSX {
         "app-root": AppRoot;
         "schematic-viewer": SchematicViewer;
         "ws-button": Omit<WsButton, keyof WsButtonAttributes> & { [K in keyof WsButton & keyof WsButtonAttributes]?: WsButton[K] } & { [K in keyof WsButton & keyof WsButtonAttributes as `attr:${K}`]?: WsButtonAttributes[K] } & { [K in keyof WsButton & keyof WsButtonAttributes as `prop:${K}`]?: WsButton[K] };
+        "ws-canvas": WsCanvas;
         "ws-dialog": Omit<WsDialog, keyof WsDialogAttributes> & { [K in keyof WsDialog & keyof WsDialogAttributes]?: WsDialog[K] } & { [K in keyof WsDialog & keyof WsDialogAttributes as `attr:${K}`]?: WsDialogAttributes[K] } & { [K in keyof WsDialog & keyof WsDialogAttributes as `prop:${K}`]?: WsDialog[K] };
         "ws-toolbar": Omit<WsToolbar, keyof WsToolbarAttributes> & { [K in keyof WsToolbar & keyof WsToolbarAttributes]?: WsToolbar[K] } & { [K in keyof WsToolbar & keyof WsToolbarAttributes as `attr:${K}`]?: WsToolbarAttributes[K] } & { [K in keyof WsToolbar & keyof WsToolbarAttributes as `prop:${K}`]?: WsToolbar[K] };
     }
@@ -371,11 +467,10 @@ declare module "@stencil/core" {
              * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
              * library entry with the same base name (higher priority) and thus
              * resolve real symbol geometries instead of placeholder boxes (docs
-             * „Web-Frontend“). Pan (free drag with mouse/stylus/touch, primary
-             * button, no Space; cursor `grab`→`grabbing`; 1:1 at every
-             * zoom factor) + zoom (wheel around the cursor, `+`/`−`/`1:1`/`Fit`) via
-             * a `transform: translate scale` on `<g class="viewport">`
-             * (Task 17; Space gating removed in Task 19).
+             * „Web-Frontend“). The drawing area (SVG host + pan/zoom viewport) lives
+             * in the `<ws-canvas>` component since Task 45 (docs „Canvas component
+             * (Task 45)"); the viewer keeps the AST/model data and delegates the
+             * View-menu actions to the canvas.
              * Note: the status/error domains are updated imperatively, not via
              * `@State`. A re-render would remove the content rendered imperatively
              * into the `<svg>` (Stencil only patches declarative VNodes); this keeps
@@ -390,6 +485,18 @@ declare module "@stencil/core" {
              * (deduplicated from the viewer CSS).
              */
             "ws-button": LocalJSX.IntrinsicElements["ws-button"] & JSXBase.HTMLAttributes<HTMLWsButtonElement>;
+            /**
+             * `<ws-canvas>` (docs „Canvas component (Task 45)"): the drawing area —
+             * SVG host + pan/zoom viewport + plan grid, extracted from
+             * `<schematic-viewer>`. The component does **not** render autonomously:
+             * `requestRender()` runs the pure `renderSchematic()` imperatively on its
+             * own shadow SVG; the props `ast`/`renderConfig` trigger it via `@Watch`.
+             * Like the former viewer, no `@State`: a re-render would remove the
+             * content rendered imperatively into the `<svg>` (Stencil only patches
+             * declarative VNodes) — the viewport transform and the plan grid live in
+             * plain fields + imperative DOM updates.
+             */
+            "ws-canvas": LocalJSX.IntrinsicElements["ws-canvas"] & JSXBase.HTMLAttributes<HTMLWsCanvasElement>;
             /**
              * Task 43 (docs „Dialog component (Task 43)"): reusable dialog — the
              * presentation and interaction of the viewer dialogs (card, header, ✕,

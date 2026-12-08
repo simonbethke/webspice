@@ -1,0 +1,26 @@
+/* `<ws-canvas>` (docs „Canvas component (Task 45)"): the host fills the
+   consumer's canvas area (the viewer's `.canvas` div); the SVG fills the
+   host. */
+:host {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Moved from `schematic-viewer.css` (values unchanged): the canvas SVG
+   fills its host, no touch gestures from the UA, no text selection.
+   Pan is free drag — the canvas cursor is permanently `grab`; active
+   pan drag: `grabbing`. */
+svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+svg.panning {
+  cursor: grabbing;
+}

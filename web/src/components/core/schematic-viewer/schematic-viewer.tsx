@@ -1,9 +1,6 @@
 import { Component, Element, h } from '@stencil/core';
 import {
-  Box,
-  contentBox,
   defaultConfig,
-  renderSchematic,
   renderSymbolPreview,
   symbolLookupKey,
 } from '../../../render/render';
@@ -49,18 +46,6 @@ import {
   type Language,
   type Translations,
 } from '../../../i18n';
-import {
-  Point,
-  ViewBox,
-  centerContent,
-  clampK,
-  fitZoom,
-  gridRect,
-  panDelta,
-  pinchStep,
-  visibleViewBox,
-  zoomTarget,
-} from './viewport';
 import { ToolbarMenu } from '../ws-toolbar/ws-toolbar';
 
 /**
@@ -109,15 +94,35 @@ type ToolbarEl = HTMLElement & {
 };
 
 /**
+ * Task 45: `<ws-canvas>` host — the Stencil props/methods the viewer uses
+ * (docs „Canvas component (Task 45)"): `ast`/`symbols` (the viewer keeps
+ * the AST and the symbol map and passes them here), `requestRender()`
+ * (re-render with the current symbol map, transform preserved) and the
+ * View-menu actions `zoomIn`/`zoomOut`/`resetView`/`fitView`; the
+ * sim overlay layers go into the element from `getViewportElement()`.
+ * The methods are `@Method() async` (host-exposed); their bodies run
+ * synchronously, so the DOM work is done when the call returns.
+ */
+type CanvasEl = HTMLElement & {
+  ast: Schematic | null;
+  symbols?: Map<string, AsySymbol>;
+  requestRender(): Promise<void>;
+  zoomIn(): Promise<void>;
+  zoomOut(): Promise<void>;
+  resetView(): Promise<void>;
+  fitView(): Promise<void>;
+  getViewportElement(): Promise<SVGElement | null>;
+};
+
+/**
  * Schematic viewer: load a `.asc` file (picker/drag & drop), parse via WASM,
  * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
  * library entry with the same base name (higher priority) and thus
  * resolve real symbol geometries instead of placeholder boxes (docs
- * „Web-Frontend“). Pan (free drag with mouse/stylus/touch, primary
- * button, no Space; cursor `grab`→`grabbing`; 1:1 at every
- * zoom factor) + zoom (wheel around the cursor, `+`/`−`/`1:1`/`Fit`) via
- * a `transform: translate scale` on `<g class="viewport">`
- * (Task 17; Space gating removed in Task 19).
+ * „Web-Frontend“). The drawing area (SVG host + pan/zoom viewport) lives
+ * in the `<ws-canvas>` component since Task 45 (docs „Canvas component
+ * (Task 45)"); the viewer keeps the AST/model data and delegates the
+ * View-menu actions to the canvas.
  *
  * Note: the status/error domains are updated imperatively, not via
  * `@State`. A re-render would remove the content rendered imperatively
@@ -132,39 +137,13 @@ type ToolbarEl = HTMLElement & {
 export class SchematicViewer {
   @Element() el!: HTMLElement;
 
-  private svgEl: SVGSVGElement | null = null;
-  private viewportEl: SVGElement | null = null;
   /**
-   * Plan grid `<rect>` (User-Request 2026-11-29): first children in the
-   * viewport `<g>` (pattern + rect), so grid and plan carry the same
-   * transform; bounds set by `applyTransform` via `gridRect`.
+   * `<ws-canvas>` (Task 45): the drawing area — SVG host + pan/zoom
+   * viewport + plan grid. Set via ref; the viewer keeps the AST/model
+   * data and passes it to the canvas (docs „Canvas component
+   * (Task 45)").
    */
-  private gridRectEl: SVGRectElement | null = null;
-  private box: Box | null = null;
-  private k = 1;
-  private tx = 0;
-  private ty = 0;
-  private panning = false;
-  /**
-   * All active pointers (Task 21): `pointerId →` last position
-   * (client pixels). Insertion order = touch order — the **first two**
-   * form the pinch gesture (docs „Verhalten" → Pinch-Zoom); three or
-   * more pointers have no effect on `k`/`t`.
-   */
-  private pointers = new Map<number, Point>();
-  /** Position of the oldest active pointer (pan start reference, kept). */
-  private lastClient: Point | null = null;
-  /**
-   * Pinch reference of the running 2-pointer gesture (Task 21):
-   * midpoint (viewBox units), distance (client pixels) and `k`
-   * of the last step — set on the 2nd finger down, updated on every
-   * pinch step, `null` outside a pinch.
-   */
-  private pinchState: {
-    prevMid: Point;
-    dist: number;
-    k: number;
-  } | null = null;
+  private wsCanvasEl: CanvasEl | null = null;
   private statusEl: HTMLElement | null = null;
   private errorEl: HTMLElement | null = null;
   /**
@@ -391,7 +370,7 @@ export class SchematicViewer {
     this.libraryModels = load.models;
     this.libraryMeta = load.meta;
     this.symbols = buildSymbolsMap(load.symbols, this.sessionSymbol);
-    this.refreshSchematic();
+    await this.refreshSchematic();
     this.updateSettingsStatus();
     this.syncLibraryExportButton();
   }
@@ -549,7 +528,7 @@ export class SchematicViewer {
       this.libraryModels = [];
       this.libraryMeta = null;
       this.symbols = buildSymbolsMap([], this.sessionSymbol);
-      this.refreshSchematic();
+      await this.refreshSchematic();
       this.setError(null);
       this.setStatus(this.tr('libraryRemoved') + this.resolutionTail());
       this.updateSettingsStatus();
@@ -565,8 +544,6 @@ export class SchematicViewer {
   componentDidLoad(): void {
     const root = this.el.shadowRoot;
     if (root === null) return;
-    const svg = root.querySelector('svg');
-    this.svgEl = svg !== null ? (svg as SVGSVGElement) : null;
     this.statusEl = root.querySelector('.status');
     this.errorEl = root.querySelector('.error-panel');
     // Start experience (Task 25): splash + setup wizard + no-file watermark.
@@ -612,6 +589,9 @@ export class SchematicViewer {
     this.simOkEl = root.querySelector('[data-sim-ok]') as HTMLElement | null;
     this.simHintEl = root.querySelector('[data-sim-hint]');
     this.canvasEl = root.querySelector('.canvas');
+    // Task 45: the drawing area — `<ws-canvas>` (ref callback also sets
+    // it; the query is the fallback for tests that replace the host).
+    this.wsCanvasEl = root.querySelector('ws-canvas') as CanvasEl | null;
     // Task 36: export window (imperative, like Settings).
     this.exportEl = root.querySelector('[data-export]') as DialogEl | null;
     this.exportListEl = root.querySelector('[data-export-list]');
@@ -619,15 +599,12 @@ export class SchematicViewer {
       | ButtonRef
       | null;
     this.syncSimMenu();
-    // Task 30: reset grid bounds on window resize/rotation.
-    window.addEventListener('resize', this.onWindowResize);
     // Task 31: apply the resolved language (select sync + dynamic texts).
     this.applyLanguage();
     void this.startLibrary();
   }
 
   componentWillUnmount(): void {
-    window.removeEventListener('resize', this.onWindowResize);
     // 2026-12-07: stop the simulation live-timer interval.
     this.stopSimTimer();
   }
@@ -1313,16 +1290,6 @@ export class SchematicViewer {
     }
   };
 
-  /**
-   * Window resize/rotation (Task 30): the element size (and thus
-   * the visible viewBox extent under `xMidYMid meet`) changes —
-   * the grid rect covers the whole canvas area, so
-   * reset the world bounds (no re-render needed).
-   */
-  private onWindowResize = (): void => {
-    this.applyGridRect();
-  };
-
   /** „Open…" (File menu): hidden `.asc` `<input>` (existing `onFileChange` path). */
   private onFileOpen = (): void => {
     if (this.ascInputEl !== null) this.ascInputEl.click();
@@ -1343,24 +1310,26 @@ export class SchematicViewer {
     void this.openLibrary();
   }
 
-  /** „Hinein zoomen" (View menu, replaces the old zoom button `+`). */
+  /** „Hinein zoomen" (View menu): the canvas zooms around its center
+   *  (Task 45: the viewport lives in `<ws-canvas>`; the `@Method()` body
+   *  runs synchronously — `void` only marks the unawaited Promise). */
   private onViewZoomIn = (): void => {
-    this.zoomCenter(1.25);
+    if (this.wsCanvasEl !== null) void this.wsCanvasEl.zoomIn();
   }
 
   /** „Heraus zoomen" (View menu, replaces the old zoom button `−`). */
   private onViewZoomOut = (): void => {
-    this.zoomCenter(1 / 1.25);
+    if (this.wsCanvasEl !== null) void this.wsCanvasEl.zoomOut();
   }
 
   /** „1:1" (View menu). */
   private onViewReset = (): void => {
-    this.resetView(1);
+    if (this.wsCanvasEl !== null) void this.wsCanvasEl.resetView();
   }
 
   /** „An Fenster anpassen" (View menu, replaces the old zoom button `Fit`). */
   private onViewFit = (): void => {
-    this.fitView();
+    if (this.wsCanvasEl !== null) void this.wsCanvasEl.fitView();
   }
 
   /** „Info" (Help menu): small window with project info. */
@@ -1682,10 +1651,14 @@ export class SchematicViewer {
    * every plan render (`loadFile`/`refreshSchematic`); parses the
    * DATAFLAG lines from `ast.extras` (`?? []` guard — fixtures/older
    * payloads may lack `extras`) and builds the net machinery for `$`
-   * and hover-name resolution.
+   * and hover-name resolution. `async` because the viewport `<g>` comes
+   * from the canvas's `getViewportElement()` `@Method()` (Task 45).
    */
-  private rebuildSimPlanLayers(): void {
-    const vp = this.viewportEl;
+  private async rebuildSimPlanLayers(): Promise<void> {
+    const vp =
+      this.wsCanvasEl !== null
+        ? await this.wsCanvasEl.getViewportElement()
+        : null;
     const ast = this.ast;
     this.simLabelGroupEl = null;
     this.simDataFlags = [];
@@ -2231,194 +2204,6 @@ export class SchematicViewer {
     btn.disabled = this.librarySymbols.length === 0 && this.libraryModels.length === 0;
   }
 
-  /**
-   * End the running pan/pinch: remove the `panning` class,
-   * clear the pointer state.
-   */
-  private endPan(): void {
-    if (!this.panning) return;
-    this.panning = false;
-    this.pointers.clear();
-    this.lastClient = null;
-    this.pinchState = null;
-    const svg = this.svgEl;
-    if (svg !== null) svg.classList.remove('panning');
-  }
-
-  /**
-   * The first two active pointers (insertion order) = the
-   * pinch gesture (Task 21); `null` when fewer than two pointers
-   * are active (then: free one-finger pan).
-   */
-  private pinchPair(): [Point, Point] | null {
-    const it = this.pointers.keys();
-    const first = it.next();
-    const second = it.next();
-    if (first.done || second.done) return null;
-    const a = this.pointers.get(first.value);
-    const b = this.pointers.get(second.value);
-    if (a === undefined || b === undefined) return null;
-    return [a, b];
-  }
-
-  private parseViewBox(): ViewBox {
-    const raw = this.svgEl !== null ? this.svgEl.getAttribute('viewBox') : null;
-    if (raw !== null) {
-      const p = raw.split(/[\s,]+/).filter((t) => t !== '').map(Number);
-      if (p.length === 4 && p.every((n) => Number.isFinite(n))) {
-        return { x: p[0], y: p[1], w: p[2], h: p[3] };
-      }
-    }
-    return { x: 0, y: 0, w: 100, h: 100 };
-  }
-
-  /** Client pixels → viewBox coordinates (before the viewport transform). */
-  private clientToViewBox(p: Point): Point {
-    const svg = this.svgEl;
-    const ctm = svg !== null ? svg.getScreenCTM() : null;
-    if (ctm === null) return p;
-    const inv = ctm.inverse();
-    return {
-      x: inv.a * p.x + inv.c * p.y + inv.e,
-      y: inv.b * p.x + inv.d * p.y + inv.f,
-    };
-  }
-
-  private applyTransform(): void {
-    if (this.viewportEl !== null) {
-      this.viewportEl.setAttribute('transform', `translate(${this.tx} ${this.ty}) scale(${this.k})`);
-    }
-    this.applyGridRect();
-  }
-
-  /**
-   * Apply the plan-grid bounds (user request 2026-11-29; Task 30): the
-   * grid `<rect>` covers the visible world region (visible
-   * viewBox region minus `t`, divided by `k`) plus 25 % margin on
-   * each side (`gridRect` in `viewport.ts`) — it lives inside the
-   * viewport `<g>` and therefore moves automatically with the plan;
-   * here only the world bounds are re-set. Without a grid (no
-   * schematic loaded) this is a no-op.
-   *
-   * Task 30 (letterbox fix): The SVG renders with
-   * `preserveAspectRatio="xMidYMid meet"` — if the element aspect
-   * ratio deviates from the viewBox, the element shows more in the
-   * longer dimension (letterbox). The visible region is therefore
-   * computed from the client size of the SVG element
-   * (`visibleViewBox`); fallback (element size 0×0 / non-finite,
-   * e.g. jsdom without layout) = the set `viewBox` (old
-   * behaviour). The grid thus covers the **entire** visible canvas
-   * area at every aspect ratio.
-   */
-  private applyGridRect(): void {
-    const grid = this.gridRectEl;
-    if (grid === null) return;
-    const svg = this.svgEl;
-    let ew = 0;
-    let eh = 0;
-    if (svg !== null) {
-      const box = svg.getBoundingClientRect();
-      ew = box.width;
-      eh = box.height;
-    }
-    const r = gridRect(visibleViewBox(this.parseViewBox(), ew, eh), { x: this.tx, y: this.ty }, this.k);
-    grid.setAttribute('x', String(r.x));
-    grid.setAttribute('y', String(r.y));
-    grid.setAttribute('width', String(r.w));
-    grid.setAttribute('height', String(r.h));
-  }
-
-  /**
-   * Install the plan grid (user request 2026-11-29): SVG `<pattern>`
-   * (50×50 world units — grid ~5× larger per user request —,
-   * 1-px `non-scaling-stroke` line in very dark orange `#38220E`)
-   * + a `<rect class="plan-grid">`
-   * as the FIRST children of the viewport `<g>` — below all
-   * plan elements, same pan/zoom transform as the plan
-   * (docs „Hintergrund-Grid (2026-11-29)"). `renderSchematic()`
-   * empties the host, so call this after EVERY render; theme value of
-   * the component, not a RenderConfig value.
-   */
-  private installPlanGrid(): void {
-    const vp = this.viewportEl;
-    if (vp === null) return;
-    const ns = 'http://www.w3.org/2000/svg';
-    const defs = document.createElementNS(ns, 'defs');
-    const pattern = document.createElementNS(ns, 'pattern');
-    pattern.setAttribute('id', 'plan-grid');
-    pattern.setAttribute('patternUnits', 'userSpaceOnUse');
-    // Grid ~5× larger per user request (2026-11-29): 50 world units.
-    pattern.setAttribute('width', '50');
-    pattern.setAttribute('height', '50');
-    const line = document.createElementNS(ns, 'path');
-    line.setAttribute('d', 'M 50 0 L 0 0 0 50');
-    line.setAttribute('fill', 'none');
-    line.setAttribute('stroke', '#38220E');
-    line.setAttribute('stroke-width', '1');
-    line.setAttribute('vector-effect', 'non-scaling-stroke');
-    pattern.appendChild(line);
-    defs.appendChild(pattern);
-    const rect = document.createElementNS(ns, 'rect');
-    rect.setAttribute('class', 'plan-grid');
-    rect.setAttribute('fill', 'url(#plan-grid)');
-    const first = vp.firstChild;
-    if (first === null) {
-      vp.appendChild(defs);
-      vp.appendChild(rect);
-    } else {
-      vp.insertBefore(defs, first);
-      vp.insertBefore(rect, first);
-    }
-    this.gridRectEl = rect;
-  }
-
-  /**
-   * Zoom around an anchor `c` in viewBox coordinates; `k` is clamped
-   * to 0.1…50. Invariant `(r−t)/k` across zoom steps — the cursor
-   * point stays fixed (Task 17, `zoomTarget` in `viewport.ts`).
-   */
-  private zoomAt(c: Point, factor: number): void {
-    const k0 = this.k;
-    const k1 = clampK(k0 * factor);
-    if (k1 === k0) return;
-    const t = zoomTarget({ x: this.tx, y: this.ty }, k0, k1, c);
-    this.tx = t.x;
-    this.ty = t.y;
-    this.k = k1;
-    this.applyTransform();
-  }
-
-  private zoomCenter(factor: number): void {
-    const vb = this.parseViewBox();
-    this.zoomAt({ x: vb.x + vb.w / 2, y: vb.y + vb.h / 2 }, factor);
-  }
-
-  /** Reset the view to factor `k`, content centered (`centerContent`). */
-  private resetView(k: number): void {
-    const vb = this.parseViewBox();
-    const vbCx = vb.x + vb.w / 2;
-    const vbCy = vb.y + vb.h / 2;
-    const b = this.box;
-    const ccx = b !== null ? (b.minX + b.maxX) / 2 : 0;
-    const ccy = b !== null ? (b.minY + b.maxY) / 2 : 0;
-    this.k = clampK(k);
-    const t = centerContent(vbCx, vbCy, this.k, ccx, ccy);
-    this.tx = t.x;
-    this.ty = t.y;
-    this.applyTransform();
-  }
-
-  /** Fit everything visible into the viewBox (factor via `fitZoom`, content centered). */
-  private fitView(): void {
-    const vb = this.parseViewBox();
-    const b = this.box;
-    const k =
-      b !== null
-        ? clampK(fitZoom(vb, { w: b.maxX - b.minX, h: b.maxY - b.minY }))
-        : 1;
-    this.resetView(k);
-  }
-
   private async loadFile(file: File): Promise<void> {
     if (file.name.toLowerCase().endsWith('.asy')) {
       await this.loadAsyFile(file);
@@ -2440,16 +2225,18 @@ export class SchematicViewer {
       const ast: Schematic = JSON.parse(json);
 
       this.setError(null);
-      if (this.svgEl === null) return;
+      if (this.wsCanvasEl === null) return;
       this.ast = ast;
-      this.viewportEl = renderSchematic(ast, this.svgEl, this.symbols);
-      this.installPlanGrid();
+      // Task 45: the drawing area lives in `<ws-canvas>` — symbol map +
+      // AST via properties (the `ast` assignment triggers the render),
+      // then 1:1 centered.
+      this.wsCanvasEl.symbols = this.symbols;
+      this.wsCanvasEl.ast = ast;
       // 2026-12-06: a new plan starts without results (DATAFLAG labels
       // `???`, no hover hints).
       this.simResult = null;
-      this.rebuildSimPlanLayers();
-      this.box = contentBox(ast);
-      this.resetView(1);
+      await this.rebuildSimPlanLayers();
+      await this.wsCanvasEl.resetView();
       this.lastFile = { name: file.name, bytes: bytes.byteLength, ms };
       this.renderStatus();
       // Task 33: the Simulation menu entry becomes active.
@@ -2480,7 +2267,7 @@ export class SchematicViewer {
       this.sessionSymbol = { name: key, symbol: sym };
       this.symbols = buildSymbolsMap(this.librarySymbols, this.sessionSymbol);
       this.setError(null);
-      this.refreshSchematic();
+      await this.refreshSchematic();
       const r = this.resolution();
       this.setStatus(
         this.fmt('loadedAsSymbol', {
@@ -2502,20 +2289,22 @@ export class SchematicViewer {
 
   /**
    * Re-render of the last loaded schematic with the current symbol
-   * resolution (library + session override). The new viewport `<g>`
-   * starts untransformed, hence `applyTransform()` to re-apply
-   * k/tx/ty.
+   * resolution (library + session override). The canvas re-applies the
+   * current pan/zoom state on the fresh viewport `<g>` (`requestRender`).
+   * `async`: the canvas methods are `@Method()` host proxies (Task 45) —
+   * their bodies run synchronously, the Promise only wraps the proxy hop.
    */
-  private refreshSchematic(): void {
+  private async refreshSchematic(): Promise<void> {
     const ast = this.ast;
-    if (ast === null || this.svgEl === null) return;
-    this.viewportEl = renderSchematic(ast, this.svgEl, this.symbols);
-    this.installPlanGrid();
+    if (ast === null || this.wsCanvasEl === null) return;
+    // Task 45: symbol map first, then the explicit re-render (no `ast`
+    // change — the transform is preserved by the canvas).
+    this.wsCanvasEl.symbols = this.symbols;
+    await this.wsCanvasEl.requestRender();
     // 2026-12-06: re-create the sim layers in the new viewport `<g>`;
     // an existing result stays applied (labels/values re-rendered).
-    this.rebuildSimPlanLayers();
+    await this.rebuildSimPlanLayers();
     this.updateSimLabels();
-    this.applyTransform();
   }
 
   /** Resolution in the last schematic: `<resolved>/<total>` (docs status line). */
@@ -2570,167 +2359,6 @@ export class SchematicViewer {
         : null;
     const file = files !== null && files.length > 0 ? files[0] : null;
     if (file !== null) void this.loadFile(file);
-  };
-
-  /**
-   * Midpoint + distance (in client pixels each) of a 2-pointer pair;
-   * `null` on degenerate geometry (distance 0 or non-finite) —
-   * then the pinch reference is set at the first non-degenerate move.
-   */
-  private pinchGeometry(pair: [Point, Point]): {
-    midPx: Point;
-    dist: number;
-  } | null {
-    const [a, b] = pair;
-    const dist = Math.hypot(b.x - a.x, b.y - a.y);
-    if (dist <= 0 || !Number.isFinite(dist)) return null;
-    return {
-      midPx: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
-      dist: dist,
-    };
-  }
-
-  /** `setPointerCapture` per finger (Task 21); silent fallback. */
-  private setPointerCaptureFinger(pointerId: number): void {
-    const svg = this.svgEl;
-    if (svg === null || typeof svg.setPointerCapture !== 'function') {
-      return;
-    }
-    try {
-      svg.setPointerCapture(pointerId);
-    } catch (_err) {
-      // Capture refused (e.g. pointer already gone) →
-      // the gesture still runs without capture.
-    }
-  }
-
-  /** Release a pointer capture if present (silent fallback). */
-  private releasePointerCaptureFinger(pointerId: number): void {
-    const svg = this.svgEl;
-    if (
-      svg === null ||
-      typeof svg.hasPointerCapture !== 'function' ||
-      !svg.hasPointerCapture(pointerId) ||
-      typeof svg.releasePointerCapture !== 'function'
-    ) {
-      return;
-    }
-    svg.releasePointerCapture(pointerId);
-  }
-
-  private onPointerDown = (ev: PointerEvent): void => {
-    if (ev.button !== 0 || this.svgEl === null) return;
-    // Docs „Verhalten" → pinch zoom (Task 21): three+ pointers ignored —
-    // the first two remain the gesture.
-    if (this.panning && this.pointers.size >= 2) return;
-    if (this.pointers.has(ev.pointerId)) return;
-    if (!this.panning) {
-      // Gesture start (Task 19): free drag pan with the primary button,
-      // Space key dropped; 2nd finger begins the pinch (Task 21).
-      this.panning = true;
-      this.svgEl.classList.add('panning');
-      this.pinchState = null;
-      this.lastClient = { x: ev.clientX, y: ev.clientY };
-    }
-    ev.preventDefault();
-    this.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-    if (this.pointers.size === 2) {
-      // Pinch reference (Task 21): the distance ratio starts at 1
-      // ⇒ no jump on the first move; degenerate start (distance 0)
-      // is initialized at the move (`pinchState === null`).
-      const pair = this.pinchPair();
-      const geo = pair !== null ? this.pinchGeometry(pair) : null;
-      if (geo !== null) {
-        this.pinchState = {
-          prevMid: this.clientToViewBox(geo.midPx),
-          dist: geo.dist,
-          k: this.k,
-        };
-      }
-    }
-    this.setPointerCaptureFinger(ev.pointerId);
-  };
-
-  private onPointerMove = (ev: PointerEvent): void => {
-    if (!this.panning || this.svgEl === null) return;
-    if (!this.pointers.has(ev.pointerId)) return;
-    this.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-    if (this.pointers.size >= 2) {
-      // Pinch (Task 21): distance ratio → `k`, midpoint
-      // displacement → 1:1 pan; `pinchStep` (viewport.ts) composes
-      // both with the anchor at the midpoint.
-      const pair = this.pinchPair();
-      const geo = pair !== null ? this.pinchGeometry(pair) : null;
-      if (geo === null) return;
-      const mid = this.clientToViewBox(geo.midPx);
-      if (this.pinchState === null) {
-        // Reference missing (degenerate start-down) → set it here.
-        this.pinchState = { prevMid: mid, dist: geo.dist, k: this.k };
-        return;
-      }
-      const k1 = clampK((this.pinchState.k * geo.dist) / this.pinchState.dist);
-      const t = pinchStep(
-        { x: this.tx, y: this.ty },
-        this.pinchState.k,
-        this.pinchState.prevMid,
-        mid,
-        k1
-      );
-      this.k = k1;
-      this.tx = t.x;
-      this.ty = t.y;
-      this.pinchState = { prevMid: mid, dist: geo.dist, k: k1 };
-      this.applyTransform();
-      return;
-    }
-    // One pointer: free pan (Task 19) — 1:1 with the mouse at EVERY
-    // zoom factor (Task 17): the transform lives on the
-    // `<g class="viewport">`, so the CTM of the SVG root is purely
-    // (only viewBox→screen). Δt in viewBox units = Δclient / S,
-    // independent of k (`panDelta` in `viewport.ts`).
-    if (this.lastClient === null) return;
-    const ctm = this.svgEl.getScreenCTM();
-    if (ctm === null) return;
-    const d = panDelta(
-      ev.clientX - this.lastClient.x,
-      ev.clientY - this.lastClient.y,
-      Math.hypot(ctm.a, ctm.c)
-    );
-    this.tx += d.x;
-    this.ty += d.y;
-    this.lastClient = { x: ev.clientX, y: ev.clientY };
-    this.applyTransform();
-  };
-
-  private onPointerUp = (ev: PointerEvent): void => {
-    if (!this.panning || !this.pointers.has(ev.pointerId)) return;
-    this.releasePointerCaptureFinger(ev.pointerId);
-    this.pointers.delete(ev.pointerId);
-    if (this.pointers.size === 0) {
-      // All fingers up: the gesture ends completely (contract of Tasks 17/19).
-      this.endPan();
-      return;
-    }
-    // 2 → 1: pinch ends; the surviving finger pans on **seamlessly**
-    // (docs „Verhalten" → pinch zoom): new pan start = the current
-    // position of its pointer, no jumps.
-    this.pinchState = null;
-    const survivor = this.pointers.values().next();
-    if (!survivor.done) {
-      this.lastClient = survivor.value;
-    }
-  };
-
-  /** `pointercancel`: same semantics as `pointerup` (Task 21). */
-  private onPointerCancel = (ev: PointerEvent): void => {
-    this.onPointerUp(ev);
-  };
-
-  private onWheel = (ev: WheelEvent): void => {
-    if (this.svgEl === null) return;
-    ev.preventDefault();
-    const factor = ev.deltaY < 0 ? 1.25 : 1 / 1.25;
-    this.zoomAt(this.clientToViewBox({ x: ev.clientX, y: ev.clientY }), factor);
   };
 
   render() {
@@ -2792,17 +2420,16 @@ export class SchematicViewer {
           onChange={this.onWizardZipChange}
         />
         <div class="error-panel" hidden></div>
+        {/* Drawing area (Task 45, docs „Canvas component (Task 45)"):
+            the SVG host + pan/zoom viewport + plan grid live in
+            `<ws-canvas>`; the viewer passes the AST via the `ast` prop
+            (load/refresh) and delegates the View-menu actions. */}
         <div class="canvas" onDragOver={this.onDragOver} onDrop={this.onDrop}>
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 100 100"
-            preserveAspectRatio="xMidYMid meet"
-            onPointerDown={this.onPointerDown}
-            onPointerMove={this.onPointerMove}
-            onPointerUp={this.onPointerUp}
-            onPointerCancel={this.onPointerCancel}
-            onWheel={this.onWheel}
-          ></svg>
+          <ws-canvas
+            ref={(c) => {
+              this.wsCanvasEl = c as CanvasEl | null;
+            }}
+          ></ws-canvas>
           {/* No-file watermark (Task 25): centered over the canvas,
               `pointer-events:none`, toggled imperatively via `hidden` (no @State). */}
           <div class="no-file" hidden data-i18n="noFile">

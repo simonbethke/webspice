@@ -79,22 +79,10 @@
   display: none;
 }
 
-svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  touch-action: none;
-  /* Task 19 (docs „Verhalten" → Pan/Zoom): pan is free drag —
-     the canvas cursor is permanently `grab`; active pan drag:
-     `grabbing`. */
-  cursor: grab;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-svg.panning {
-  cursor: grabbing;
-}
+/* The drawing-area SVG moved to `<ws-canvas>` (Task 45; its `svg`/
+   `svg.panning` rules live in `ws-canvas.css`). The library preview below
+   keeps the declarations the former generic `svg` rule provided (values
+   unchanged) — scoped here so the preview look stays pixel-identical. */
 
 /* ---- Task 25: Startup experience — Splash (docs „Start-Erlebnis (Task 25)") ---- */
 
@@ -534,6 +522,13 @@ ws-dialog.library-overlay {
   background: #141210;
   border: 1px solid #332E27;
   border-radius: 6px;
+  /* Formerly from the generic `svg` rule (removed with the canvas SVG,
+     Task 45) — kept so the preview look is unchanged. */
+  display: block;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .library-footer {

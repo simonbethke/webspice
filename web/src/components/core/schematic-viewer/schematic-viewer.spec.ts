@@ -1,16 +1,14 @@
 /**
- * Specification for <schematic-viewer> — Task 17 (pan 1:1) + Task 19
- * (free drag without Space gating) + Task 25 (start experience: splash +
- * setup wizard + no-file; replaces Task 23) + Task 21 (2-finger pinch zoom
- * on touch) + Task 22 (menubar + Settings window), belonging
- * to `schematic-viewer.tsx`.
+ * Specification for <schematic-viewer> — Task 25 (start experience: splash
+ * + setup wizard + no-file; replaces Task 23) + Task 22 (menubar +
+ * Settings window), belonging to `schematic-viewer.tsx`.
+ *
+ * The pan/zoom viewport (free drag, pinch, zoom, plan grid) lives in
+ * `<ws-canvas>` since Task 45 — its tests are in
+ * `ws-canvas/ws-canvas.spec.ts`; this spec covers the viewer around the
+ * canvas (docs „Canvas component (Task 45)").
  *
  * Covered Required-Test-Cases (docs „Required test cases"):
- * - Free pan start/end: Button 0 (mouse/stylus/touch) starts the pan
- *   without Space, Buttons 1/2 do not, `pointerup` ends it;
- * - 1:1-panning: 100 px drag ⇒ Δt = 50 (k=2, S=2) resp. Δt = 100 (S=1)
- *   (each without Space);
- * - Zoom target: anchor fixed (k 1→2→4, `zoomTarget`), clamping at k 0.1/50;
  * - Start experience (Task 25): Splash shows at app start **always** on top
  *   (Hero `splash/splash.png`, name "webspice" + claim, "Open
  *   schematic"/"Set up library"/"Later"); setup wizard above it,
@@ -40,18 +38,13 @@
   *   overlay bounds, second drag continues), `pointercancel` ends,
   *   offset reset on close (reopen → centered); Splash without
   *   header/✕ (fixed centered).
-  * - Plan grid (Task 30): the grid `<rect>` covers the entire
-  *   visible canvas area — stubbed `getBoundingClientRect()`:
-  *   portrait element (300×500, vb 100×100, k=1, t=0) → h ≈ 250,
-  *   y ≈ −75 (letterbox, instead of 150/−25); jsdom 0×0 → fallback
-  *   150×150 (old behavior); `window`-resize after size-stub
-  *   change (500×300) → w ≈ 250, h ≈ 150.
+ * - Canvas integration (Task 45): the `.canvas` div contains
+ *   `<ws-canvas>` (the viewer no longer owns the SVG host); the View-menu
+ *   actions reach the canvas public methods (`zoomIn`/…); the sim layers
+ *   are appended into `canvas.getViewportElement()` and survive a refresh.
  *
- * The component renders no schematic in the test (no `.asc`), therefore
- * `viewportEl` is `null` and `applyTransform()` is a no-op — the tests
- * check the states `k`/`tx`/`ty` (source of truth) instead of the
- * DOM transform. Private methods/fields are reached via a
- * documented cast on `SpecPage.rootInstance` (no `any`).
+ * Private methods/fields are reached via a documented cast on
+ * `SpecPage.rootInstance` (no `any`).
  */
 import { deflateRawSync } from 'zlib';
 import { newSpecPage, SpecPage } from '@stencil/core/testing';
@@ -65,29 +58,12 @@ import {
 import * as wasmApi from '../../../wasm';
 import { SchematicViewer } from './schematic-viewer';
 import { WsButton } from '../ws-button/ws-button';
+import { WsCanvas } from '../ws-canvas/ws-canvas';
 import { WsDialog } from '../ws-dialog/ws-dialog';
 import { WsToolbar } from '../ws-toolbar/ws-toolbar';
 
-/** State + private handlers of <schematic-viewer> (Task 17/19/21). */
+/** State + private handlers of <schematic-viewer> (private, typed here). */
 interface Viewer {
-  k: number;
-  tx: number;
-  ty: number;
-  panning: boolean;
-  lastClient: { x: number; y: number } | null;
-  pinchState: { prevMid: { x: number; y: number }; dist: number; k: number } | null;
-  viewportEl: SVGElement | null;
-  onPointerDown: (ev: PointerEvent) => void;
-  onPointerMove: (ev: PointerEvent) => void;
-  onPointerUp: (ev: PointerEvent) => void;
-  onPointerCancel: (ev: PointerEvent) => void;
-  zoomAt: (c: { x: number; y: number }, factor: number) => void;
-  /** Task 30: plan grid (private fields/methods, typed here). */
-  svgEl: SVGSVGElement | null;
-  gridRectEl: SVGRectElement | null;
-  installPlanGrid: () => void;
-  applyGridRect: () => void;
-  onWindowResize: () => void;
   /** Bugfix 2026-12-04: symbol resolution status (private, typed here). */
   ast: Schematic | null;
   symbols: Map<string, AsySymbol>;
@@ -101,382 +77,30 @@ function viewer(page: SpecPage): Viewer {
   return page.rootInstance as unknown as Viewer;
 }
 
-/** The component's <svg> (in the shadow root). */
+/** The drawing-area `<svg>` — inside the `<ws-canvas>` shadow root (Task 45). */
 function svgOf(page: SpecPage): SVGSVGElement {
-  return page.root.shadowRoot!.querySelector('svg')!;
+  const canvas = page.root!.shadowRoot!.querySelector('ws-canvas');
+  if (canvas === null) throw new Error('ws-canvas not found');
+  const svg = canvas.shadowRoot!.querySelector('svg');
+  if (svg === null) throw new Error('canvas svg not found');
+  return svg as SVGSVGElement;
 }
 
-/** Fake a pointer event (minimal: `onPointerDown/Move/Up/Cancel` only read these fields). */
-function pointer(opts: {
-  pointerType?: string;
-  button?: number;
-  clientX?: number;
-  clientY?: number;
-  pointerId?: number;
-}): PointerEvent {
-  const preventDefault = (): void => {};
-  return {
-    pointerType: opts.pointerType ?? 'mouse',
-    button: opts.button ?? 0,
-    clientX: opts.clientX ?? 0,
-    clientY: opts.clientY ?? 0,
-    pointerId: opts.pointerId ?? 1,
-    preventDefault,
-  } as unknown as PointerEvent;
+/** The `<ws-canvas>` shadow root (sim layers live in its viewport `<g>`). */
+function canvasShadowOf(page: SpecPage): ShadowRoot {
+  const canvas = page.root!.shadowRoot!.querySelector('ws-canvas');
+  if (canvas === null) throw new Error('ws-canvas not found');
+  const root = canvas.shadowRoot;
+  if (root === null) throw new Error('ws-canvas shadow root not found');
+  return root;
 }
 
 async function page(): Promise<SpecPage> {
   return newSpecPage({
-    components: [SchematicViewer, WsButton, WsDialog, WsToolbar],
+    components: [SchematicViewer, WsButton, WsCanvas, WsDialog, WsToolbar],
     html: `<schematic-viewer></schematic-viewer>`,
   });
 }
-
-describe('<schematic-viewer> Task 19: free pan start/end (no Space)', () => {
-  it('mouse `pointerdown` (button 0) starts the pan — no Space needed', async () => {
-    const p = await page();
-    const v = viewer(p);
-    const svg = svgOf(p);
-    v.onPointerDown(
-      pointer({ pointerType: 'mouse', clientX: 100, clientY: 50 })
-    );
-    expect(v.panning).toBe(true);
-    expect(v.lastClient).toEqual({ x: 100, y: 50 });
-    expect(svg.classList.contains('panning')).toBe(true);
-  });
-
-  it('non-primary buttons (1/2) do not start a pan', async () => {
-    const p = await page();
-    const v = viewer(p);
-    const svg = svgOf(p);
-    v.onPointerDown(
-      pointer({ pointerType: 'mouse', button: 1, clientX: 0, clientY: 0 })
-    );
-    expect(v.panning).toBe(false);
-    expect(v.lastClient).toBeNull();
-    expect(svg.classList.contains('panning')).toBe(false);
-
-    v.onPointerDown(
-      pointer({ pointerType: 'mouse', button: 2, clientX: 0, clientY: 0 })
-    );
-    expect(v.panning).toBe(false);
-    expect(v.lastClient).toBeNull();
-    expect(svg.classList.contains('panning')).toBe(false);
-  });
-
-  it('touch `pointerdown` (button 0) starts the pan', async () => {
-    const p = await page();
-    const v = viewer(p);
-    v.onPointerDown(
-      pointer({
-        pointerType: 'touch',
-        clientX: 10,
-        clientY: 20,
-      })
-    );
-    expect(v.panning).toBe(true);
-    expect(v.lastClient).toEqual({ x: 10, y: 20 });
-  });
-
-  it('`pointerup` ends an active pan', async () => {
-    const p = await page();
-    const v = viewer(p);
-    const svg = svgOf(p);
-    v.onPointerDown(
-      pointer({ pointerType: 'mouse', clientX: 0, clientY: 0 })
-    );
-    expect(v.panning).toBe(true);
-    expect(svg.classList.contains('panning')).toBe(true);
-
-    v.onPointerUp(
-      pointer({ pointerType: 'mouse', clientX: 10, clientY: 10 })
-    );
-    expect(v.panning).toBe(false);
-    expect(v.lastClient).toBeNull();
-    expect(svg.classList.contains('panning')).toBe(false);
-  });
-});
-
-describe('<schematic-viewer> Task 17: 1:1 pan (mouse = content)', () => {
-  it('assumption: k=2, S=2 ⇒ 100 px drag ⇒ Δt = 50 (1:1 with the mouse)', async () => {
-    const p = await page();
-    const v = viewer(p);
-    const svg = svgOf(p);
-    // Mock SVG: `getScreenCTM()` returns an identity; we set the
-    // CTM scale to 2 (viewBox→Screen) — the pan path only reads `ctm.a`/`ctm.c`.
-    (
-      svg as unknown as {
-        getScreenCTM: () => { a: number; b: number; c: number; d: number; e: number; f: number };
-      }
-    ).getScreenCTM = () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 });
-
-    v.k = 2;
-    v.tx = 0;
-    v.ty = 0;
-    v.onPointerDown(pointer({ pointerType: 'mouse', clientX: 100, clientY: 100 }));
-    v.onPointerMove(pointer({ pointerType: 'mouse', clientX: 200, clientY: 150 }));
-    // Δx = 100 px / S=2 = 50; Δy = 50 px / S=2 = 25.
-    expect(v.tx).toBe(50);
-    expect(v.ty).toBe(25);
-    expect(v.k).toBe(2);
-
-    v.onPointerUp(pointer({ pointerType: 'mouse', clientX: 200, clientY: 150 }));
-    expect(v.panning).toBe(false);
-    expect(v.lastClient).toBeNull();
-  });
-
-  it('S=1 (identity SVG): 100 px drag ⇒ Δt = 100 (1:1)', async () => {
-    const p = await page();
-    const v = viewer(p);
-    v.k = 1;
-    v.tx = 0;
-    v.ty = 0;
-    v.onPointerDown(pointer({ pointerType: 'mouse', clientX: 0, clientY: 0 }));
-    v.onPointerMove(pointer({ pointerType: 'mouse', clientX: 100, clientY: -40 }));
-    expect(v.tx).toBe(100);
-    expect(v.ty).toBe(-40);
-  });
-});
-
-describe('<schematic-viewer> Task 17: zoom (fixed anchor, clamp)', () => {
-  it('zoom behaviour: anchor stays fixed across k 1→2→4 (`zoomTarget` invariant)', async () => {
-    const p = await page();
-    const v = viewer(p);
-    const anchor = { x: 50, y: 40 };
-    v.k = 1;
-    v.tx = 10;
-    v.ty = -20;
-    // Zoom ×2 around the anchor: `zoomTarget({t},{k0=1,k1=2},{r})` = r - (k1/k0)·(r-t)
-    // = r - 2(r-t) = 2t - r.  tx' = 20 - 50 = -30, ty' = -40 - 40 = -80.
-    v.zoomAt(anchor, 2);
-    expect(v.k).toBe(2);
-    expect(v.tx).toBeCloseTo(-30, 10);
-    expect(v.ty).toBeCloseTo(-80, 10);
-
-    // Further ×2: invariant (r−t)/k stays stable across the steps —
-    // r=50, k0=1, t=10 → (50-10)/1 = 40; k1=2: t' = r - (k1/k0)·(r-t) =
-    // 50 - 2·(50-10) = -30 ✓.
-    v.zoomAt(anchor, 2);
-    expect(v.k).toBe(4);
-    // Invariant after the 2nd step: (r-t')/k' = (50-(-30))/2 = 40 —
-    // identical to the initial value.  3rd step k1=8: t'' = r - (8/2)·(r-t')
-    // = 50 - 4·(50+30) = 50 - 320 = -270.
-    v.zoomAt(anchor, 2);
-    expect(v.k).toBe(8);
-    expect(v.tx).toBeCloseTo(-270, 10);
-  });
-
-  it('zoom clamping: k < 0.1 and k > 50 are clamped', async () => {
-    const p = await page();
-    const v = viewer(p);
-    const anchor = { x: 0, y: 0 };
-    v.k = 1;
-    v.tx = 0;
-    v.ty = 0;
-    // Factor 0.001 ⇒ k is clamped to 0.1.
-    v.zoomAt(anchor, 0.001);
-    expect(v.k).toBeCloseTo(0.1, 10);
-    // Factor 5000 ⇒ k is clamped to 50.
-    v.zoomAt(anchor, 5000);
-    expect(v.k).toBeCloseTo(50, 10);
-  });
-});
-
-/* ==================================================================== *
- * Task 21: Pinch zoom (touch) (docs „Verhalten" → Pinch-Zoom, „Required
- * test cases" → „Ab Task 21")
- *
- * Synthetic `pointerType: 'touch'` events with stable `pointerId`s
- * (1, 2[, 3]). CTM stub `S = 2` (incl. `inverse()`, because
- * `clientToViewBox` needs the inverse — the Task-17 stub without
- * `inverse()` only sufficed for the pure pan path). `viewportEl` gets
- * a fake element here (the component renders no schematic in the test),
- * so that `applyTransform()` visibly writes the `transform` attributes.
- * ==================================================================== */
-
-/** `clientToViewBox` only reads the numeric fields of the inverse — the method is not needed there. */
-type CtmInverse = {
-  a: number;
-  b: number;
-  c: number;
-  d: number;
-  e: number;
-  f: number;
-};
-
-type PinchCtm = CtmInverse & { inverse: () => CtmInverse };
-
-/** CTM `S` (client pixels per viewBox unit) including a working `inverse()`. */
-function stubCtm(svg: SVGSVGElement, s: number): void {
-  const ctm: PinchCtm = {
-    a: s,
-    b: 0,
-    c: 0,
-    d: s,
-    e: 0,
-    f: 0,
-    inverse: () => ({ a: 1 / s, b: 0, c: 0, d: 1 / s, e: 0, f: 0 }),
-  };
-  (svg as unknown as { getScreenCTM: () => unknown }).getScreenCTM = () =>
-    ctm;
-}
-
-/** Minimal fake for `viewportEl` — collects the latest `setAttribute` calls. */
-function fakeViewportEl(): {
-  el: SVGElement;
-  attrs: Map<string, string>;
-} {
-  const attrs = new Map<string, string>();
-  const el = {
-    setAttribute(name: string, value: string): void {
-      attrs.set(name, value);
-    },
-    getAttribute(name: string): string | null {
-      return attrs.get(name) ?? null;
-    },
-  } as unknown as SVGElement;
-  return { el, attrs };
-}
-
-describe('<schematic-viewer> Task 21: pinch zoom (touch)', () => {
-  it('(a) distance 100→200 (midpoint fixed) ⇒ k ×2, transform updated', async () => {
-    const p = await page();
-    const v = viewer(p);
-    const vp = fakeViewportEl();
-    v.viewportEl = vp.el;
-    stubCtm(svgOf(p), 2);
-
-    v.k = 1;
-    v.tx = 0;
-    v.ty = 0;
-    // Finger A (id 1) + B (id 2): start distance 100 px, midpoint (50,0) px
-    // = (25,0) in viewBox units (S = 2).
-    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
-    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
-    expect(v.pinchState).not.toBeNull();
-    expect(v.pinchState!.dist).toBe(100);
-    expect(v.pinchState!.k).toBe(1);
-
-    // Move both fingers so that the midpoint offset stays 0:
-    // A → (−50,0), B → (150,0) ⇒ distance 200, midpoint (50,0).
-    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: -50, clientY: 0 }));
-    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 2, clientX: 150, clientY: 0 }));
-
-    // k=1 → 2 (distance 100→200). Anchor invariant (mid,0)=(25,0):
-    // (25 − 0)/1 = 25 = (25 − (−25))/2 ⇒ tx = −25.
-    expect(v.k).toBeCloseTo(2, 10);
-    expect(v.tx).toBeCloseTo(-25, 10);
-    expect(v.ty).toBeCloseTo(0, 10);
-    // `applyTransform` wrote the new `transform` on the viewport <g>
-    // (docs case: „transform aktualisiert").
-    expect(vp.attrs.get('transform')).toBe('translate(-25 0) scale(2)');
-  });
-
-  it('(b) midpoint-only shift (distance constant) ⇒ k stable, 1:1 pan', async () => {
-    const p = await page();
-    const v = viewer(p);
-    stubCtm(svgOf(p), 2);
-
-    v.k = 2;
-    v.tx = 0;
-    v.ty = 0;
-    // A @(20,0), B @(100,0) ⇒ distance 80 px, midpoint (60,0) px = (30,0) vb.
-    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 1, clientX: 20, clientY: 0 }));
-    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
-
-    // Whole pair 10 px to the right (distance 80 stays): A → (30,0), B → (110,0).
-    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: 30, clientY: 0 }));
-    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 2, clientX: 110, clientY: 0 }));
-
-    // k unchanged (distance ratio 1), translation = midpoint delta
-    // (10 px / S=2) = 5 vb units.
-    expect(v.k).toBeCloseTo(2, 10);
-    expect(v.tx).toBeCloseTo(5, 10);
-    expect(v.ty).toBeCloseTo(0, 10);
-  });
-
-  it('(c) finger lifted (pointerup) ⇒ pinch ends, remaining finger keeps panning', async () => {
-    const p = await page();
-    const v = viewer(p);
-    stubCtm(svgOf(p), 2);
-
-    v.k = 2;
-    v.tx = 0;
-    v.ty = 0;
-    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
-    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
-    // A → (−10,0): distance 100→110 ⇒ k = 2·1.1 = 2.2, tx = −5 (anchor math).
-    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: -10, clientY: 0 }));
-    expect(v.k).toBeCloseTo(2.2, 10);
-    expect(v.tx).toBeCloseTo(-5, 10);
-
-    // B lifts off ⇒ pinch ends; A remains (lastClient = A's position (−10,0)).
-    v.onPointerUp(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
-    expect(v.pinchState).toBeNull();
-
-    // A keeps moving: 10 px / S=2 = 5 vb ⇒ tx = −10; k stays 2.2.
-    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: -20, clientY: 0 }));
-    expect(v.k).toBeCloseTo(2.2, 10);
-    expect(v.tx).toBeCloseTo(-10, 10);
-  });
-
-  it('(d) pointercancel of both fingers ⇒ clean end state, `panning` class removed', async () => {
-    const p = await page();
-    const v = viewer(p);
-    const svg = svgOf(p);
-    stubCtm(svg, 2);
-
-    v.k = 1;
-    v.tx = 0;
-    v.ty = 0;
-    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
-    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
-    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 2, clientX: 140, clientY: 0 }));
-
-    v.onPointerCancel(pointer({ pointerType: 'touch', pointerId: 2, clientX: 140, clientY: 0 }));
-    v.onPointerCancel(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
-
-    expect(v.panning).toBe(false);
-    expect(v.lastClient).toBeNull();
-    expect(v.pinchState).toBeNull();
-    expect(svg.classList.contains('panning')).toBe(false);
-    // Gesture is over: further moves sent by the earlier finger
-    // change nothing anymore.
-    const kAfter = v.k;
-    const txAfter = v.tx;
-    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: 10, clientY: 10 }));
-    expect(v.k).toBe(kAfter);
-    expect(v.tx).toBe(txAfter);
-  });
-
-  it('(e) third pointerdown changes nothing — the first two remain the gesture', async () => {
-    const p = await page();
-    const v = viewer(p);
-    stubCtm(svgOf(p), 2);
-
-    v.k = 1;
-    v.tx = 0;
-    v.ty = 0;
-    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
-    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
-    const kRef = v.k;
-    const txRef = v.tx;
-
-    // Third finger (id 3) is ignored (no abort, no NaN):
-    v.onPointerDown(pointer({ pointerType: 'touch', pointerId: 3, clientX: 500, clientY: 500 }));
-    expect(v.k).toBe(kRef);
-    expect(v.tx).toBe(txRef);
-    // A move of the ignored finger changes nothing either.
-    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 3, clientX: 520, clientY: 520 }));
-    expect(v.k).toBe(kRef);
-    expect(v.tx).toBe(txRef);
-    // The first two pointers remain the running gesture:
-    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
-    v.onPointerMove(pointer({ pointerType: 'touch', pointerId: 2, clientX: 200, clientY: 0 }));
-    expect(Number.isFinite(v.k)).toBe(true);
-    expect(Number.isFinite(v.tx)).toBe(true);
-  });
-});
 
 /* ==================================================================== *
  * Task 25: Start experience (Splash + setup wizard + No-File, docs
@@ -1973,8 +1597,9 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
   it('old toolbar buttons and hint line are removed; menubar, status bar at the bottom', async () => {
     const p = await page();
     await flush();
-    // `zoomAt` & co. remain as instance methods; the markup buttons `+`/`-`/`Fit`
-    // are gone: old toolbar groups no longer exist in the shadow tree.
+    // The viewport lives in `<ws-canvas>` (Task 45); the markup buttons
+    // `+`/`-`/`Fit` are gone: old toolbar groups no longer exist in the
+    // shadow tree.
     expect(shadowOf(p).querySelector('.library')).toBeNull();
     expect(shadowOf(p).querySelector('.zoom')).toBeNull();
     const bar = menubarOf(p);
@@ -1990,6 +1615,10 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     expect(shadowOf(p).querySelector('.hint')).toBeNull();
     const canvas = shadowOf(p).querySelector<HTMLElement>('.canvas')!;
     expect(canvas.nextElementSibling?.className).toBe('status');
+    // Task 45: the drawing area lives in `<ws-canvas>` inside `.canvas`
+    // (the viewer no longer owns the SVG host).
+    expect(canvas.querySelector('ws-canvas')).not.toBeNull();
+    expect(canvas.querySelector('svg')).toBeNull();
   });
 
   it('File title click → File panel opens (entries + separator); other panels stay hidden', async () => {
@@ -2035,6 +1664,44 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
       (b) => b.textContent?.trim()
     );
     expect(labels).toEqual(['Hinein zoomen', 'Heraus zoomen', '1:1', 'An Fenster anpassen']);
+  });
+
+  it('View menu actions reach the canvas (`<ws-canvas>` public methods, Task 45)', async () => {
+    const p = await page();
+    await flush();
+    // Minimal AST directly into the canvas (no file picker): the render
+    // produces the viewport `<g>` that receives the transform.
+    const canvasHost = shadowOf(p).querySelector('ws-canvas') as HTMLElement & {
+      ast: Schematic | null;
+    };
+    canvasHost.ast = {
+      version: null,
+      sheet: null,
+      wires: [
+        { x1: 0, y1: 0, x2: 100, y2: 0 },
+        { x1: 0, y1: 0, x2: 0, y2: 100 },
+      ],
+      flags: [],
+      bustaps: [],
+      symbols: [],
+      texts: [],
+      graphics: [],
+    };
+    const vp = canvasShadowOf(p).querySelector('g.viewport')!;
+    // viewBox follows the content (content box ±10).
+    expect(svgOf(p).getAttribute('viewBox')).toBe('-10 -10 120 120');
+    // „Hinein zoomen" → canvas.zoomIn(): center (50,50), factor 1.25.
+    menuTitleOf(p, 'view').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'view'), 'Hinein zoomen').click();
+    await flush();
+    expect(vp.getAttribute('transform')).toBe('translate(-12.5 -12.5) scale(1.25)');
+    // „1:1" → canvas.resetView(): factor 1, content centered.
+    menuTitleOf(p, 'view').click();
+    await flush();
+    buttonIn(menuPanelOf(p, 'view'), '1:1').click();
+    await flush();
+    expect(vp.getAttribute('transform')).toBe('translate(0 0) scale(1)');
   });
 
   it('Help panel shows the "Info" entry', async () => {
@@ -3498,94 +3165,6 @@ describe('<schematic-viewer> Task 28: dialog header (drag + ✕)', () => {
   });
 });
 
-describe('<schematic-viewer> since Task 30: plan grid covers the whole canvas area (letterbox)', () => {
-  /**
-   * Create a fresh viewport `<g>` + plan grid (the component
-   * renders no `.asc` in the test; `viewportEl`/`gridRectEl` are set
-   * as in `renderSchematic()`) — returns the grid `<rect>`.
-   */
-  function installGrid(p: SpecPage): SVGRectElement {
-    const v = viewer(p);
-    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    v.viewportEl = g;
-    v.gridRectEl = null;
-    v.installPlanGrid();
-    if (v.gridRectEl === null) throw new Error('plan grid not installed');
-    return v.gridRectEl;
-  }
-
-  /** Stub `getBoundingClientRect()` of the canvas SVG (jsdom = 0×0). */
-  function stubElSize(p: SpecPage, w: number, h: number): void {
-    (
-      svgOf(p) as unknown as {
-        getBoundingClientRect: () => { width: number; height: number };
-      }
-    ).getBoundingClientRect = () => ({ width: w, height: h });
-  }
-
-  function gridAttrs(g: SVGRectElement): { x: number; y: number; w: number; h: number } {
-    return {
-      x: Number(g.getAttribute('x')),
-      y: Number(g.getAttribute('y')),
-      w: Number(g.getAttribute('width')),
-      h: Number(g.getAttribute('height')),
-    };
-  }
-
-  it('portrait element (300×500, vb 100×100, k=1, t=0): letterbox — h ≈ 250, y ≈ −75', async () => {
-    const p = await page();
-    const v = viewer(p);
-    v.k = 1;
-    v.tx = 0;
-    v.ty = 0;
-    stubElSize(p, 300, 500);
-    const g = installGrid(p);
-    v.applyGridRect();
-    const a = gridAttrs(g);
-    // Visible: s = min(3, 5) = 3 → {0, −33.33, 100, 166.67}
-    // → Grid {−25, −75, 150, 250} (old behaviour: 150×150 at −25).
-    expect(a.w).toBeCloseTo(150);
-    expect(a.h).toBeCloseTo(250);
-    expect(a.x).toBeCloseTo(-25);
-    expect(a.y).toBeCloseTo(-75);
-  });
-
-  it('jsdom 0×0 (no layout): fallback → viewBox-based 150×150 (old behaviour)', async () => {
-    const p = await page();
-    const v = viewer(p);
-    v.k = 1;
-    v.tx = 0;
-    v.ty = 0;
-    const g = installGrid(p);
-    v.applyGridRect();
-    const a = gridAttrs(g);
-    expect(a.x).toBeCloseTo(-25);
-    expect(a.y).toBeCloseTo(-25);
-    expect(a.w).toBeCloseTo(150);
-    expect(a.h).toBeCloseTo(150);
-  });
-
-  it('`window` resize after size-stub change (500×300): rect updated (w ≈ 250, h ≈ 150)', async () => {
-    const p = await page();
-    const v = viewer(p);
-    v.k = 1;
-    v.tx = 0;
-    v.ty = 0;
-    stubElSize(p, 300, 500);
-    const g = installGrid(p);
-    v.applyGridRect();
-    stubElSize(p, 500, 300);
-    window.dispatchEvent(new Event('resize'));
-    const a = gridAttrs(g);
-    // Visible: s = min(5, 3) = 3 → {−33.33, 0, 166.67, 100}
-    // → Grid {−75, −25, 250, 150} (x0 = −33.33, edge 41.67).
-    expect(a.w).toBeCloseTo(250);
-    expect(a.h).toBeCloseTo(150);
-    expect(a.x).toBeCloseTo(-75);
-    expect(a.y).toBeCloseTo(-25);
-  });
-});
-
 describe('<schematic-viewer> since Task 31: i18n (German + English)', () => {
   const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
   const prevStorage = (globalThis as unknown as { localStorage?: unknown }).localStorage;
@@ -4119,9 +3698,10 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     return btn;
   }
 
-  /** DATAFLAG label texts of `[data-sim-labels]` (2026-12-06). */
+  /** DATAFLAG label texts of `[data-sim-labels]` (2026-12-06) — inside
+   *  the `<ws-canvas>` viewport `<g>` (Task 45). */
   function simLabelTextsOf(p: SpecPage): string[] {
-    const group = shadowOf(p).querySelector('[data-sim-labels]');
+    const group = canvasShadowOf(p).querySelector('[data-sim-labels]');
     if (group === null) throw new Error('label layer (`[data-sim-labels]`) not found');
     return Array.from(group.querySelectorAll('text')).map((t) => t.textContent ?? '');
   }
@@ -4155,9 +3735,10 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     return btn;
   }
 
-  /** Dispatches a pointer event on the n-th hit target of `[data-sim-hits]`. */
+  /** Dispatches a pointer event on the n-th hit target of `[data-sim-hits]`
+   *  (inside the `<ws-canvas>` viewport `<g>`, Task 45). */
   function hoverSimHit(p: SpecPage, index: number, type: 'pointermove' | 'pointerout'): void {
-    const target = shadowOf(p)
+    const target = canvasShadowOf(p)
       .querySelector('[data-sim-hits]')!
       .querySelectorAll('line, circle')[index];
     if (target === undefined) throw new Error(`hit target ${index} not found`);
@@ -4271,7 +3852,7 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     expect(simLabelTextsOf(p)).toEqual(['???']);
     // Anchor (2026-12-06, User-Request): the wire at (100, 120) is
     // vertical → `middle` (docs „Label-Ausrichtung").
-    const label = shadowOf(p)
+    const label = canvasShadowOf(p)
       .querySelector('[data-sim-labels]')!
       .querySelector('text')!;
     expect(label.getAttribute('text-anchor')).toBe('middle');
@@ -4405,7 +3986,7 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     await flush();
     await loadAst(p);
     // Hit layer: one line per wire + one circle per FLAG (3 + 2 = 5).
-    const hits = shadowOf(p).querySelector('[data-sim-hits]');
+    const hits = canvasShadowOf(p).querySelector('[data-sim-hits]');
     expect(hits).not.toBeNull();
     expect(hits!.querySelectorAll('line')).toHaveLength(3);
     expect(hits!.querySelectorAll('circle')).toHaveLength(2);
@@ -4728,6 +4309,36 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     await loadAst(p);
     await runSimulation(p);
     expect(simOverlayOf(p).querySelector('[data-sim-warnings] h3')?.textContent).toBe('Warnings');
+  });
+
+  it('refresh (symbol-map change, Task 45): sim layers re-created in the canvas viewport `<g>`, transform preserved', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    // Zoom via the canvas public method (View menu delegates to it):
+    // k = 1.25, transform on the viewport `<g>`.
+    const canvasHost = shadowOf(p).querySelector('ws-canvas') as HTMLElement & {
+      zoomIn(): Promise<void>;
+    };
+    await canvasHost.zoomIn();
+    const vp = canvasShadowOf(p).querySelector('g.viewport')!;
+    const transformBefore = vp.getAttribute('transform');
+    expect(transformBefore).not.toBeNull();
+    expect(simLabelTextsOf(p)).toEqual(['???']);
+    // Refresh: re-render with the current symbol map (no `ast` change)
+    // + rebuild of the sim layers.
+    await (
+      p.rootInstance as unknown as { refreshSchematic(): Promise<void> }
+    ).refreshSchematic();
+    // Fresh viewport `<g>`, but the transform is preserved (`requestRender`).
+    const vp2 = canvasShadowOf(p).querySelector('g.viewport')!;
+    expect(vp2).not.toBe(vp);
+    expect(vp2.getAttribute('transform')).toBe(transformBefore);
+    // Sim layers re-created inside the new viewport `<g>`.
+    expect(vp2.querySelector('[data-sim-labels]')).not.toBeNull();
+    expect(vp2.querySelector('[data-sim-hits]')).not.toBeNull();
+    expect(simLabelTextsOf(p)).toEqual(['???']);
   });
 });
 
