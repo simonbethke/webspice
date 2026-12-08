@@ -1,0 +1,1 @@
+import{r,h as a}from"./p-DaYBUOHp.js";const e=class{constructor(a){new.target===e&&r(this,a)}render(){return a("schematic-viewer",{key:"1b6aa77b566c64fc012aff97c12fb536e920fa2b"})}};export{e as app_root}
