@@ -10,18 +10,15 @@ und die Task-Datei löschen. Danach beginnt der nächste Task.
 Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Pending
-- **42 — Button-Component** (`tasks/42-button-component.md`):
-  `asc-button` mit `variant: 'primary' | 'secondary'`; ersetzt 43 rohe
-  `<button>`-Elemente im Viewer.
 - **43 — Dialog-Component** (`tasks/43-dialog-component.md`):
-  generisches `asc-dialog` (Header/✕/Drag/Footer) für die 7 Overlays;
+  generisches `ws-dialog` (Header/✕/Drag/Footer) für die 7 Overlays;
   Escape-Kette bleibt beim Viewer. Erster Zerlegungsschritt (am
   isoliertesten).
 - **44 — Toolbar-Component** (`tasks/44-toolbar-component.md`):
-  `asc-toolbar` (Menüleiste + Panels, `menu-action`-Events); nutzt
-  `asc-button`.
+  `ws-toolbar` (Menüleiste + Panels, `menu-action`-Events); nutzt
+  `ws-button`.
 - **45 — Canvas-Component** (`tasks/45-canvas-component.md`):
-  `asc-canvas` (SVG-Host + Viewport/Pan/Zoom); `render.ts` bleibt pure,
+  `ws-canvas` (SVG-Host + Viewport/Pan/Zoom); `render.ts` bleibt pure,
   nur Host-Referenz wandert; `viewport.spec.ts` migriert mit.
 - **46 — Application-Root** (`tasks/46-application-root.md`):
   `app-root` orchestriert Toolbar + Canvas + Dialoge, rendert Statusbar,
@@ -36,6 +33,54 @@ Reihenfolge: strikt aufsteigend nach Nummer.
   freien Nummer in „Pending" aufnehmen.
 
 ## Completed
+
+### 42 — Button-Component (`ws-button`)
+2026-12-08 12:16 — Wiederverwendbare Stencil-Button-Komponente
+(Task 42): neue Komponente `ws-button` in
+`web/src/components/core/ws-button/` (`ws-button.tsx` + `.css` +
+`.spec.ts`, `shadow: true`) mit Props `variant`
+(`'primary' | 'secondary'`, Default `'secondary'`, Klassen
+`btn-primary`/`btn-secondary`), `disabled`, `title`, `type`
+(Default `'button'`); Label per Slot, Clicks bubblent zum Host
+(Handler bleiben beim Viewer). 19 der 43 `<button>`-Stellen im
+Viewer (Splash-CTAs, Wizard, Settings, Bibliotheks-/Export-/Sim-/
+Info-Footer) auf `<ws-button>` umgestellt; die duplizierten
+Button-Regeln (Padding/Font/Secondary-/Primary-/Disabled-Farben,
+flache Basis-Regel) aus `schematic-viewer.css` entfernt.
+- **Ausnahmen (24 rohe `<button>`, bewusst belassen)**: 5×
+  `.menu-title` + 10× `.menu-item` (Menü-Panel-Styles:
+  `font-family: inherit`, Hover, Full-Breite — v1 hat nur
+  primary/secondary), 3× Skip-Link (`.splash-skip`,
+  `.wizard-skip` ×2 — Link-Optik, `border: none`), 6×
+  `.dialog-close-x` (muss nativ bleiben: `onDialogHeaderPointerDown`
+  nutzt `target.closest('button')` zum Unterdrücken des Drags).
+  Tasks 43/44 können die übrigen Stellen übernehmen.
+- **Abweichung (visuell, dokumentiert)**: `.sim-close` hatte
+  zuvor keinen `border-radius` (die alte flache Basis-Regel
+  deckte `.sim-window` nicht ab); über `ws-button` jetzt
+  einheitlich `6px` wie alle anderen Buttons — sichtbar erst nach
+  abgeschlossener Simulation.
+- **Stencil-Warnungen (bewusst)**: `title`-Prop und `focus()`-Methode
+  sind „reserved public names" (Build-Warnungen); die Task-Spec
+  verlangt genau diese Namen, der Build succeedt.
+- **Disabled-Guard**: dokument-weiter Capture-Listener unterdrückt
+  programmatisches `host.click()` bei `disabled` (nativer
+  `<button>`-Verhalten); in Specs über `defaultPrevented` geprüft
+  (Mock-DOM kennt keine Capture-Phase).
+- **Verifikation**: `npm run test` 452/452 grün
+  (`schematic-viewer.spec.ts` nutzt jetzt `'button, ws-button'`-
+  Queries; Tag-Checks für konvertierte Buttons); `cargo clippy`
+  clean (kein Rust-Change). Visuell: Before/After-Screenshots
+  (Splash, Menü, Settings, Info) aus Vorher-/Nachher-Build —
+  alle 4 Paare **byte-identisch** (SHA-256); zusätzlich
+  Computed-Styles aller 19 konvertierten Buttons verglichen
+  (identisch, abgesehen der o. g. `.sim-close`-Abweichung).
+  Screenshots + Eintrag in „Evidence (GUI acceptance)"; Hinweis:
+  nicht visuell prüfbar (kein Bild-Input), Verifikation über
+  Hash-Vergleich + Computed Styles.
+- **Doku**: „Structure" (`ws-button/`), neuer Abschnitt
+  „Button component (Task 42)", „Required test cases"
+  (From-Task-42-Block), „Evidence (GUI acceptance)", Changelog.
 
 ### 41 — Code-Sprache komplett auf Englisch
 2026-12-08 17:30 — Code-Sprache komplett auf Englisch (Task 41): alle

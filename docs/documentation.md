@@ -1121,13 +1121,59 @@ web/
     │   ├── render-config.json          # LTspice theme/toggles (JSON, Task 10; default config for render.ts)
     │   ├── render.ts                   # PURE: AST → SVG DOM (Task 27: + `renderSymbolPreview()`)
     │   └── render.spec.ts              # jsdom unit tests (incl. `renderSymbolPreview`, Task 27)
-    └── components/core/schematic-viewer/
-        ├── schematic-viewer.tsx        # Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar File/Edit/View/Simulation/Help + simulation dialog (Task 33) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel, pan/zoom (free drag, Task 19; 2-finger pinch, Task 21)
-        ├── schematic-viewer.css
-        ├── schematic-viewer.spec.ts    # spec tests: free pan start/end, 1:1 pan math (Task 17, 19), pinch (Task 21), Start Experience: splash + wizard + no-file (Task 25, supersedes 23/20), menu + settings (Task 22), library window + merge + archive (Task 27), simulation menu + simulation dialog + errors (Task 33)
-        ├── viewport.ts                 # PURE: pan/zoom viewport math (Task 17, + pinchStep Task 21, + gridRect 2026-11-29, + visibleViewBox Task 30)
-        └── viewport.spec.ts            # unit tests: pan delta, zoom anchor, fit (Task 17), pinchStep (Task 21), gridRect (user request 2026-11-29), visibleViewBox (Task 30)
+    └── components/core/
+        ├── ws-button/                  # Task 42: reusable button component (section "Button component (Task 42)")
+        │   ├── ws-button.tsx          # <ws-button>: shadow-DOM button — variants primary/secondary, label via slot, props disabled/title/type, focus() forwarding, programmatic-click guard while disabled
+        │   ├── ws-button.css          # base + variant styles (deduplicated from the viewer CSS)
+        │   └── ws-button.spec.ts      # unit tests (variant classes, disabled, title, slot text, click guard, focus)
+        └── schematic-viewer/
+            ├── schematic-viewer.tsx   # Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar File/Edit/View/Simulation/Help + simulation dialog (Task 33) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel, pan/zoom (free drag, Task 19; 2-finger pinch, Task 21)
+            ├── schematic-viewer.css
+            ├── schematic-viewer.spec.ts  # spec tests: free pan start/end, 1:1 pan math (Task 17, 19), pinch (Task 21), Start Experience: splash + wizard + no-file (Task 25, supersedes 23/20), menu + settings (Task 22), library window + merge + archive (Task 27), simulation menu + simulation dialog + errors (Task 33); button queries match `button` and `ws-button` (Task 42)
+            ├── viewport.ts            # PURE: pan/zoom viewport math (Task 17, + pinchStep Task 21, + gridRect 2026-11-29, + visibleViewBox Task 30)
+            └── viewport.spec.ts       # unit tests: pan delta, zoom anchor, fit (Task 17), pinchStep (Task 21), gridRect (user request 2026-11-29), visibleViewBox (Task 30)
 ```
+
+### Button component (Task 42): `<ws-button>`
+Reusable Stencil button (`web/src/components/core/ws-button/`, `shadow: true`)
+that replaces the standard-look `<button>` elements of `<schematic-viewer>`.
+
+- **Props**: `variant?: 'primary' | 'secondary'` (default `'secondary'`; the
+  inner `<button>` carries the class `btn-primary` / `btn-secondary`),
+  `disabled?: boolean`, `title?: string`, `type?: 'button' | 'submit'`
+  (default `'button'`). The label is light-DOM content projected through a
+  `<slot>` inside the inner button; `data-i18n` on the host keeps working —
+  `applyLanguage()` replaces the slot content with the translated text node.
+- **Styles** live in `ws-button.css` (deduplicated from
+  `schematic-viewer.css`): base `padding: 6px 12px`, `font-size: 14px`,
+  `border: 1px solid #332E27`, `border-radius: 6px`; secondary
+  `background: #1E1B17; color: #ECE5DA`; primary
+  `background: #E18D1A; border-color: #B97413; color: #1A130B`, and the
+  disabled primary `background`/`border-color: #3A352C`, `color: #A29888`.
+  Deliberately **not** styled: `font-family` (the UA button font is kept —
+  the former raw buttons used it too), hover, and cursor — so the converted
+  buttons look exactly like before (only deviation: `.sim-close` gains the
+  `6px` radius the old flat-button rule never gave it). A disabled
+  secondary keeps its colors
+  (no `:disabled` rule), matching the previous Settings „Export…" behavior.
+- **Shadow-DOM behavior**: `:host([hidden]) { display: none }` keeps the
+  imperative `hidden` toggling working (the `:host` display rule would
+  otherwise override the UA `[hidden]` rule); `focus()` is a component
+  method that forwards to the inner button (the host is not natively
+  focusable — the viewer focuses the splash CTA and the wizard CTA); a
+  document-level capture-phase guard suppresses **programmatic** clicks
+  (`host.click()`) while `disabled`, matching native button semantics
+  (clicks on a disabled inner button never dispatch anyway).
+- **Events**: clicks bubble from the inner button to the host (retargeted);
+  all handlers stay in the viewer.
+- **Exceptions — 24 raw `<button>` remain** (documented, see task log):
+  the 5 menu titles + 10 menu items (custom menu styling: full-width rows,
+  hover highlight, `font-family: inherit`), the 3 skip links („Später" —
+  link look: no surface, underlined), and the 6 `.dialog-close-x` ✕ buttons
+  (24×24 icon button; `onDialogHeaderPointerDown` uses
+  `target.closest('button')` to keep ✕ clicks out of the dialog drag).
+  v1 has only the primary/secondary variants; the dialog/menu reworks
+  (Tasks 43/44) will revisit them.
 
 ### Behavior of `<schematic-viewer>`
 - **Menu bar (Task 22, Task 33)** instead of a toolbar:
@@ -2258,6 +2304,25 @@ Publishing the build output `web/www/` via GitHub Pages
   `ul[data-sim-errors]` and 20× `li[data-sim-error-line]`, no
   `[data-sim-table]`; note: screenshot not visually verifiable
   (no image input), verification via DOM structure
+- `web/screenshots/task42-before-splash.png`,
+  `task42-after-splash.png`, `task42-before-menu.png`,
+  `task42-after-menu.png`, `task42-before-settings.png`,
+  `task42-after-settings.png`, `task42-before-info.png`,
+  `task42-after-info.png` — Task 42 (`<ws-button>` conversion):
+  before/after pairs (splash, file menu, Settings, Info) taken
+  from the pre-conversion build and the converted build
+  (identical viewport/state); **all four pairs are byte-identical
+  (matching SHA-256 hashes)** — the converted `<ws-button>`
+  buttons are visually indistinguishable. Additionally verified
+  per button via computed styles (background, color, border,
+  padding, font-size/family, cursor, border-radius): all 19
+  converted buttons match; single deviation (documented in the
+  task log): `.sim-close` previously had no border-radius (the
+  old flat-button base rule did not cover `.sim-window`), now a
+  consistent `6px` like all other buttons — only visible after a
+  finished simulation. Note: screenshots not visually verifiable
+  (no image input); verification via hash comparison + computed
+  styles
 - `web/screenshots/no-sheet-frame.png` — 2026-12-04 bugfix
   (SHEET sheet frame removed): `Lumex.asc` loaded — schematic without
   overlapping frame rectangle (previously: `<rect>` (0,0, 2872×1160)
@@ -3410,7 +3475,41 @@ max. 75 % Höhe"):**
   over a net with result → `[data-sim-hint]` visible with net
   name + `v(…) = …`; without result → hidden.
 
+**From Task 42 (`ws-button`, `ws-button.spec.ts`):**
+- Default variant → inner button class `btn-secondary` (and no
+  `btn-primary`); `variant="primary"` → `btn-primary`.
+- Slot text: host `textContent` = label; `title` prop → inner button
+  `title` attribute; `type` defaults to `button`, `submit` passes through.
+- `disabled`: prop/attribute → inner button `disabled`; programmatic
+  `host.click()` while disabled → handler **not** called (click guard);
+  enabled → handler called (click bubbles to the host).
+- `focus()` forwards to the inner button (`document.activeElement` =
+  inner button after `host.focus()`).
+- Viewer spec: `buttonIn`/`buttonByLabel` match `button` **and**
+  `ws-button`; the converted buttons keep their classes/data attributes on
+  the host (`wizard-primary` class check, `[data-wizard-start]`,
+  `[data-export-run]`, `[data-library-export]`, `[data-sim-ok]`,
+  `[data-splash-setup]`, `[data-splash] .splash-primary`); the raw
+  exceptions (menu titles/items, skip links, `.dialog-close-x`) are
+  unaffected.
+
 ### Changelog
+- 2026-12-08 - Task 42 (`ws-button`): new reusable Stencil button component
+    (`web/src/components/core/ws-button/`, `shadow: true`; variants
+    primary/secondary via `btn-primary`/`btn-secondary`, label via `<slot>`,
+    props `disabled`/`title`/`type`, `focus()` forwarding to the inner
+    button, `:host([hidden])` rule, document-capture click guard while
+    disabled). Replaces the 19 standard-look `<button>` elements in
+    `<schematic-viewer>` (splash, wizard, settings, library, export,
+    simulation, info); the duplicated button rules (base/padding/font-size,
+    secondary surface, primary accent, disabled primary) move to
+    `ws-button.css` and are removed from `schematic-viewer.css` (the flat
+    `… button` base rule is gone — every remaining raw button sets its own
+    border). 24 raw `<button>` remain as documented exceptions (menu
+    titles/items, skip links, `.dialog-close-x` — reasons in section
+    "Button component (Task 42)" and the task log). Viewer spec:
+    `buttonIn`/`buttonByLabel` match `button, ws-button`; before/after
+    screenshots (splash, menus, dialogs) in `web/screenshots/`.
 - 2026-12-08 - Documentation fully translated to English (user request):
     `docs/documentation.md` translated from German to English (all sections,
     required test cases, and changelog); section headings and cross-references

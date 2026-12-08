@@ -244,27 +244,6 @@ svg.panning {
   margin-bottom: 12px;
 }
 
-.splash-actions button {
-  padding: 6px 12px;
-  font-size: 14px;
-}
-
-/* Primary CTA "Open schematic" (Task 25);
-   Task 26: copper accent instead of green. */
-.splash-actions button.splash-primary {
-  background: #E18D1A;
-  border-color: #B97413;
-  color: #1A130B;
-}
-
-/* Secondary „Bibliothek einrichten" (Task 25); `hidden` when the
-   library is already imported (`syncSetupButton`). */
-.splash-actions button.splash-setup {
-  background: #1E1B17;
-  border-color: #332E27;
-  color: #ECE5DA;
-}
-
 .splash-footer {
   display: flex;
   align-items: center;
@@ -358,14 +337,6 @@ svg.panning {
 
 .wizard-actions[hidden] {
   display: none;
-}
-
-.wizard-actions button {
-  padding: 6px 12px;
-  font-size: 14px;
-  background: #1E1B17;
-  border-color: #332E27;
-  color: #ECE5DA;
 }
 
 .wizard-status {
@@ -491,36 +462,8 @@ svg.panning {
   display: none;
 }
 
-.wizard-footer button {
-  padding: 6px 12px;
-  font-size: 14px;
-}
-
-/* Primary (green, like `.splash-primary`): "Continue", "Start import",
-   step-3 "Later". */
-.wizard button.wizard-primary {
-  background: #E18D1A;
-  border-color: #B97413;
-  color: #1A130B;
-}
-
-.wizard button.wizard-primary:disabled {
-  background: #3A352C;
-  border-color: #3A352C;
-  color: #A29888;
-}
-
-/* Secondary ("Back" step 2/3 — user request 2026-11-29: no more
-   UA button white surface; "Later" is now `.wizard-skip`): */
-.wizard button.wizard-quiet {
-  background: #1E1B17;
-  border-color: #332E27;
-  color: #ECE5DA;
-}
-
 /* "Later" in the wizard: just a link like in the splash (user
-   request 2026-11-29) — no button surface, muted, underlined.
-   Specificity beats the flat button base below. */
+   request 2026-11-29) — no button surface, muted, underlined. */
 .splash button.splash-skip,
 .wizard button.wizard-skip {
   padding: 0;
@@ -529,19 +472,6 @@ svg.panning {
   text-decoration: underline;
   background: none;
   border: none;
-}
-
-/* User request 2026-11-29: flat buttons — 1 px "normal" border instead
-   of UA outset (no 3D look) + slight `border-radius`; the
-   link rule above restores their `.splash-skip`/`.wizard-skip`. */
-.splash button,
-.wizard button,
-.settings button,
-.info button,
-.library-window button,
-.export-window button {
-  border: 1px solid #332E27;
-  border-radius: 6px;
 }
 
 /* ---- Task 22: Settings window (docs „Settings-Fenster (Task 22)") ---- */
@@ -619,16 +549,6 @@ svg.panning {
   border-top: 1px solid #332E27;
 }
 
-.settings-actions button,
-.settings-actions-remove button {
-  padding: 6px 12px;
-  font-size: 14px;
-  /* Task 26: dark secondary button (copper/amber palette). */
-  background: #1E1B17;
-  border: 1px solid #332E27;
-  color: #ECE5DA;
-}
-
 .settings-footer {
   display: flex;
   align-items: center;
@@ -636,15 +556,6 @@ svg.panning {
   gap: 8px;
   border-top: 1px solid #332E27;
   padding-top: 8px;
-}
-
-.settings-close {
-  padding: 6px 12px;
-  font-size: 14px;
-  /* Task 26: dark secondary button (copper/amber palette). */
-  background: #1E1B17;
-  border: 1px solid #332E27;
-  color: #ECE5DA;
 }
 
 /* ---- Task 22: Info window (Help → „Info") ---- */
@@ -691,15 +602,6 @@ svg.panning {
   justify-content: flex-end;
   border-top: 1px solid #332E27;
   padding-top: 8px;
-}
-
-.info-close {
-  padding: 6px 12px;
-  font-size: 14px;
-  /* Task 26: dark secondary button (copper/amber palette). */
-  background: #1E1B17;
-  border: 1px solid #332E27;
-  color: #ECE5DA;
 }
 
 /* ---- Task 27: Library window (docs „Bibliotheks-Fenster (Task 27,
@@ -843,15 +745,6 @@ svg.panning {
   justify-content: flex-end;
   border-top: 1px solid #332E27;
   padding-top: 8px;
-}
-
-.library-close {
-  padding: 6px 12px;
-  font-size: 14px;
-  /* Task 26: dark secondary button (copper/amber palette). */
-  background: #1E1B17;
-  border: 1px solid #332E27;
-  color: #ECE5DA;
 }
 
 /* ---- Task 33: Simulation results window (docs „Simulations-
@@ -1066,15 +959,6 @@ svg.panning {
   padding-top: 8px;
 }
 
-.sim-close {
-  padding: 6px 12px;
-  font-size: 14px;
-  /* Task 26: dark secondary button (copper/amber palette). */
-  background: #1E1B17;
-  border: 1px solid #332E27;
-  color: #ECE5DA;
-}
-
 /* ---- Task 36: Export window (docs „Export (JSON-Bibliotheks-Archiv)") ---- */
 
 .export-overlay {
@@ -1170,31 +1054,6 @@ svg.panning {
   gap: 8px;
   border-top: 1px solid #332E27;
   padding-top: 8px;
-}
-
-.export-footer button {
-  padding: 6px 12px;
-  font-size: 14px;
-}
-
-/* Primary (accent, like `.wizard-primary`): „Exportieren". */
-.export-primary {
-  background: #E18D1A;
-  border-color: #B97413;
-  color: #1A130B;
-}
-
-.export-primary:disabled {
-  background: #3A352C;
-  border-color: #3A352C;
-  color: #A29888;
-}
-
-/* Secondary (dark surface + border, like `.sim-close`): "Close". */
-.export-close {
-  background: #1E1B17;
-  border-color: #332E27;
-  color: #ECE5DA;
 }
 
 /* ---- Task 28: Dialog header (drag + ✕, docs „Verhalten") ---- */

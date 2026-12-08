@@ -77,6 +77,14 @@ function pickDirectory(): Promise<FileSystemDirectoryHandle> | null {
 }
 
 /**
+ * Button reference (Task 42, docs „Button component (Task 42)"): a raw
+ * `<button>` or a `<ws-button>` host. Both support the `disabled` property
+ * and `focus()`; the viewer only needs those two, so the refs stay
+ * tag-agnostic.
+ */
+type ButtonRef = HTMLElement & { disabled?: boolean };
+
+/**
  * Schematic viewer: load a `.asc` file (picker/drag & drop), parse via WASM,
  * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
  * library entry with the same base name (higher priority) and thus
@@ -168,9 +176,9 @@ export class SchematicViewer {
   /** Hero strip (Task 25): `hidden` on `<img>` failure (onerror). */
   private splashHeroEl: HTMLElement | null = null;
   /** Primary splash CTA (Task 25, "Open schematic"; A11y focus when shown). */
-  private splashCtaEl: HTMLButtonElement | null = null;
+  private splashCtaEl: HTMLElement | null = null;
   /** „Bibliothek einrichten" (Task 25): visible when no library exists. */
-  private setupBtnEl: HTMLButtonElement | null = null;
+  private setupBtnEl: HTMLElement | null = null;
   /** Setup wizard over the splash (Task 25, `data-wizard`), imperatively via `hidden`. */
   private wizardEl: HTMLElement | null = null;
   /** Current wizard step (1 = welcome, 2 = source, 3 = progress/result). */
@@ -234,7 +242,7 @@ export class SchematicViewer {
    */
   private wizardFromSettings = false;
   /** „Import starten" button (wizard step 2; enabled with a chosen source). */
-  private wizardStartBtnEl: HTMLButtonElement | null = null;
+  private wizardStartBtnEl: ButtonRef | null = null;
   /** Wizard's own hidden Zip input (Task 25; separate from Settings). */
   private wizardZipInputEl: HTMLInputElement | null = null;
   /** „keine Datei geladen" watermark on the canvas (Task 25). */
@@ -272,7 +280,7 @@ export class SchematicViewer {
   /** Preview SVG of the library window (Task 27, `[data-library-preview]`). */
   private libraryPreviewEl: SVGSVGElement | null = null;
   /** „Export…" (Task 27, renamed in Task 29): `disabled` when the library is empty. */
-  private libraryExportBtnEl: HTMLButtonElement | null = null;
+  private libraryExportBtnEl: ButtonRef | null = null;
   /** Search filter text of the library window (Task 27, live on `input`). */
   private libraryQuery = '';
   /** Selected library entry (Task 27; row click → preview). */
@@ -302,7 +310,7 @@ export class SchematicViewer {
    * duration line added) when the run finishes (docs „Verhalten
    * `<schematic-viewer>`" → „Simulations-Dialog").
    */
-  private simOkEl: HTMLButtonElement | null = null;
+  private simOkEl: HTMLElement | null = null;
   /**
    * Run bookkeeping of the simulation dialog (2026-12-07): start
    * timestamp (`performance.now()`), the live-timer interval handle
@@ -332,7 +340,7 @@ export class SchematicViewer {
   /** Category list of the export window (Task 36, `[data-export-list]`). */
   private exportListEl: HTMLElement | null = null;
   /** „Exportieren" (Task 36, `[data-export-run]`); `disabled` without a selection. */
-  private exportRunBtnEl: HTMLButtonElement | null = null;
+  private exportRunBtnEl: ButtonRef | null = null;
   /** Last rendered export groups (Task 36; rebuild on language change). */
   private exportGroups: ExportGroup[] = [];
 
@@ -554,8 +562,8 @@ export class SchematicViewer {
     // Start experience (Task 25): splash + setup wizard + no-file watermark.
     this.splashEl = root.querySelector('[data-splash]');
     this.splashHeroEl = root.querySelector('.splash-hero');
-    this.splashCtaEl = root.querySelector('[data-splash] .splash-primary') as HTMLButtonElement | null;
-    this.setupBtnEl = root.querySelector('[data-splash-setup]') as HTMLButtonElement | null;
+    this.splashCtaEl = root.querySelector('[data-splash] .splash-primary') as HTMLElement | null;
+    this.setupBtnEl = root.querySelector('[data-splash-setup]') as HTMLElement | null;
     this.wizardEl = root.querySelector('[data-wizard]');
     this.wizardStatusEl = root.querySelector('[data-wizard-status]');
     this.wizardErrorEl = root.querySelector('[data-wizard-error]');
@@ -566,7 +574,7 @@ export class SchematicViewer {
     this.wizardProgressEl = root.querySelector('[data-wizard-progress]');
     this.wizardProgressFillEl = root.querySelector('.wizard-progress-fill');
     this.wizardProgressTextEl = root.querySelector('.wizard-progress-text');
-    this.wizardStartBtnEl = root.querySelector('[data-wizard-start]') as HTMLButtonElement | null;
+    this.wizardStartBtnEl = root.querySelector('[data-wizard-start]') as ButtonRef | null;
     this.wizardZipInputEl = root.querySelector('input[data-wizard-zip]') as HTMLInputElement | null;
     this.noFileEl = root.querySelector('.no-file');
     this.menubarEl = root.querySelector('.menubar');
@@ -585,20 +593,20 @@ export class SchematicViewer {
     this.libraryListEl = root.querySelector('[data-library-list]');
     this.libraryPreviewEl = root.querySelector('svg[data-library-preview]');
     this.libraryExportBtnEl = root.querySelector('[data-library-export]') as
-      | HTMLButtonElement
+      | ButtonRef
       | null;
     // Task 33: simulation dialog (imperative, like Settings).
     this.simEl = root.querySelector('[data-sim]');
     this.simBodyEl = root.querySelector('[data-sim-body]');
     // 2026-12-07: „OK" footer button; hover hint + canvas positioning ref.
-    this.simOkEl = root.querySelector('[data-sim-ok]') as HTMLButtonElement | null;
+    this.simOkEl = root.querySelector('[data-sim-ok]') as HTMLElement | null;
     this.simHintEl = root.querySelector('[data-sim-hint]');
     this.canvasEl = root.querySelector('.canvas');
     // Task 36: export window (imperative, like Settings).
     this.exportEl = root.querySelector('[data-export]');
     this.exportListEl = root.querySelector('[data-export-list]');
     this.exportRunBtnEl = root.querySelector('[data-export-run]') as
-      | HTMLButtonElement
+      | ButtonRef
       | null;
     this.syncSimMenu();
     // Task 22 (docs „Menüleiste"): click outside + Escape close —
@@ -899,7 +907,7 @@ export class SchematicViewer {
     );
     if (stepEl === null) return;
     for (const cta of Array.from(
-      stepEl.querySelectorAll<HTMLButtonElement>('[data-wizard-cta]')
+      stepEl.querySelectorAll<ButtonRef>('[data-wizard-cta]')
     )) {
       if (cta.disabled) continue;
       let insideHidden = false;
@@ -3028,23 +3036,22 @@ export class SchematicViewer {
                 {this.tr('splashClaim')}
               </p>
               <div class="splash-actions">
-                <button
-                  type="button"
+                <ws-button
+                  variant="primary"
                   class="splash-primary"
                   data-i18n="splashOpen"
                   onClick={this.onSplashOpenSchematic}
                 >
                   {this.tr('splashOpen')}
-                </button>
-                <button
-                  type="button"
+                </ws-button>
+                <ws-button
                   class="splash-setup"
                   data-splash-setup
                   data-i18n="splashSetup"
                   onClick={this.onSplashSetup}
                 >
                   {this.tr('splashSetup')}
-                </button>
+                </ws-button>
               </div>
               <div class="splash-footer">
                 <button
@@ -3101,15 +3108,15 @@ export class SchematicViewer {
                 >
                   {this.tr('wizardSkip')}
                 </button>
-                <button
-                  type="button"
+                <ws-button
+                  variant="primary"
                   class="wizard-primary"
                   data-wizard-cta
                   data-i18n="wizardNext"
                   onClick={this.onWizardNext}
                 >
                   {this.tr('wizardNext')}
-                </button>
+                </ws-button>
               </div>
             </div>
             <div class="wizard-step" data-wizard-step="2" hidden>
@@ -3118,21 +3125,19 @@ export class SchematicViewer {
               </p>
               <div class="wizard-actions">
                 {this.canPickDirectory ? (
-                  <button
-                    type="button"
+                  <ws-button
                     data-i18n="wizardPickDir"
                     onClick={this.onWizardPickDir}
                   >
                     {this.tr('wizardPickDir')}
-                  </button>
+                  </ws-button>
                 ) : null}
-                <button
-                  type="button"
+                <ws-button
                   data-i18n="wizardPickZip"
                   onClick={this.openWizardZipPicker}
                 >
                   {this.tr('wizardPickZip')}
-                </button>
+                </ws-button>
               </div>
               {/* Task 26: source display (below the selection buttons):
                   „Quelle: <name>" or placeholder — `renderWizard()`. */}
@@ -3140,16 +3145,15 @@ export class SchematicViewer {
                 {this.tr('wizardSourceNone')}
               </p>
               <div class="wizard-footer">
-                <button
-                  type="button"
+                <ws-button
                   class="wizard-quiet"
                   data-i18n="wizardBack"
                   onClick={this.onWizardBack}
                 >
                   {this.tr('wizardBack')}
-                </button>
-                <button
-                  type="button"
+                </ws-button>
+                <ws-button
+                  variant="primary"
                   class="wizard-primary"
                   data-wizard-cta
                   data-wizard-start
@@ -3158,7 +3162,7 @@ export class SchematicViewer {
                   onClick={this.onWizardStartImport}
                 >
                   {this.tr('wizardStart')}
-                </button>
+                </ws-button>
               </div>
             </div>
             <div class="wizard-step" data-wizard-step="3" hidden>
@@ -3193,25 +3197,24 @@ export class SchematicViewer {
               {/* Task 26: „Fertig" footer — visible only on success;
                   „Fertig" closes only the wizard (no auto-close). */}
               <div class="wizard-footer" data-wizard-foot-ok hidden>
-                <button
-                  type="button"
+                <ws-button
+                  variant="primary"
                   class="wizard-primary"
                   data-wizard-cta
                   data-i18n="wizardDone"
                   onClick={this.onWizardDone}
                 >
                   {this.tr('wizardDone')}
-                </button>
+                </ws-button>
               </div>
               <div class="wizard-footer" data-wizard-foot3 hidden>
-                <button
-                  type="button"
+                <ws-button
                   class="wizard-quiet"
                   data-i18n="wizardBack"
                   onClick={this.onWizardBack}
                 >
                   {this.tr('wizardBack')}
-                </button>
+                </ws-button>
                 <button
                   type="button"
                   class="wizard-skip"
@@ -3265,46 +3268,44 @@ export class SchematicViewer {
                   actions; „Bibliothek entfernen" is set apart in
                   its own row (`.settings-actions-remove`). */}
               <div class="settings-actions">
-                <button
-                  type="button"
+                <ws-button
                   data-i18n="settingsImportFile"
                   onClick={() => this.openImportFilePicker()}
                 >
                   {this.tr('settingsImportFile')}
-                </button>
+                </ws-button>
                 {this.canPickDirectory ? (
-                  <button
-                    type="button"
+                  <ws-button
                     data-i18n="settingsDir"
                     onClick={() => {
                       void this.chooseDirectory();
                     }}
                   >
                     {this.tr('settingsDir')}
-                  </button>
+                  </ws-button>
                 ) : null}
-                <button
-                  type="button"
+                <ws-button
                   data-library-export
                   data-i18n="settingsExport"
                   ref={(el) => {
-                    this.libraryExportBtnEl = el;
+                    // `title` is optional on the generated element type but
+                    // required on `HTMLElement`; the viewer never reads it.
+                    this.libraryExportBtnEl = el as ButtonRef;
                   }}
                   onClick={this.onLibraryExport}
                 >
                   {this.tr('settingsExport')}
-                </button>
+                </ws-button>
               </div>
               <div class="settings-actions-remove">
-                <button
-                  type="button"
+                <ws-button
                   data-i18n="settingsRemove"
                   onClick={() => {
                     void this.removeLibrary();
                   }}
                 >
                   {this.tr('settingsRemove')}
-                </button>
+                </ws-button>
               </div>
             </section>
             {/* Task 31: language (i18n): the selection overrides and
@@ -3324,14 +3325,13 @@ export class SchematicViewer {
               </select>
             </section>
             <div class="settings-footer">
-              <button
-                type="button"
+              <ws-button
                 class="settings-close"
                 data-i18n="settingsClose"
                 onClick={this.onSettingsClose}
               >
                 {this.tr('settingsClose')}
-              </button>
+              </ws-button>
             </div>
           </div>
         </div>
@@ -3380,14 +3380,13 @@ export class SchematicViewer {
               viewBox="0 0 100 100"
             ></svg>
             <div class="library-footer">
-              <button
-                type="button"
+              <ws-button
                 class="library-close"
                 data-i18n="libraryClose"
                 onClick={this.onLibraryClose}
               >
                 {this.tr('libraryClose')}
-              </button>
+              </ws-button>
             </div>
           </div>
         </div>
@@ -3422,16 +3421,15 @@ export class SchematicViewer {
             </div>
             <ul class="export-list" data-export-list></ul>
             <div class="export-footer">
-              <button
-                type="button"
+              <ws-button
                 class="export-close"
                 data-i18n="exportClose"
                 onClick={this.onExportClose}
               >
                 {this.tr('exportClose')}
-              </button>
-              <button
-                type="button"
+              </ws-button>
+              <ws-button
+                variant="primary"
                 class="export-primary"
                 data-export-run
                 disabled
@@ -3439,7 +3437,7 @@ export class SchematicViewer {
                 onClick={this.onExportRun}
               >
                 {this.tr('exportButton')}
-              </button>
+              </ws-button>
             </div>
           </div>
         </div>
@@ -3476,8 +3474,7 @@ export class SchematicViewer {
             </div>
             <div class="sim-body" data-sim-body></div>
             <div class="sim-footer">
-              <button
-                type="button"
+              <ws-button
                 class="sim-close"
                 data-sim-ok
                 data-i18n="simOk"
@@ -3485,7 +3482,7 @@ export class SchematicViewer {
                 onClick={this.onSimClose}
               >
                 {this.tr('simOk')}
-              </button>
+              </ws-button>
             </div>
           </div>
         </div>
@@ -3515,14 +3512,13 @@ export class SchematicViewer {
               {this.tr('infoText')}
             </p>
             <div class="info-footer">
-              <button
-                type="button"
+              <ws-button
                 class="info-close"
                 data-i18n="infoClose"
                 onClick={this.onInfoClose}
               >
                 {this.tr('infoClose')}
-              </button>
+              </ws-button>
             </div>
           </div>
         </div>

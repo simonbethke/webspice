@@ -1,0 +1,40 @@
+/*
+  Base styles of <ws-button>. Variant palettes match the former viewer rules
+  (splash-primary / wizard-primary / export-primary for primary; the viewer's
+  standard button look for secondary). No font-family: the buttons keep the
+  user-agent default font, exactly as the converted raw <button>s did.
+  Hover, focus and cursor stay untouched on purpose.
+*/
+:host {
+  display: inline-block;
+}
+
+/* Imperative hiding (viewer setup/sim buttons) must still work. */
+:host([hidden]) {
+  display: none;
+}
+
+button {
+  padding: 6px 12px;
+  font-size: 14px;
+  border: 1px solid #332E27;
+  border-radius: 6px;
+}
+
+.btn-secondary {
+  background: #1E1B17;
+  color: #ECE5DA;
+}
+
+.btn-primary {
+  background: #E18D1A;
+  border-color: #B97413;
+  color: #1A130B;
+}
+
+/* Matches the former `.wizard-primary:disabled` / `.export-primary:disabled`. */
+.btn-primary:disabled {
+  background: #3A352C;
+  border-color: #3A352C;
+  color: #A29888;
+}

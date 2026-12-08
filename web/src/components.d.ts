@@ -28,6 +28,38 @@ export namespace Components {
      */
     interface SchematicViewer {
     }
+    /**
+     * Task 42 (docs „Button component (Task 42)"): reusable button. The label
+     * is light-DOM content projected through a `<slot>` inside the inner
+     * `<button>`; clicks bubble to the host (retargeted), so the handlers can
+     * stay with the consumer. Base/variant styles live in `ws-button.css`
+     * (deduplicated from the viewer CSS).
+     */
+    interface WsButton {
+        /**
+          * Disabled state: the inner button gets the native `disabled` attribute; programmatic clicks on the host are suppressed (see `onDocClickCapture`).
+          * @default false
+         */
+        "disabled": boolean;
+        /**
+          * A11y: forward the focus to the inner button (the host is not natively focusable). `<schematic-viewer>` focuses the splash CTA and the wizard CTAs through it. `async` per the Stencil requirement for external `@Method`s; the name intentionally shadows the native `focus()` — that is the point (docs „Button component (Task 42)").
+         */
+        "focus": () => Promise<void>;
+        /**
+          * Tooltip of the inner button.
+         */
+        "title"?: string;
+        /**
+          * Button type — the inner button never becomes an implicit `submit`.
+          * @default 'button'
+         */
+        "type": 'button' | 'submit';
+        /**
+          * Visual variant — class `btn-primary` / `btn-secondary` on the inner button.
+          * @default 'secondary'
+         */
+        "variant": 'primary' | 'secondary';
+    }
 }
 declare global {
     /**
@@ -60,9 +92,27 @@ declare global {
         prototype: HTMLSchematicViewerElement;
         new (): HTMLSchematicViewerElement;
     };
+    /**
+     * Task 42 (docs „Button component (Task 42)"): reusable button. The label
+     * is light-DOM content projected through a `<slot>` inside the inner
+     * `<button>`; clicks bubble to the host (retargeted), so the handlers can
+     * stay with the consumer. Base/variant styles live in `ws-button.css`
+     * (deduplicated from the viewer CSS).
+     */
+    interface HTMLWsButtonElement extends Omit<Components.WsButton, "focus">, HTMLStencilElement {
+        /**
+          * A11y: forward the focus to the inner button (the host is not natively focusable). `<schematic-viewer>` focuses the splash CTA and the wizard CTAs through it. `async` per the Stencil requirement for external `@Method`s; the name intentionally shadows the native `focus()` — that is the point (docs „Button component (Task 42)").
+         */
+        "focus": () => Promise<void>;
+    }
+    var HTMLWsButtonElement: {
+        prototype: HTMLWsButtonElement;
+        new (): HTMLWsButtonElement;
+    };
     interface HTMLElementTagNameMap {
         "app-root": HTMLAppRootElement;
         "schematic-viewer": HTMLSchematicViewerElement;
+        "ws-button": HTMLWsButtonElement;
     }
 }
 declare namespace LocalJSX {
@@ -88,9 +138,46 @@ declare namespace LocalJSX {
      */
     interface SchematicViewer {
     }
+    /**
+     * Task 42 (docs „Button component (Task 42)"): reusable button. The label
+     * is light-DOM content projected through a `<slot>` inside the inner
+     * `<button>`; clicks bubble to the host (retargeted), so the handlers can
+     * stay with the consumer. Base/variant styles live in `ws-button.css`
+     * (deduplicated from the viewer CSS).
+     */
+    interface WsButton {
+        /**
+          * Disabled state: the inner button gets the native `disabled` attribute; programmatic clicks on the host are suppressed (see `onDocClickCapture`).
+          * @default false
+         */
+        "disabled"?: boolean;
+        /**
+          * Tooltip of the inner button.
+         */
+        "title"?: string;
+        /**
+          * Button type — the inner button never becomes an implicit `submit`.
+          * @default 'button'
+         */
+        "type"?: 'button' | 'submit';
+        /**
+          * Visual variant — class `btn-primary` / `btn-secondary` on the inner button.
+          * @default 'secondary'
+         */
+        "variant"?: 'primary' | 'secondary';
+    }
+
+    interface WsButtonAttributes {
+        "variant": 'primary' | 'secondary';
+        "disabled": boolean;
+        "title": string;
+        "type": 'button' | 'submit';
+    }
+
     interface IntrinsicElements {
         "app-root": AppRoot;
         "schematic-viewer": SchematicViewer;
+        "ws-button": Omit<WsButton, keyof WsButtonAttributes> & { [K in keyof WsButton & keyof WsButtonAttributes]?: WsButton[K] } & { [K in keyof WsButton & keyof WsButtonAttributes as `attr:${K}`]?: WsButtonAttributes[K] } & { [K in keyof WsButton & keyof WsButtonAttributes as `prop:${K}`]?: WsButton[K] };
     }
 }
 export { LocalJSX as JSX };
@@ -117,6 +204,14 @@ declare module "@stencil/core" {
              * the last successful rendering visible on errors.
              */
             "schematic-viewer": LocalJSX.IntrinsicElements["schematic-viewer"] & JSXBase.HTMLAttributes<HTMLSchematicViewerElement>;
+            /**
+             * Task 42 (docs „Button component (Task 42)"): reusable button. The label
+             * is light-DOM content projected through a `<slot>` inside the inner
+             * `<button>`; clicks bubble to the host (retargeted), so the handlers can
+             * stay with the consumer. Base/variant styles live in `ws-button.css`
+             * (deduplicated from the viewer CSS).
+             */
+            "ws-button": LocalJSX.IntrinsicElements["ws-button"] & JSXBase.HTMLAttributes<HTMLWsButtonElement>;
         }
     }
 }

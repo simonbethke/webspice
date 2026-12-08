@@ -64,6 +64,7 @@ import {
 } from '../../../symbol-library/idb';
 import * as wasmApi from '../../../wasm';
 import { SchematicViewer } from './schematic-viewer';
+import { WsButton } from '../ws-button/ws-button';
 
 /** State + private handlers of <schematic-viewer> (Task 17/19/21). */
 interface Viewer {
@@ -122,7 +123,7 @@ function pointer(opts: {
 
 async function page(): Promise<SpecPage> {
   return newSpecPage({
-    components: [SchematicViewer],
+    components: [SchematicViewer, WsButton],
     html: `<schematic-viewer></schematic-viewer>`,
   });
 }
@@ -1022,14 +1023,18 @@ function errorPanelOf(p: SpecPage): HTMLElement {
   return shadowOf(p).querySelector<HTMLElement>('.error-panel')!;
 }
 
-/** Find button exactly by label (splash, menu, and settings buttons live together). */
-function buttonByLabel(p: SpecPage, label: string): HTMLButtonElement {
-  const buttons = Array.from(shadowOf(p).querySelectorAll('button'));
+/** Find button exactly by label (splash, menu, and settings buttons live together).
+ *  Matches both raw `<button>` (menu/skip/close-x) and `<ws-button>` hosts;
+ *  `textContent` works for both (slot children live on the host). */
+function buttonByLabel(p: SpecPage, label: string): HTMLElement {
+  const buttons = Array.from(
+    shadowOf(p).querySelectorAll<HTMLElement>('button, ws-button')
+  );
   const found = buttons.find((b) => b.textContent?.trim() === label);
   if (found === undefined) {
     throw new Error(`Button "${label}" not found`);
   }
-  return found as HTMLButtonElement;
+  return found;
 }
 
 /**
@@ -1153,7 +1158,7 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
       expect(hero.querySelector('.splash-hero-img')?.getAttribute('src')).toBe('splash/splash.png');
     }
     // Primary CTA + setup button (empty DB → visible) + "Later" (footer).
-    expect(buttonIn(splash, 'Schematic öffnen')).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonIn(splash, 'Schematic öffnen').tagName.toLowerCase()).toBe('ws-button');
     expect(setupBtnOf(p).hidden).toBe(false);
     expect(buttonIn(splash, 'Später')).toBeInstanceOf(HTMLButtonElement);
     expect(statusOf(p).hidden).toBe(false);
@@ -1171,7 +1176,7 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     expect(wizardStepOf(p, 2).hidden).toBe(true);
     expect(wizardStepOf(p, 3).hidden).toBe(true);
     expect(buttonIn(wizardStepOf(p, 1), 'Später')).toBeInstanceOf(HTMLButtonElement);
-    expect(buttonIn(wizardStepOf(p, 1), 'Weiter')).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonIn(wizardStepOf(p, 1), 'Weiter').tagName.toLowerCase()).toBe('ws-button');
   });
 
   it('"Later" (splash footer) → Splash **and** Wizard `hidden`; no-file watermark visible; no IDB write access (test (b))', async () => {
@@ -1191,8 +1196,8 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     // Status line + toolbar stay unchanged (viewer keeps working
     // in the empty-library state).
     expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
-    expect(buttonByLabel(p, 'Bibliothek entfernen')).toBeInstanceOf(HTMLButtonElement);
-    expect(buttonByLabel(p, 'Datei importieren…')).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonByLabel(p, 'Bibliothek entfernen').tagName.toLowerCase()).toBe('ws-button');
+    expect(buttonByLabel(p, 'Datei importieren…').tagName.toLowerCase()).toBe('ws-button');
     // Skip is session-only: no IDB state (still `meta === null`).
     const load = await loadLibrary();
     expect(load.meta).toBeNull();
@@ -1211,9 +1216,9 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     const step2 = wizardStepOf(p, 2);
     expect(step2.hidden).toBe(false);
     expect(wizardStepOf(p, 3).hidden).toBe(true);
-    expect(buttonIn(step2, 'Verzeichnis wählen…')).toBeInstanceOf(HTMLButtonElement);
-    expect(buttonIn(step2, 'Zip-Datei wählen…')).toBeInstanceOf(HTMLButtonElement);
-    expect(buttonIn(step2, 'Zurück')).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonIn(step2, 'Verzeichnis wählen…').tagName.toLowerCase()).toBe('ws-button');
+    expect(buttonIn(step2, 'Zip-Datei wählen…').tagName.toLowerCase()).toBe('ws-button');
+    expect(buttonIn(step2, 'Zurück').tagName.toLowerCase()).toBe('ws-button');
     const start = step2.querySelector<HTMLButtonElement>('[data-wizard-start]');
     expect(start !== null).toBe(true);
     if (start !== null) {
@@ -1406,7 +1411,7 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     expect(foot3 !== null).toBe(true);
     if (foot3 !== null) {
       expect(foot3.hidden).toBe(false);
-      expect(buttonIn(foot3, 'Zurück')).toBeInstanceOf(HTMLButtonElement);
+      expect(buttonIn(foot3, 'Zurück').tagName.toLowerCase()).toBe('ws-button');
       expect(buttonIn(foot3, 'Später')).toBeInstanceOf(HTMLButtonElement);
     }
     // Task 26: throbber inactive (result present); the „Fertig" footer
@@ -1843,15 +1848,16 @@ function infoOf(p: SpecPage): HTMLElement {
 }
 
 /** Button exactly by label within a scope (two "Close" buttons
- *  exist in the shadow root — scoping avoids the ambiguity). */
-function buttonIn(scope: HTMLElement, label: string): HTMLButtonElement {
-  const found = Array.from(scope.querySelectorAll('button')).find(
-    (b) => b.textContent?.trim() === label
-  );
+ *  exist in the shadow root — scoping avoids the ambiguity).
+ *  Matches raw `<button>` and `<ws-button>` hosts. */
+function buttonIn(scope: HTMLElement, label: string): HTMLElement {
+  const found = Array.from(
+    scope.querySelectorAll<HTMLElement>('button, ws-button')
+  ).find((b) => b.textContent?.trim() === label);
   if (found === undefined) {
     throw new Error(`Button "${label}" not found`);
   }
-  return found as HTMLButtonElement;
+  return found;
 }
 
 /** Hidden `.asc` file input (File → „Open…"). */
@@ -2105,7 +2111,9 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     // Task 29: exactly the three actions in this order
     // (shim installed → also „Verzeichnis…").
     const actionBtns = Array.from(
-      settingsOf(p).querySelectorAll<HTMLButtonElement>('.settings-actions button'),
+      settingsOf(p).querySelectorAll<HTMLElement>(
+        '.settings-actions > button, .settings-actions > ws-button'
+      ),
     );
     expect(actionBtns.map((b) => b.textContent?.trim())).toEqual([
       'Datei importieren…',
@@ -2115,12 +2123,14 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     // „Bibliothek entfernen" is set apart in its own row.
     const removeRow = settingsOf(p).querySelector<HTMLElement>('.settings-actions-remove');
     if (removeRow === null) throw new Error('`.settings-actions-remove` not found');
-    const removeBtns = Array.from(removeRow.querySelectorAll<HTMLButtonElement>('button'));
+    const removeBtns = Array.from(
+      removeRow.querySelectorAll<HTMLElement>('button, ws-button'),
+    );
     expect(removeBtns.map((b) => b.textContent?.trim())).toEqual(['Bibliothek entfernen']);
     // „Bibliothek ansehen…", „Zip…", „Archiv importieren…",
     // „Bibliothek exportieren…" no longer exist (Task 29).
     const labels = Array.from(
-      settingsOf(p).querySelectorAll<HTMLButtonElement>('button'),
+      settingsOf(p).querySelectorAll<HTMLElement>('button, ws-button'),
     ).map((b) => b.textContent?.trim());
     expect(labels).not.toContain('Bibliothek ansehen…');
     expect(labels).not.toContain('Zip…');
@@ -3698,7 +3708,7 @@ describe('<schematic-viewer> since Task 31: i18n (German + English)', () => {
       menuPanelOf(p, 'file').querySelectorAll('button.menu-item')
     ).map((b) => b.textContent?.trim());
     expect(labels).toEqual(['Open…', 'Open Symbol…', 'Library…', 'Settings…']);
-    expect(buttonIn(splashOf(p), 'Open schematic')).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonIn(splashOf(p), 'Open schematic').tagName.toLowerCase()).toBe('ws-button');
     expect(statusOf(p).textContent).toBe('no symbol library');
   });
 
@@ -3716,7 +3726,7 @@ describe('<schematic-viewer> since Task 31: i18n (German + English)', () => {
       menuPanelOf(p, 'file').querySelectorAll('button.menu-item')
     ).map((b) => b.textContent?.trim());
     expect(labels).toEqual(['Öffnen…', 'Symbol öffnen…', 'Bibliothek…', 'Einstellungen…']);
-    expect(buttonIn(splashOf(p), 'Schematic öffnen')).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonIn(splashOf(p), 'Schematic öffnen').tagName.toLowerCase()).toBe('ws-button');
     expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
   });
 
@@ -4693,7 +4703,7 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
       block?.querySelectorAll('[data-sim-errors] li[data-sim-error-line]') ?? [],
     ).map((li) => li.textContent);
     expect(lines).toEqual(['SpiceLine requires an InstName for instance (symbol "res")']);
-    expect(buttonIn(overlay, 'OK')).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonIn(overlay, 'OK').tagName.toLowerCase()).toBe('ws-button');
     // en duration format: dot as decimal separator (2026-12-07).
     expect(simDurationOf(p)?.textContent).toMatch(/^Duration: \d+\.\d s$/);
     closeXOf(overlay).click();
@@ -4966,7 +4976,7 @@ describe('<schematic-viewer> since Task 36: import/export UX (progress + export 
     expect(winEl.querySelector('.export-title')?.textContent?.trim()).toBe('Bibliothek exportieren');
     expect(winEl.querySelector('.export-window')?.getAttribute('aria-modal')).toBe('true');
     expect(closeXOf(winEl)).toBeInstanceOf(HTMLButtonElement);
-    expect(buttonIn(winEl, 'Schließen')).toBeInstanceOf(HTMLButtonElement);
+    expect(buttonIn(winEl, 'Schließen').tagName.toLowerCase()).toBe('ws-button');
     // Category rows (first three letters, displayed uppercase), checked
     // by default, counter per group.
     const rows = Array.from(exportListOf(p).querySelectorAll<HTMLElement>('[data-export-row]'));
