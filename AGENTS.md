@@ -33,7 +33,7 @@ Rust (from the repo root):
 - Single test: `cargo test -q <name> -- --nocapture`
 - Format: `cargo fmt --all`
 
-Web (from `web/`; scripts: docs section "Build / Run (npm, aus `web/`)"):
+Web (from `web/`; scripts: docs section "Build / Run (npm, from `web/`)"):
 - Unit tests: `npm run test`
 - Full build: `npm run build`
 - After changing Rust code used by the WASM export: `npm run build-wasm` first.
@@ -65,10 +65,21 @@ Output rules:
 5. If a command fails, fix the cause. Never weaken tests or lints.
 6. If file tools disagree about what exists (read vs. glob vs. shell), verify with the
    shell (`Get-ChildItem`) before concluding a file is missing.
+7. Never use parallel subagents. A single subagent is allowed only to keep the main
+   session's context clean; the main session stays in control and integrates the result.
 
 ## Editing
 - Change files with targeted edits (replace only the changed lines).
 - Never rewrite a whole file to change a few lines. This applies to code and to the docs.
+
+## Language
+- The language of the repository is entirely English: code, comments, identifiers, test
+  names, and docs (`docs/documentation.md` included). Only localization (i18n strings)
+  may contain other languages, e.g. German.
+- Never reflect project history in code: no task numbers, no references to past changes
+  in comments, names, or tests. History lives only in `tasks/` and the docs "Changelog".
+- Existing German content (docs, comments) is to be migrated to English; treat any
+  remaining German non-localization text as legacy to clean up when touched.
 
 ## Code rules
 Rust:
@@ -80,7 +91,7 @@ Rust:
 TypeScript (`web/`):
 - `web/src/render/render.ts` stays pure (AST → SVG DOM, no browser globals beyond the
   passed host). Every variable render value (fonts, colors, stroke, toggles) comes from
-  `render-config.json`; see docs section "Render-Konfiguration".
+  `render-config.json`; see docs section "Render configuration".
 - No `any`; keep `web/src/types/ast.ts` in sync with the JSON contract
   (docs section "WASM / Web-Export").
 
@@ -96,7 +107,7 @@ TypeScript (`web/`):
 ## GUI verification
 - A GUI task (any change to layout, theming, rendering, or widget state) is not finished
   until a screenshot of the result exists in `web/screenshots/`, is listed in the docs
-  section "Evidence (GUI-Abnahme)", and has been compared against the docs rendering rules
+  section "Evidence (GUI acceptance)", and has been compared against the docs rendering rules
   (and against the LTspice reference screenshot when the task is about fidelity).
 - Screenshots are evidence: do not claim a GUI change looks right without one.
   If you cannot create a screenshot, say so explicitly.
@@ -109,7 +120,7 @@ TypeScript (`web/`):
 - Never edit `Cargo.lock` or `package-lock.json` by hand.
 - Do not touch: `target/`, `.git/`, `web/node_modules/`.
 - Generated, never edit by hand: `web/www/` and `web/wasm/` (rebuild via the build
-  scripts; docs section "Build / Run (npm, aus `web/`)"). Committing `web/www/` is
+  scripts; docs section "Build / Run (npm, from `web/`)"). Committing `web/www/` is
   allowed only as part of the deployment tasks.
 - `sym/` (LTspice symbol corpus) is read-only. `web/webspice-symbols/` may be changed
   only as part of a task and must be reflected in the docs.
@@ -124,6 +135,7 @@ TypeScript (`web/`):
   `docs/netlist-subset.md`) instead.
 
 ## Communication
+- Communicate with the user in the user's language (e.g. German if the user writes German).
 - Concise: what changed, why, which doc sections were updated.
 - If ambiguous, ask one specific question instead of guessing.
 - If you could not run or verify something, say so explicitly.
