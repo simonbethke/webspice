@@ -10,9 +10,6 @@ und die Task-Datei löschen. Danach beginnt der nächste Task.
 Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Pending
-- **44 — Toolbar-Component** (`tasks/44-toolbar-component.md`):
-  `ws-toolbar` (Menüleiste + Panels, `menu-action`-Events); nutzt
-  `ws-button`.
 - **45 — Canvas-Component** (`tasks/45-canvas-component.md`):
   `ws-canvas` (SVG-Host + Viewport/Pan/Zoom); `render.ts` bleibt pure,
   nur Host-Referenz wandert; `viewport.spec.ts` migriert mit.
@@ -29,6 +26,51 @@ Reihenfolge: strikt aufsteigend nach Nummer.
   freien Nummer in „Pending" aufnehmen.
 
 ## Completed
+
+### 44 — Toolbar-Component (`ws-toolbar`)
+2026-12-08 13:55 — Wiederverwendbare Stencil-Toolbar-Komponente
+(Task 44, zweiter Zerlegungsschritt): neue Komponente `ws-toolbar` in
+`web/src/components/core/ws-toolbar/` (`ws-toolbar.tsx` + `.css` +
+`.spec.ts`, `shadow: true`) mit Props `menus: ToolbarMenu[]`
+(**fertige Label-Strings** — Übersetzung bleibt beim Viewer, keine
+i18n in der Toolbar) und `escapeClose` (Gate für die Escape-Kette,
+vom Viewer via `syncEscapeTargets()` synchronisiert, analog
+`ws-dialog`); Event `menu-action` (bubbles/composed,
+`detail.action`) — Toolbar schließt das Menü selbst vor dem Dispatch.
+Öffnen/Schließen intern (`openName`-Feld + imperatives `hidden` auf
+den Panels, damit Prop-Änderungen — Sprachwechsel, Sim-Disabled —
+den Zustand erhalten): Titelklick toggelt, Klick außerhalb
+(„outside click", `composedPath()`-Check gegen Host/Shadow-Root)
+und Escape (nur bei `escapeClose`) schließen; `disabled`-Einträge
+als `disabled`-Attribut (Deklarativ, Quelle der Wahrheit) und im
+Klick geschützt. Menütitel/-einträge bleiben **rohe `<button>`**
+(Vollbreite, Hover, `font-family: inherit` — `ws-button` v1 kann
+das nicht; dokumentiert unter Button-Ausnahmen).
+- **Migration Viewer**: `schematic-viewer.tsx` — Menübar-Markup,
+  `openMenu`/`closeMenus`/`onDocClick`/`onDocKeydown` und die
+  Document-Listener entfernt; neu `buildMenus()` (Labels via `tr()`,
+  Sim-Eintrag `disabled: ast === null`), `onMenuAction` (Action-
+  Switch) und `toolbarEl.escapeClose`-Sync; `syncSimMenu()`/
+  `applyLanguage()` bauen das `menus`-Prop neu auf.
+  Menü-Styles aus `schematic-viewer.css` nach `ws-toolbar.css`
+  gewandert.
+- **Tests**: neu `ws-toolbar.spec.ts` (12 Fälle: Render,
+  Separator/Disabled, Öffnen/Wechseln/Toggle, leeres Panel,
+  Outside-Click, Escape + Gate, `menu-action`-Payload,
+  Disabled-Schutz, Prop-Change-Re-Render); `schematic-viewer.spec.ts`
+  — Helpers über den `ws-toolbar`-Shadow-Root gemoustert,
+  `WsToolbar` in der Komponentenliste, generische Toggle-/Escape-
+  Tests entfernt (in `ws-toolbar.spec`), Sim-Disabled-Test auf
+  `hasAttribute('disabled')` umgestellt, `loadAst()` mit
+  `waitForChanges()` (rAF-Queue des Prop-Rebuilds).
+  `npm run test`: 473/473 grün.
+- **GUI-Evidenz**: `web/screenshots/task44-toolbar-open-menu.jpeg`
+  (echter Browser: Titelzeile im `ws-toolbar`-Shadow-Root, „Datei"
+  geklickt → Panel offen; DOM-/a11y-verifiziert, Screenshot nicht
+  visuell prüfbar) → „Evidence (GUI acceptance)".
+- Docs: „Toolbar component (Task 44)", „Struktur", Button-Ausnahmen,
+  „Verhalten" (Menüzeile), „Dialog — Escape-Kette", „Required test
+  cases" (ab Task 44), „Evidence (GUI acceptance)", Changelog.
 
 ### 43 — Dialog-Component (`ws-dialog`)
 2026-12-08 13:33 — Wiederverwendbare Stencil-Dialog-Komponente

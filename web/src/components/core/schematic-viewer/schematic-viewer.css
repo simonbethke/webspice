@@ -16,82 +16,10 @@
   position: relative;
 }
 
-/* ---- Task 22: Menubar (docs „Menüleiste (Task 22)") ---- */
-
-.menubar {
-  display: flex;
-  padding: 0 8px;
-  border-bottom: 1px solid #332E27;
-  background: #1E1B17;
-  color: #ECE5DA;
-  font-size: 14px;
-}
-
-.menu {
-  position: relative;
-}
-
-.menu-title {
-  padding: 6px 10px;
-  font-size: 14px;
-  /* User request 2026-11-29: menu bar titles pure white */
-  color: #FFFFFF;
-  background: none;
-  border: none;
-  cursor: pointer;
-}
-
-/* Hover highlight (Task-22 addendum, user request 2026-11-28):
-   Task 26: warm copper tint instead of light green tint. */
-.menu-title:hover {
-  background: #2A251E;
-}
-
-.menu-panel {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  z-index: 20;
-  margin: 0;
-  padding: 4px 0;
-  list-style: none;
-  min-width: 180px;
-  background: #1E1B17;
-  border: 1px solid #332E27;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
-}
-
-/* Position/list styles override the UA `[hidden]` rule — explicitly: */
-.menu-panel[hidden] {
-  display: none;
-}
-
-.menu-item {
-  display: block;
-  width: 100%;
-  padding: 6px 16px;
-  font-size: 14px;
-  font-family: inherit;
-  text-align: left;
-  background: none;
-  border: none;
-  cursor: pointer;
-  /* User request 2026-11-29: pure white like the menu titles — the
-     UA button color would be `black` on the dark panel. */
-  color: #FFFFFF;
-}
-
-.menu-separator {
-  height: 1px;
-  margin: 4px 8px;
-  background: #332E27;
-}
-
-/* Hover highlight (Task-22 addendum, user request 2026-11-28):
-   Task 26: warm copper tint instead of light green tint. */
-.menu-item:hover {
-  background: #2A251E;
-}
+/* ---- Task 22/44: the menubar styles (`.menubar`, `.menu`,
+   `.menu-title`, `.menu-panel`, `.menu-item`, `.menu-separator`) live in
+   `ws-toolbar.css` (Task 44: the menu bar is the `<ws-toolbar>`
+   component). ---- */
 
 /* Status bar at the very bottom (Task-22 addendum): in the DOM after the canvas,
    therefore top edge — the bottom edge is the window edge. */

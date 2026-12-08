@@ -5,6 +5,8 @@
  * It contains typing information for all components that exist in this project.
  */
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
+import { ToolbarMenu } from "./components/core/ws-toolbar/ws-toolbar";
+export { ToolbarMenu } from "./components/core/ws-toolbar/ws-toolbar";
 export namespace Components {
     /**
      * App root element: hosts the schematic viewer.
@@ -107,6 +109,25 @@ export namespace Components {
          */
         "open": boolean;
     }
+    /**
+     * Task 44 (docs „Toolbar component (Task 44)"): reusable menu bar — the
+     * presentation and the open/close interaction (toggle, outside click,
+     * Escape) of the viewer menus. The consumer keeps the state: the menu
+     * model (labels + actions) and the action handlers. Item clicks fire
+     * `menu-action` with `detail.action`; the consumer runs the known handler.
+     */
+    interface WsToolbar {
+        /**
+          * Consumer permission gate for the Escape key (analogous to `ws-dialog.escapeClose`): the consumer syncs this to `false` while a dialog of the Escape chain is open, so the menus never react to the same Escape as a dialog. Default `true` (no dialog open).
+          * @default true
+         */
+        "escapeClose": boolean;
+        /**
+          * The menu model (titles + items). Rebuilt imperatively by the consumer (language change, item `disabled` sync); the open state survives the re-render (`openName` below).
+          * @default []
+         */
+        "menus": ToolbarMenu[];
+    }
 }
 declare global {
     /**
@@ -170,11 +191,25 @@ declare global {
         prototype: HTMLWsDialogElement;
         new (): HTMLWsDialogElement;
     };
+    /**
+     * Task 44 (docs „Toolbar component (Task 44)"): reusable menu bar — the
+     * presentation and the open/close interaction (toggle, outside click,
+     * Escape) of the viewer menus. The consumer keeps the state: the menu
+     * model (labels + actions) and the action handlers. Item clicks fire
+     * `menu-action` with `detail.action`; the consumer runs the known handler.
+     */
+    interface HTMLWsToolbarElement extends Components.WsToolbar, HTMLStencilElement {
+    }
+    var HTMLWsToolbarElement: {
+        prototype: HTMLWsToolbarElement;
+        new (): HTMLWsToolbarElement;
+    };
     interface HTMLElementTagNameMap {
         "app-root": HTMLAppRootElement;
         "schematic-viewer": HTMLSchematicViewerElement;
         "ws-button": HTMLWsButtonElement;
         "ws-dialog": HTMLWsDialogElement;
+        "ws-toolbar": HTMLWsToolbarElement;
     }
 }
 declare namespace LocalJSX {
@@ -275,6 +310,25 @@ declare namespace LocalJSX {
          */
         "open"?: boolean;
     }
+    /**
+     * Task 44 (docs „Toolbar component (Task 44)"): reusable menu bar — the
+     * presentation and the open/close interaction (toggle, outside click,
+     * Escape) of the viewer menus. The consumer keeps the state: the menu
+     * model (labels + actions) and the action handlers. Item clicks fire
+     * `menu-action` with `detail.action`; the consumer runs the known handler.
+     */
+    interface WsToolbar {
+        /**
+          * Consumer permission gate for the Escape key (analogous to `ws-dialog.escapeClose`): the consumer syncs this to `false` while a dialog of the Escape chain is open, so the menus never react to the same Escape as a dialog. Default `true` (no dialog open).
+          * @default true
+         */
+        "escapeClose"?: boolean;
+        /**
+          * The menu model (titles + items). Rebuilt imperatively by the consumer (language change, item `disabled` sync); the open state survives the re-render (`openName` below).
+          * @default []
+         */
+        "menus"?: ToolbarMenu[];
+    }
 
     interface WsButtonAttributes {
         "variant": 'primary' | 'secondary';
@@ -292,12 +346,16 @@ declare namespace LocalJSX {
         "closeLabel": string;
         "labelledby": string;
     }
+    interface WsToolbarAttributes {
+        "escapeClose": boolean;
+    }
 
     interface IntrinsicElements {
         "app-root": AppRoot;
         "schematic-viewer": SchematicViewer;
         "ws-button": Omit<WsButton, keyof WsButtonAttributes> & { [K in keyof WsButton & keyof WsButtonAttributes]?: WsButton[K] } & { [K in keyof WsButton & keyof WsButtonAttributes as `attr:${K}`]?: WsButtonAttributes[K] } & { [K in keyof WsButton & keyof WsButtonAttributes as `prop:${K}`]?: WsButton[K] };
         "ws-dialog": Omit<WsDialog, keyof WsDialogAttributes> & { [K in keyof WsDialog & keyof WsDialogAttributes]?: WsDialog[K] } & { [K in keyof WsDialog & keyof WsDialogAttributes as `attr:${K}`]?: WsDialogAttributes[K] } & { [K in keyof WsDialog & keyof WsDialogAttributes as `prop:${K}`]?: WsDialog[K] };
+        "ws-toolbar": Omit<WsToolbar, keyof WsToolbarAttributes> & { [K in keyof WsToolbar & keyof WsToolbarAttributes]?: WsToolbar[K] } & { [K in keyof WsToolbar & keyof WsToolbarAttributes as `attr:${K}`]?: WsToolbarAttributes[K] } & { [K in keyof WsToolbar & keyof WsToolbarAttributes as `prop:${K}`]?: WsToolbar[K] };
     }
 }
 export { LocalJSX as JSX };
@@ -341,6 +399,14 @@ declare module "@stencil/core" {
              * shadow root.
              */
             "ws-dialog": LocalJSX.IntrinsicElements["ws-dialog"] & JSXBase.HTMLAttributes<HTMLWsDialogElement>;
+            /**
+             * Task 44 (docs „Toolbar component (Task 44)"): reusable menu bar — the
+             * presentation and the open/close interaction (toggle, outside click,
+             * Escape) of the viewer menus. The consumer keeps the state: the menu
+             * model (labels + actions) and the action handlers. Item clicks fire
+             * `menu-action` with `detail.action`; the consumer runs the known handler.
+             */
+            "ws-toolbar": LocalJSX.IntrinsicElements["ws-toolbar"] & JSXBase.HTMLAttributes<HTMLWsToolbarElement>;
         }
     }
 }

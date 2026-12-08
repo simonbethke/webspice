@@ -1130,8 +1130,12 @@ web/
         │   ├── ws-dialog.tsx          # <ws-dialog>: shadow-DOM dialog — card/header/✕/drag/footer, props open/dialogTitle/draggable/closable/escapeClose/footer/closeLabel/labelledby, event dialog-close
         │   ├── ws-dialog.css          # shared card/header/✕ styles (deduplicated from the viewer CSS)
         │   └── ws-dialog.spec.ts      # unit tests (open/close, ✕, escape gate, drag start/clamp/reset, slots)
+        ├── ws-toolbar/                 # Task 44: reusable toolbar component (section "Toolbar component (Task 44)")
+        │   ├── ws-toolbar.tsx         # <ws-toolbar>: shadow-DOM menu bar — props menus (ToolbarMenu[]) + escapeClose, event menu-action; open/close (toggle, outside click, Escape) internal
+        │   ├── ws-toolbar.css         # menu bar styles (moved from the viewer CSS)
+        │   └── ws-toolbar.spec.ts     # unit tests (open/toggle, outside click, Escape gate, menu-action payload, separator, disabled item)
         └── schematic-viewer/
-            ├── schematic-viewer.tsx   # Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar File/Edit/View/Simulation/Help + simulation dialog (Task 33) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel, pan/zoom (free drag, Task 19; 2-finger pinch, Task 21)
+            ├── schematic-viewer.tsx   # Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar via `<ws-toolbar>` (Task 44) + simulation dialog (Task 33) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel, pan/zoom (free drag, Task 19; 2-finger pinch, Task 21)
             ├── schematic-viewer.css
             ├── schematic-viewer.spec.ts  # spec tests: free pan start/end, 1:1 pan math (Task 17, 19), pinch (Task 21), Start Experience: splash + wizard + no-file (Task 25, supersedes 23/20), menu + settings (Task 22), library window + merge + archive (Task 27), simulation menu + simulation dialog + errors (Task 33); button queries match `button` and `ws-button` (Task 42)
             ├── viewport.ts            # PURE: pan/zoom viewport math (Task 17, + pinchStep Task 21, + gridRect 2026-11-29, + visibleViewBox Task 30)
@@ -1175,8 +1179,11 @@ that replaces the standard-look `<button>` elements of `<schematic-viewer>`.
   hover highlight, `font-family: inherit`) and the 3 skip links („Später" —
   link look: no surface, underlined). The 6 `.dialog-close-x` ✕ buttons were
   replaced by `<ws-dialog closable>` (Task 43).
-  v1 has only the primary/secondary variants; the menu rework
-  (Task 44) will revisit the menu buttons.
+  v1 has only the primary/secondary variants. Task 44 decided to **keep**
+  the menu buttons as raw `<button>`s — now inside `<ws-toolbar>` (the menu
+  styling needs full-width rows, hover highlight and `font-family: inherit`,
+  which `<ws-button>` deliberately does not provide; see
+  „Toolbar component (Task 44)").
 
 ### Dialog component (Task 43): `<ws-dialog>`
 Reusable Stencil dialog component (`web/src/components/core/ws-dialog/`,
@@ -1229,12 +1236,14 @@ the Escape chain, and the close handlers.
   `@Watch('open')` resets the offset when the dialog closes, so every close
   path (✕, footer button, Escape chain) re-centres. Pointer events are handled
   on window (no pointer capture needed; jsdom-testable).
-- **Escape chain (stays in the viewer)**: the viewer registers its document
-  keydown listener in `componentWillLoad()` — before the dialog hosts exist —
-  so its handler runs before the dialog listeners on the same dispatch. If a
-  chain dialog is open it leaves the menus alone (the topmost open dialog has
-  `escapeClose = true` and fires `dialog-close`); otherwise it closes the
-  menus. Menus and dialogs never react to the same Escape.
+- **Escape chain (viewer-synced, Task 44 update)**: the menus live in
+  `<ws-toolbar>`, which handles Escape itself (document keydown in
+  `connectedCallback`), gated by its `escapeClose` prop. `syncEscapeTargets()`
+  syncs both sides: the **topmost** open chain dialog gets
+  `escapeClose = true` (it fires `dialog-close`), the toolbar gets
+  `escapeClose = false` while any chain dialog is open (so the menus never
+  react to the same Escape). The viewer itself no longer registers a document
+  keydown listener.
 - **Per-dialog styling**: the component ships the shared card/header/✕ styles
   (`ws-dialog.css`: card background `#1E1B17`, border `#332E27`, radius 8px,
   shadow, padding `16px 20px 12px`) plus the per-dialog card variants keyed
@@ -1253,10 +1262,76 @@ the Escape chain, and the close handlers.
 - The component is presentation-only: no state, no i18n, no schematic logic.
   Used by `<schematic-viewer>` only.
 
+### Toolbar component (Task 44): `<ws-toolbar>`
+Reusable Stencil toolbar component (`web/src/components/core/ws-toolbar/`,
+`shadow: true`) — the menu bar (File · Edit · View · Simulation · Help)
+extracted from `<schematic-viewer>`. The viewer keeps the state: the menu
+model (labels + actions) and the action handlers; the component owns the
+open/close state of the menus.
+
+- **Props**:
+  - `menus: ToolbarMenu[]` (default `[]`) — the menu model:
+    `{ name: string; label: string; items: ToolbarMenuItem[] }` with
+    `ToolbarMenuItem = { action?: string; label?: string; separator?: boolean;
+    disabled?: boolean }`. Labels are **already resolved** by the viewer
+    (the viewer translates — the component has no i18n; on language change
+    `applyLanguage()` rebuilds the prop, which re-renders the toolbar; the
+    open state survives because the panel visibility is imperative).
+    `separator: true` items render as `.menu-separator` rows (no button);
+    `disabled` maps to the item button's `disabled` attribute (the viewer
+    rebuilds the prop when a schematic loads/unloads — `syncSimMenu()`).
+  - `escapeClose?: boolean` (default `true`) — the viewer's Escape gate,
+    analogous to `<ws-dialog>`: `syncEscapeTargets()` sets it to `false`
+    while a chain dialog (Simulation → Export → Bibliothek → Settings → Info)
+    is open, so the menus never react to the same Escape as a dialog.
+- **Event**: `menu-action` (bubbles, composed) — fired on a click of an
+  **enabled** item, `detail: { action: string }` (the item's `action`
+  identifier, e. g. `fileOpen`, `simulateOp`); the menu closes itself
+  **before** the dispatch. The viewer maps the actions 1:1 to its existing
+  handlers (the handlers keep their logic, minus the old `closeMenus()`
+  calls).
+- **Open/close (internal)**:
+  - Title click **toggles** that menu; opening another menu closes the
+    current one (exactly one panel open, as before).
+  - Click **outside** the toolbar closes the open menu (document `click`
+    listener; the real click point is `ev.composedPath()[0]`, checked
+    against the host and its shadow root — the same retargeting-safe
+    approach as the old viewer listener).
+  - **Escape** closes the open menu, but only while `escapeClose`
+    (document `keydown` listener, registered in `connectedCallback` — the
+    toolbar is the first child of the viewer, so its listener runs before
+    the `<ws-dialog>` listeners on the same dispatch; the `escapeClose`
+    gate makes the order irrelevant anyway).
+  - Panel visibility is toggled **imperatively** (`hidden` attribute, no
+    re-render — like the old viewer implementation); the `openName` field
+    stays the source of truth so prop-change re-renders (language switch,
+    disabled sync) re-apply the same visibility.
+- **Menu buttons stay raw `<button>`s** (decision, see „Button component
+  (Task 42)" → exceptions): the menu styling needs full-width rows, hover
+  highlight and `font-family: inherit`; `<ws-button>` v1 (primary/secondary
+  variants only) does not provide these.
+- **Styles** move from `schematic-viewer.css` to `ws-toolbar.css`
+  (`.menubar`, `.menu`, `.menu-title`, `.menu-panel`, `.menu-item`,
+  `.menu-separator` + hover rules — identical values, so the look is
+  unchanged: titles/items pure white `#FFFFFF`, hover `#2A251E`, panel
+  background `#1E1B17`, border `#332E27`); plus `:host { display: block }`
+  (the host is the flex item of `.viewer`). The `.menu-panel` z-index 20
+  still participates in the viewer's stacking context (the host creates no
+  stacking context).
+- The component is presentation-only: no i18n, no schematic logic. Used by
+  `<schematic-viewer>` only. The splash stays viewer/app state (Task 43),
+  not toolbar state.
+
 ### Behavior of `<schematic-viewer>`
-- **Menu bar (Task 22, Task 33)** instead of a toolbar:
+- **Menu bar (Task 22, Task 33, Task 44)** instead of a toolbar:
   `File · Edit · View · Simulation · Help`
-  above the canvas (Simulation de „Simulation" / en „Simulate"). The dropzone (canvas as drop target) remains; the
+  above the canvas (Simulation de „Simulation" / en „Simulate"). Since
+  Task 44 the menu bar is the `<ws-toolbar>` component (see
+  „Toolbar component (Task 44)"): the viewer builds the `menus` prop
+  (`buildMenus()`, labels via `tr()`), receives `menu-action` and runs the
+  known handlers 1:1; open/close (toggle, outside click, Escape) is internal
+  to the component, Escape gated by the `escapeClose` prop that
+  `syncEscapeTargets()` syncs. The dropzone (canvas as drop target) remains; the
   visible dropzone hint line has been removed (user request 2026-11-28).
   Menu titles and entries receive a **hover highlight** (user request);
   the texts are **pure white** (`#FFFFFF`) — the titles already, and since
@@ -1281,7 +1356,9 @@ the Escape chain, and the close handlers.
     duration + „OK"; see "Behavior of `<schematic-viewer>`" →
     "Simulation dialog").
   - **Help**: „Info" → small modal window (project info).
-  - All menu texts (titles + entries) are i18n-cross-translatable (Task 31).
+  - All menu texts (titles + entries) are i18n-cross-translatable (Task 31;
+    Task 44: via the `menus` prop — `applyLanguage()` rebuilds it, because
+    `data-i18n` does not reach into the toolbar's shadow root).
 - **Language / i18n (Task 31)**: the entire UI supports **German** and
   **English**.
   - **Determination** (`resolveLanguage()` in `i18n.ts`): localStorage
@@ -2526,6 +2603,13 @@ Publishing the build output `web/www/` via GitHub Pages
     of the chain), Escape fires `dialog-close` and closes it
     (`open` → false). Note: screenshot not visually verifiable
     (no image input), verification via DOM state
+- `web/screenshots/task44-toolbar-open-menu.jpeg` — Task 44
+     (`<ws-toolbar>`): menu bar rendered by the new shared component
+     (titles Datei/Bearbeiten/Anzeige/Simulation/Hilfe inside the
+     `<ws-toolbar>` shadow root); „Datei" clicked → panel open with
+     the file entries (accessibility list under the „Datei" title,
+     browser-verified). Note: screenshot not visually verifiable
+     (no image input), verification via DOM/accessibility state
 
 ### Limitations
 - `.asy`: no `SYMKEY`-/parameter binding (window slots are all
@@ -3608,7 +3692,67 @@ max. 75 % Höhe"):**
   queued via `requestAnimationFrame`, which the jsdom `setTimeout` flush does
   not drain.
 
+**From Task 44 (`ws-toolbar`, `ws-toolbar.spec.ts`):**
+- Rendering: one `.menu-title` per menu in order; panel `data-menu-panel`
+  per menu; `separator: true` item → `.menu-separator` row (no button);
+  `disabled` item → the item button carries the `disabled` attribute;
+  empty `items` → openable empty panel.
+- Open/close: title click opens the panel (others stay hidden); clicking a
+  second title switches; clicking the open title again closes (toggle).
+- Outside click: a click outside the toolbar closes the open menu; clicks
+  inside (title/item) never close via the document listener.
+- Escape: keydown closes the open menu while `escapeClose`; with
+  `escapeClose = false` the menu stays open (viewer chain gate).
+- `menu-action`: clicking an enabled item fires the event with
+  `detail.action` = the item's action and closes the menu; a disabled item
+  fires nothing.
+- Prop change: rebuilding `menus` (new labels) re-renders the titles/items
+  and re-applies the open visibility (`openName` survives); `waitForChanges()`
+  needed (re-render queued via `requestAnimationFrame`).
+- Viewer spec (integration): `menu-action` maps 1:1 to the old handlers
+  („Open…"/„Open Symbol…" click the hidden inputs, „Settings…" opens the
+  settings window, view actions zoom, „Info" opens the info window,
+  simulate runs `.op`); the Simulation entry is `disabled` without a
+  schematic and active after `.asc` load (prop rebuild — the test awaits
+  `page.waitForChanges()`); the Escape chain (settings open + menu open:
+  first Escape closes settings, menu stays; second closes the menu) and the
+  backdrop-click-closes-menu behavior unchanged; language switch rebuilds
+  the menu labels.
+
 ### Changelog
+- 2026-12-08 - Task 44 (`ws-toolbar`): the menu bar moves out of the
+    `<schematic-viewer>` monolith into the new reusable Stencil component
+    `ws-toolbar` (`web/src/components/core/ws-toolbar/`, `shadow: true`).
+    Props: `menus: ToolbarMenu[]` (`{ name, label, items }`, items
+    `{ action?, label?, separator?, disabled? }`; labels already resolved by
+    the viewer — the component has no i18n) and `escapeClose` (default true;
+    the viewer's Escape-chain gate, synced by `syncEscapeTargets()` — false
+    while a chain dialog is open). Event `menu-action` (bubbles, composed)
+    with `detail.action`; the menu closes itself before the dispatch.
+    Open/close is internal: title click toggles (one panel at a time),
+    click outside closes (`composedPath()` check), Escape closes (gated);
+    panel visibility stays imperative (`hidden` attribute, `openName` field),
+    so prop-change re-renders (language switch via `applyLanguage()`,
+    `syncSimMenu()` after schematic load) re-apply the same state. The
+    menu styles (`.menubar`, `.menu`, `.menu-title`, `.menu-panel`,
+    `.menu-item`, `.menu-separator` + hover) move from
+    `schematic-viewer.css` to `ws-toolbar.css` (values unchanged). The menu
+    buttons stay raw `<button>`s (full-width rows/hover/`font-family:
+    inherit` — `<ws-button>` v1 does not provide them). Removed from the
+    viewer: the menubar markup, `openMenu`/`closeMenus`/`onDocClick`/
+    `onDocKeydown`, the document click + keydown listeners (incl.
+    `componentWillLoad`), `menubarEl`, `simMenuBtnEl`; the viewer adds
+    `buildMenus()`, `onMenuAction` (1:1 mapping to the existing handlers —
+    the handlers drop their `closeMenus()` calls) and rebuilds the `menus`
+    prop in `applyLanguage()`/`syncSimMenu()`; `syncEscapeTargets()` also
+    syncs the toolbar gate. The splash stays viewer/app state. Tests: new
+    `ws-toolbar.spec.ts` (open/toggle, outside click, Escape gate,
+    `menu-action` payload, separator, disabled item, prop-change re-render);
+    the viewer spec keeps the integration parts (action → handler wiring,
+    Escape chain, backdrop click, language switch, Simulation disabled
+    state) with the menu helpers re-routed through the toolbar's shadow root.
+    GUI evidence: screenshot in `web/screenshots/` (see
+    „Evidence (GUI acceptance)").
 - 2026-12-08 - Task 43 (`ws-dialog`): new reusable Stencil dialog component
     (`web/src/components/core/ws-dialog/`, `shadow: true`; presentation +
     interaction only — the viewer keeps state: which dialog is open, Escape

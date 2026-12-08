@@ -66,6 +66,7 @@ import * as wasmApi from '../../../wasm';
 import { SchematicViewer } from './schematic-viewer';
 import { WsButton } from '../ws-button/ws-button';
 import { WsDialog } from '../ws-dialog/ws-dialog';
+import { WsToolbar } from '../ws-toolbar/ws-toolbar';
 
 /** State + private handlers of <schematic-viewer> (Task 17/19/21). */
 interface Viewer {
@@ -126,7 +127,7 @@ function pointer(opts: {
 
 async function page(): Promise<SpecPage> {
   return newSpecPage({
-    components: [SchematicViewer, WsButton, WsDialog],
+    components: [SchematicViewer, WsButton, WsDialog, WsToolbar],
     html: `<schematic-viewer></schematic-viewer>`,
   });
 }
@@ -1810,16 +1811,30 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
  * Task 22: menu bar + settings window
  * ------------------------------------------------------------------ */
 
-/** Menu bar (Task 22, `.menubar`). */
+/** Toolbar host inside the viewer shadow root (Task 44). */
+function toolbarOf(p: SpecPage): HTMLElement {
+  const host = shadowOf(p).querySelector<HTMLElement>('ws-toolbar');
+  if (host === null) throw new Error('`ws-toolbar` host not found');
+  return host;
+}
+
+/** Toolbar shadow root (menus live there since Task 44). */
+function toolbarRoot(p: SpecPage): ShadowRoot {
+  const root = toolbarOf(p).shadowRoot;
+  if (root === null) throw new Error('`ws-toolbar` shadow root not found');
+  return root;
+}
+
+/** Menu bar (Task 22, `.menubar` — inside the toolbar since Task 44). */
 function menubarOf(p: SpecPage): HTMLElement {
-  const bar = shadowOf(p).querySelector<HTMLElement>('.menubar');
+  const bar = toolbarRoot(p).querySelector<HTMLElement>('.menubar');
   if (bar === null) throw new Error('menubar (`.menubar`) not found');
   return bar;
 }
 
 /** Menu panel by name (`data-menu-panel` = file/edit/view/help). */
 function menuPanelOf(p: SpecPage, name: string): HTMLElement {
-  const panel = shadowOf(p).querySelector<HTMLElement>(
+  const panel = toolbarRoot(p).querySelector<HTMLElement>(
     `.menubar [data-menu-panel="${name}"]`
   );
   if (panel === null) throw new Error(`menu panel "${name}" not found`);
@@ -2035,21 +2050,6 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     expect(labels).toEqual(['Info']);
   });
 
-  it('title click toggles the menu (open → closed → open)', async () => {
-    const p = await page();
-    await flush();
-    const title = menuTitleOf(p, 'file');
-    title.click();
-    await flush();
-    expect(menuPanelOf(p, 'file').hidden).toBe(false);
-    title.click();
-    await flush();
-    expect(menuPanelOf(p, 'file').hidden).toBe(true);
-    title.click();
-    await flush();
-    expect(menuPanelOf(p, 'file').hidden).toBe(false);
-  });
-
   it('click outside the menubar (.canvas) closes the open menu', async () => {
     const p = await page();
     await flush();
@@ -2062,17 +2062,6 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     await flush();
     expect(menuPanelOf(p, 'file').hidden).toBe(true);
     // Canvas stays interactive (not modal).
-  });
-
-  it('Escape closes the open menu', async () => {
-    const p = await page();
-    await flush();
-    menuTitleOf(p, 'view').click();
-    await flush();
-    expect(menuPanelOf(p, 'view').hidden).toBe(false);
-    pressEscape();
-    await flush();
-    expect(menuPanelOf(p, 'view').hidden).toBe(true);
   });
 
   it('"Open…" clicks the hidden `.asc` input and closes the menu', async () => {
@@ -4107,9 +4096,12 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     };
   }
 
-  /** Load the current `simState.ast` as `.asc` (mock `parseAsc`). */
+  /** Load the current `simState.ast` as `.asc` (mock `parseAsc`).
+   *  `waitForChanges` drains the rAF-queued re-render after the
+   *  menus-prop rebuild (plain `flush()` does not drain rAF). */
   async function loadAst(p: SpecPage): Promise<void> {
     await loadFileOf(p)(fileLike('referenz.asc', 'inhalts-irrelevant (Mock)'));
+    await p.waitForChanges();
     await flush();
   }
 
@@ -4215,9 +4207,11 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     await seedReferenceLibrary();
     const p = await page();
     await flush();
-    expect(simEntryOf(p).disabled).toBe(true);
+    // Declarative state: the item carries the `disabled` attribute
+    // (the mock DOM does not reflect a `disabled` property).
+    expect(simEntryOf(p).hasAttribute('disabled')).toBe(true);
     await loadAst(p);
-    expect(simEntryOf(p).disabled).toBe(false);
+    expect(simEntryOf(p).hasAttribute('disabled')).toBe(false);
   });
 
   it('reference result (open dialog since 2026-12-07): no `[data-sim-table]`, duration line + "OK" visible; netlist `V1 1 0 5\nR1 1 0 1k\n.op` to rgspice', async () => {

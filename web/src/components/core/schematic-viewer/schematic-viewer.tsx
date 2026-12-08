@@ -61,6 +61,7 @@ import {
   visibleViewBox,
   zoomTarget,
 } from './viewport';
+import { ToolbarMenu } from '../ws-toolbar/ws-toolbar';
 
 /**
  * `window.showDirectoryPicker()` (File System Access API; Chromium —
@@ -94,6 +95,17 @@ type DialogEl = HTMLElement & {
   dialogTitle?: string;
   escapeClose: boolean;
   closeLabel?: string;
+};
+
+/**
+ * Task 44: `<ws-toolbar>` host — the Stencil props the viewer uses
+ * (docs „Toolbar component (Task 44)"): `menus` (the menu model, rebuilt
+ * imperatively on language change / schematic load) and `escapeClose`
+ * (the Escape-chain gate, synced by `syncEscapeTargets()`).
+ */
+type ToolbarEl = HTMLElement & {
+  menus: ToolbarMenu[];
+  escapeClose: boolean;
 };
 
 /**
@@ -259,8 +271,10 @@ export class SchematicViewer {
   private wizardZipInputEl: HTMLInputElement | null = null;
   /** „keine Datei geladen" watermark on the canvas (Task 25). */
   private noFileEl: HTMLElement | null = null;
-  /** Menubar (Task 22, `.menubar`): carrier of the 4 menu panels. */
-  private menubarEl: HTMLElement | null = null;
+  /** Menu bar (Task 44, `<ws-toolbar>`): menu model + open/close live in
+   *  the component; the viewer receives `menu-action` (docs
+   *  „Toolbar component (Task 44)"). */
+  private toolbarEl: ToolbarEl | null = null;
   /** Settings window (Task 22, `data-settings`), imperative via `open` (Task 43). */
   private settingsEl: DialogEl | null = null;
   /** Status line of the „Bibliothek" section (Task 22, `data-settings-status`). */
@@ -331,8 +345,6 @@ export class SchematicViewer {
   private simNets: Nets | null = null;
   /** Last `.op` result of the loaded plan (`null` → labels `???`, no hints). */
   private simResult: SimulationResult | null = null;
-  /** „`.op`-Analyse starten" (Task 33): `disabled` until a schematic is loaded. */
-  private simMenuBtnEl: HTMLButtonElement | null = null;
   /** Export window (Task 36, `data-export`), imperative via `open` (Task 43). */
   private exportEl: DialogEl | null = null;
   /** Category list of the export window (Task 36, `[data-export-list]`). */
@@ -550,17 +562,6 @@ export class SchematicViewer {
     }
   }
 
-  componentWillLoad(): void {
-    // Task 43 (docs „Dialog component (Task 43)" → Escape): the keydown
-    // listener must be registered **before** the `<ws-dialog>` hosts
-    // connect (each dialog listens for Escape on `document` itself).
-    // Same-target dispatch runs listeners in registration order, so the
-    // chain check below must see the dialogs still open — otherwise the
-    // dialog would close first and the menu would react to the same
-    // Escape.
-    document.addEventListener('keydown', this.onDocKeydown);
-  }
-
   componentDidLoad(): void {
     const root = this.el.shadowRoot;
     if (root === null) return;
@@ -586,7 +587,7 @@ export class SchematicViewer {
     this.wizardStartBtnEl = root.querySelector('[data-wizard-start]') as ButtonRef | null;
     this.wizardZipInputEl = root.querySelector('input[data-wizard-zip]') as HTMLInputElement | null;
     this.noFileEl = root.querySelector('.no-file');
-    this.menubarEl = root.querySelector('.menubar');
+    this.toolbarEl = root.querySelector('ws-toolbar') as ToolbarEl | null;
     this.settingsEl = root.querySelector('[data-settings]') as DialogEl | null;
     this.settingsStatusEl = root.querySelector('[data-settings-status]');
     this.languageSelectEl = root.querySelector(
@@ -618,10 +619,6 @@ export class SchematicViewer {
       | ButtonRef
       | null;
     this.syncSimMenu();
-    // Task 22 (docs „Menüleiste"): click outside close — document
-    // listener, removed again on detach. (The keydown listener is
-    // registered earlier — see `componentWillLoad`.)
-    document.addEventListener('click', this.onDocClick);
     // Task 30: reset grid bounds on window resize/rotation.
     window.addEventListener('resize', this.onWindowResize);
     // Task 31: apply the resolved language (select sync + dynamic texts).
@@ -630,8 +627,6 @@ export class SchematicViewer {
   }
 
   componentWillUnmount(): void {
-    document.removeEventListener('click', this.onDocClick);
-    document.removeEventListener('keydown', this.onDocKeydown);
     window.removeEventListener('resize', this.onWindowResize);
     // 2026-12-07: stop the simulation live-timer interval.
     this.stopSimTimer();
@@ -740,6 +735,12 @@ export class SchematicViewer {
     // Task 43: dialog titles + ✕ labels (the dialog hosts carry no
     // `data-i18n` — that would destroy their slotted content).
     this.syncDialogTexts();
+    // Task 44: menu labels (the toolbar has its own shadow root —
+    // `data-i18n` does not reach it; rebuilding the `menus` prop
+    // re-renders the toolbar, the open state survives).
+    if (this.toolbarEl !== null) {
+      this.toolbarEl.menus = this.buildMenus();
+    }
     // Task 36: re-render the open export window (labels/counters) in the
     // new language — existing checkbox selection is preserved.
     if (this.exportEl !== null && this.exportEl.open) {
@@ -793,7 +794,9 @@ export class SchematicViewer {
    * dialog of the Escape chain (Simulation → Export → Bibliothek →
    * Settings → Info) reports a consumed Escape (`dialog-close`); the
    * splash and the wizard never participate. Called after every
-   * open/close of a chain dialog.
+   * open/close of a chain dialog. Task 44: additionally the `<ws-toolbar>`
+   * gate — while any chain dialog is open the menus never react to the
+   * same Escape (docs „Dialog component (Task 43)" → Escape chain).
    */
   private syncEscapeTargets(): void {
     const chain: DialogEl[] = [];
@@ -809,6 +812,9 @@ export class SchematicViewer {
     const topmost = chain.find((el) => el.open) ?? null;
     for (const el of chain) {
       el.escapeClose = el === topmost;
+    }
+    if (this.toolbarEl !== null) {
+      this.toolbarEl.escapeClose = topmost === null;
     }
   }
 
@@ -1209,71 +1215,102 @@ export class SchematicViewer {
   };
 
   /* ------------------------------------------------------------------ *
-   * Menubar + Settings/Info windows (Task 22)
+   * Menubar (Task 44: `<ws-toolbar>`) + Settings/Info windows (Task 22)
    * ------------------------------------------------------------------ */
 
   /**
-   * Toggle menu `name` (file/edit/view/help): already open →
-   * close; otherwise open and close all other menus. Not
-   * modal — the canvas stays usable (docs „Menüleiste (Task 22)").
+   * Task 44 (docs „Toolbar component (Task 44)"): the menu model for
+   * `<ws-toolbar>` — labels resolved via `tr()` (the component has no
+   * i18n; on language change the viewer rebuilds this prop), actions as
+   * string identifiers for the `menu-action` event. The Simulation entry
+   * is `disabled` until a schematic is loaded (`syncSimMenu()` rebuilds
+   * the prop after load).
    */
-  private openMenu(name: string): void {
-    const bar = this.menubarEl;
-    if (bar === null) return;
-    const panels = Array.from(bar.querySelectorAll<HTMLElement>('[data-menu-panel]'));
-    const own = panels.find((el) => el.getAttribute('data-menu-panel') === name);
-    if (own === undefined || own === null) return;
-    const willOpen = own.hidden;
-    for (const panel of panels) {
-      panel.hidden = !(panel === own && willOpen);
-    }
-  }
-
-  /** Close all open menus (click outside / after a menu action). */
-  private closeMenus(): void {
-    const bar = this.menubarEl;
-    if (bar === null) return;
-    for (const panel of Array.from(bar.querySelectorAll<HTMLElement>('[data-menu-panel]'))) {
-      panel.hidden = true;
-    }
+  private buildMenus(): ToolbarMenu[] {
+    return [
+      {
+        name: 'file',
+        label: this.tr('menuFile'),
+        items: [
+          { action: 'fileOpen', label: this.tr('menuOpen') },
+          { action: 'fileOpenSymbol', label: this.tr('menuOpenSymbol') },
+          { separator: true },
+          { action: 'fileLibrary', label: this.tr('menuLibrary') },
+          { action: 'fileSettings', label: this.tr('menuSettings') },
+        ],
+      },
+      // Placeholder (Task 22, docs „Edit"): no entries yet.
+      { name: 'edit', label: this.tr('menuEdit'), items: [] },
+      {
+        name: 'view',
+        label: this.tr('menuView'),
+        items: [
+          { action: 'viewZoomIn', label: this.tr('menuZoomIn') },
+          { action: 'viewZoomOut', label: this.tr('menuZoomOut') },
+          { action: 'viewReset', label: this.tr('menuReset') },
+          { action: 'viewFit', label: this.tr('menuFit') },
+        ],
+      },
+      {
+        name: 'simulate',
+        label: this.tr('menuSimulation'),
+        items: [
+          {
+            action: 'simulateOp',
+            label: this.tr('menuSimulateOp'),
+            disabled: this.ast === null,
+          },
+        ],
+      },
+      {
+        name: 'help',
+        label: this.tr('menuHelp'),
+        items: [{ action: 'helpInfo', label: this.tr('menuInfo') }],
+      },
+    ];
   }
 
   /**
-   * Click outside the menubar → close the open menu (Task 22).
-   * On the `document` listener `ev.target` is *retargeted* by the
-   * shadow DOM (host element), not the real click point:
-   * that one is at `composedPath()[0]` — which is therefore checked.
+   * Task 44: `menu-action` from `<ws-toolbar>` — the known action runs
+   * 1:1 (the handler logic stays here; the toolbar closes the menu
+   * itself before the dispatch).
    */
-  private onDocClick = (ev: Event): void => {
-    const bar = this.menubarEl;
-    if (bar === null) return;
-    const first = ev.composedPath()[0];
-    if (first instanceof Node && bar.contains(first)) {
-      return;
+  private onMenuAction = (ev: Event): void => {
+    const detail = (ev as CustomEvent).detail as { action?: string } | undefined;
+    switch (detail?.action) {
+      case 'fileOpen':
+        this.onFileOpen();
+        break;
+      case 'fileOpenSymbol':
+        this.onFileOpenSymbol();
+        break;
+      case 'fileLibrary':
+        this.onFileLibrary();
+        break;
+      case 'fileSettings':
+        this.onFileSettings();
+        break;
+      case 'viewZoomIn':
+        this.onViewZoomIn();
+        break;
+      case 'viewZoomOut':
+        this.onViewZoomOut();
+        break;
+      case 'viewReset':
+        this.onViewReset();
+        break;
+      case 'viewFit':
+        this.onViewFit();
+        break;
+      case 'simulateOp':
+        void this.onSimulateOp();
+        break;
+      case 'helpInfo':
+        this.onHelpInfo();
+        break;
+      default:
+        break;
     }
-    this.closeMenus();
-  };
-
-  /**
-   * Escape (Task 22, Task 27, Task 33, Task 36, Task 43): simulation →
-   * export → library → Settings → Info → menu — in this priority (the
-   * export and library windows can sit above an open Settings). The
-   * dialog itself reports a consumed Escape via `dialog-close` (gated by
-   * `escapeClose`, synced by `syncEscapeTargets()`); this handler (registered
-   * before the dialog hosts — see `componentWillLoad`) only keeps the menu
-   * from reacting to the same Escape.
-   */
-  private onDocKeydown = (ev: Event): void => {
-    if ((ev as Event & { key?: string }).key !== 'Escape') return;
-    const chainOpen = [
-      this.simEl,
-      this.exportEl,
-      this.libraryEl,
-      this.settingsEl,
-      this.infoEl,
-    ].some((el) => el !== null && el.open);
-    if (chainOpen) return;
-    this.closeMenus();
   };
 
   /**
@@ -1289,55 +1326,46 @@ export class SchematicViewer {
   /** „Open…" (File menu): hidden `.asc` `<input>` (existing `onFileChange` path). */
   private onFileOpen = (): void => {
     if (this.ascInputEl !== null) this.ascInputEl.click();
-    this.closeMenus();
   }
 
   /** „Open Symbol…" (File menu): hidden `.asy` `<input>` (existing `loadAsyFile` path). */
   private onFileOpenSymbol = (): void => {
     if (this.asyInputEl !== null) this.asyInputEl.click();
-    this.closeMenus();
   }
 
   /** „Settings…" (File menu): open the Settings window. */
   private onFileSettings = (): void => {
     this.openSettings();
-    this.closeMenus();
   }
 
   /** „Bibliothek…" (File menu, Task 27): open the library window. */
   private onFileLibrary = (): void => {
-    this.closeMenus();
     void this.openLibrary();
   }
 
   /** „Hinein zoomen" (View menu, replaces the old zoom button `+`). */
   private onViewZoomIn = (): void => {
     this.zoomCenter(1.25);
-    this.closeMenus();
   }
 
   /** „Heraus zoomen" (View menu, replaces the old zoom button `−`). */
   private onViewZoomOut = (): void => {
     this.zoomCenter(1 / 1.25);
-    this.closeMenus();
   }
 
   /** „1:1" (View menu). */
   private onViewReset = (): void => {
     this.resetView(1);
-    this.closeMenus();
   }
 
   /** „An Fenster anpassen" (View menu, replaces the old zoom button `Fit`). */
   private onViewFit = (): void => {
     this.fitView();
-    this.closeMenus();
   }
 
   /** „Info" (Help menu): small window with project info. */
   private onHelpInfo = (): void => {
     this.openInfo();
-    this.closeMenus();
   }
 
   /* ------------------------------------------------------------------ *
@@ -1346,11 +1374,14 @@ export class SchematicViewer {
 
   /**
    * Menu entry enabled exactly when a schematic is loaded (Task 33;
-   * imperative — the viewer does not re-render, docs „Menüleiste").
+   * Task 44: the `disabled` flag lives in the `menus` prop — rebuilding
+   * it re-renders the toolbar; imperative, the viewer itself does not
+   * re-render, docs „Menüleiste").
    */
   private syncSimMenu(): void {
-    const btn = this.simMenuBtnEl;
-    if (btn !== null) btn.disabled = this.ast === null;
+    if (this.toolbarEl !== null) {
+      this.toolbarEl.menus = this.buildMenus();
+    }
   }
 
   /**
@@ -1366,7 +1397,6 @@ export class SchematicViewer {
    * „Ergebnis-Darstellung auf dem Plan").
    */
   private onSimulateOp = async (): Promise<void> => {
-    this.closeMenus();
     const ast = this.ast;
     if (ast === null) return;
     // Models from the library (IDB `models` store) → inline expansion of
@@ -2706,188 +2736,14 @@ export class SchematicViewer {
   render() {
     return (
       <div class="viewer">
-        {/* Menubar (Task 22, docs „Menüleiste (Task 22)"):
-            File · Edit · View · Help — not modal, toggled imperatively
-            via `hidden` (no @State). */}
-        <div class="menubar">
-          <div class="menu">
-            <button
-              type="button"
-              class="menu-title"
-              onClick={() => {
-                this.openMenu('file');
-              }}
-              data-i18n="menuFile"
-            >
-              {this.tr('menuFile')}
-            </button>
-            <ul class="menu-panel" data-menu-panel="file" hidden>
-              <li>
-                <button
-                  type="button"
-                  class="menu-item"
-                  data-i18n="menuOpen"
-                  onClick={this.onFileOpen}
-                >
-                  {this.tr('menuOpen')}
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  class="menu-item"
-                  data-i18n="menuOpenSymbol"
-                  onClick={this.onFileOpenSymbol}
-                >
-                  {this.tr('menuOpenSymbol')}
-                </button>
-              </li>
-              <li class="menu-separator" aria-hidden="true"></li>
-              <li>
-                <button
-                  type="button"
-                  class="menu-item"
-                  data-i18n="menuLibrary"
-                  onClick={this.onFileLibrary}
-                >
-                  {this.tr('menuLibrary')}
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  class="menu-item"
-                  data-i18n="menuSettings"
-                  onClick={this.onFileSettings}
-                >
-                  {this.tr('menuSettings')}
-                </button>
-              </li>
-            </ul>
-          </div>
-          <div class="menu">
-            <button
-              type="button"
-              class="menu-title"
-              onClick={() => {
-                this.openMenu('edit');
-              }}
-              data-i18n="menuEdit"
-            >
-              {this.tr('menuEdit')}
-            </button>
-            {/* Placeholder (Task 22, docs „Edit"): no entries yet. */}
-            <ul class="menu-panel" data-menu-panel="edit" hidden></ul>
-          </div>
-          <div class="menu">
-            <button
-              type="button"
-              class="menu-title"
-              onClick={() => {
-                this.openMenu('view');
-              }}
-              data-i18n="menuView"
-            >
-              {this.tr('menuView')}
-            </button>
-            <ul class="menu-panel" data-menu-panel="view" hidden>
-              <li>
-                <button
-                  type="button"
-                  class="menu-item"
-                  data-i18n="menuZoomIn"
-                  onClick={this.onViewZoomIn}
-                >
-                  {this.tr('menuZoomIn')}
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  class="menu-item"
-                  data-i18n="menuZoomOut"
-                  onClick={this.onViewZoomOut}
-                >
-                  {this.tr('menuZoomOut')}
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  class="menu-item"
-                  data-i18n="menuReset"
-                  onClick={this.onViewReset}
-                >
-                  {this.tr('menuReset')}
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  class="menu-item"
-                  data-i18n="menuFit"
-                  onClick={this.onViewFit}
-                >
-                  {this.tr('menuFit')}
-                </button>
-              </li>
-            </ul>
-          </div>
-          {/* Simulation menu (Task 33, docs „Simulation (Task 33)"):
-              „`.op`-Analyse starten" — only active with a loaded schematic. */}
-          <div class="menu">
-            <button
-              type="button"
-              class="menu-title"
-              onClick={() => {
-                this.openMenu('simulate');
-              }}
-              data-i18n="menuSimulation"
-            >
-              {this.tr('menuSimulation')}
-            </button>
-            <ul class="menu-panel" data-menu-panel="simulate" hidden>
-              <li>
-                <button
-                  type="button"
-                  class="menu-item"
-                  data-i18n="menuSimulateOp"
-                  ref={(el) => {
-                    this.simMenuBtnEl = el;
-                  }}
-                  disabled={this.ast === null}
-                  onClick={this.onSimulateOp}
-                >
-                  {this.tr('menuSimulateOp')}
-                </button>
-              </li>
-            </ul>
-          </div>
-          <div class="menu">
-            <button
-              type="button"
-              class="menu-title"
-              onClick={() => {
-                this.openMenu('help');
-              }}
-              data-i18n="menuHelp"
-            >
-              {this.tr('menuHelp')}
-            </button>
-            <ul class="menu-panel" data-menu-panel="help" hidden>
-              <li>
-                <button
-                  type="button"
-                  class="menu-item"
-                  data-i18n="menuInfo"
-                  onClick={this.onHelpInfo}
-                >
-                  {this.tr('menuInfo')}
-                </button>
-              </li>
-            </ul>
-          </div>
-        </div>
+        {/* Menubar (Task 44, docs „Toolbar component (Task 44)"): the menus
+            live in `<ws-toolbar>` — open/close (toggle, outside click,
+            Escape) is internal to the component; the viewer receives
+            `menu-action` and runs the known handlers 1:1. */}
+        <ws-toolbar
+          menus={this.buildMenus()}
+          on-menu-action={this.onMenuAction}
+        />
         {/* Hidden file inputs (Task 22): „Open…" (`.asc`),
             „Open Symbol…" (`.asy`) — existing `onFileChange`-/
             `loadFile`-/`loadAsyFile` paths; „Datei importieren…"
