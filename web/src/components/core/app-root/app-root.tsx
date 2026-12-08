@@ -115,7 +115,7 @@ type CanvasEl = HTMLElement & {
 };
 
 /**
- * Schematic viewer: load a `.asc` file (picker/drag & drop), parse via WASM,
+ * Application root: load a `.asc` file (picker/drag & drop), parse via WASM,
  * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
  * library entry with the same base name (higher priority) and thus
  * resolve real symbol geometries instead of placeholder boxes (docs
@@ -130,11 +130,11 @@ type CanvasEl = HTMLElement & {
  * the last successful rendering visible on errors.
  */
 @Component({
-  tag: 'schematic-viewer',
-  styleUrl: 'schematic-viewer.css',
+  tag: 'app-root',
+  styleUrl: 'app-root.css',
   shadow: true,
 })
-export class SchematicViewer {
+export class AppRoot {
   @Element() el!: HTMLElement;
 
   /**
@@ -298,8 +298,8 @@ export class SchematicViewer {
   /**
    * „OK" footer button of the simulation dialog (2026-12-07,
    * `[data-sim-ok]`): hidden while the run is going, shown (and the
-   * duration line added) when the run finishes (docs „Verhalten
-   * `<schematic-viewer>`" → „Simulations-Dialog").
+   * duration line added) when the run finishes (docs „Behavior of
+   * `<app-root>`" → „Simulations-Dialog").
    */
   private simOkEl: HTMLElement | null = null;
   /**
@@ -341,7 +341,7 @@ export class SchematicViewer {
   private async startLibrary(): Promise<void> {
     try {
       await this.reloadLibrary();
-      // Initial state (docs „Verhalten"): library label resp.
+      // Initial state (docs „Behavior of `<app-root>`"): library label resp.
       // „keine Symbol-Bibliothek" (empty DB is not an error state).
       this.setStatus(this.libraryTail() + this.resolutionTail());
       // Start experience (Task 25, docs „Start-Erlebnis (Task 25)"): splash
@@ -469,7 +469,7 @@ export class SchematicViewer {
   }
 
   /**
-   * Library label for the status line (docs „Verhalten" + „UI"):
+   * Library label for the status line (docs „Behavior of `<app-root>`" + „UI"):
    * `Bibliothek: <source> · <n> Symbole` resp. `keine Symbol-Bibliothek`
    * when none imported. `<n>` = library size (union of all
    * stored symbols, Task 27 — `meta.parsed` only counted the
@@ -1362,7 +1362,7 @@ export class SchematicViewer {
    * live timer + indeterminate bar); the dialog stays open at the end
    * with the duration line and the „OK" button, carrying any
    * error/warning content directly — never an uncaught exception
-   * (docs „Verhalten `<schematic-viewer>`" → „Simulations-Dialog",
+   * (docs „Behavior of `<app-root>`" → „Simulations-Dialog",
    * „Ergebnis-Darstellung auf dem Plan").
    */
   private onSimulateOp = async (): Promise<void> => {
@@ -1526,8 +1526,8 @@ export class SchematicViewer {
    * `finishSimRun()`. 2026-12-07 (User-Request „Ergebnis statt
    * Netlist"): a successful run shows the LTspice-style operating-point
    * report (`[data-sim-report]`, V/I lines from the `SimulationResult`;
-   * replaces the earlier netlist box — docs „Verhalten
-   * `<schematic-viewer>`" → „Simulations-Dialog").
+   * replaces the earlier netlist box — docs „Behavior of
+   * `<app-root>`" → „Simulations-Dialog").
    */
   private showSimResult(result: SimulationResult): void {
     this.simResult = result;
@@ -2825,8 +2825,8 @@ export class SchematicViewer {
               </ws-button>
             </div>
         </ws-dialog>
-        {/* Simulation dialog (Task 33, docs „Verhalten
-            <schematic-viewer>" → „Simulations-Dialog"): opens with the
+        {/* Simulation dialog (Task 33, docs „Behavior of
+            <app-root>" → „Simulations-Dialog"): opens with the
             run (running state: timer + bar), stays open at the end with
             the duration line + „OK" (2026-12-07, User-Request). Task-28
             conventions (header + drag + ✕, footer, Escape;

@@ -17,19 +17,19 @@ export const config: Config = {
     {
       name: 'debug-ids',
       resolveId(source: string, importer?: string) {
-        if (source.includes('app') || source.includes('schematic-viewer')) {
+        if (source.includes('app') || source.includes('app-root')) {
           console.error('DBG RESOLVE src=', JSON.stringify(source), 'importer=', importer || '-');
         }
         return null;
       },
       load(id: string) {
-        if (id.includes('app.tsx') || id.includes('schematic-viewer.tsx')) {
+        if (id.includes('app-root.tsx')) {
           console.error('DBG LOAD id=', JSON.stringify(id));
         }
         return null;
       },
       transform(code: string, id: string) {
-        if (id.includes('app.tsx') || id.includes('schematic-viewer.tsx')) {
+        if (id.includes('app-root.tsx')) {
           console.error('DBG CODE ' + id + ' [len=' + String(code.length) + ']\n' + String(code).slice(0, 300) + '\n<<<END>>>');
         }
         return null;

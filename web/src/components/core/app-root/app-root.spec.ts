@@ -1,7 +1,7 @@
 /**
- * Specification for <schematic-viewer> — Task 25 (start experience: splash
+ * Specification for <app-root> — Task 25 (start experience: splash
  * + setup wizard + no-file; replaces Task 23) + Task 22 (menubar +
- * Settings window), belonging to `schematic-viewer.tsx`.
+ * Settings window), belonging to `app-root.tsx`.
  *
  * The pan/zoom viewport (free drag, pinch, zoom, plan grid) lives in
  * `<ws-canvas>` since Task 45 — its tests are in
@@ -56,13 +56,13 @@ import {
   loadLibrary,
 } from '../../../symbol-library/idb';
 import * as wasmApi from '../../../wasm';
-import { SchematicViewer } from './schematic-viewer';
+import { AppRoot } from './app-root';
 import { WsButton } from '../ws-button/ws-button';
 import { WsCanvas } from '../ws-canvas/ws-canvas';
 import { WsDialog } from '../ws-dialog/ws-dialog';
 import { WsToolbar } from '../ws-toolbar/ws-toolbar';
 
-/** State + private handlers of <schematic-viewer> (private, typed here). */
+/** State + private handlers of <app-root> (private, typed here). */
 interface Viewer {
   /** Bugfix 2026-12-04: symbol resolution status (private, typed here). */
   ast: Schematic | null;
@@ -97,8 +97,8 @@ function canvasShadowOf(page: SpecPage): ShadowRoot {
 
 async function page(): Promise<SpecPage> {
   return newSpecPage({
-    components: [SchematicViewer, WsButton, WsCanvas, WsDialog, WsToolbar],
-    html: `<schematic-viewer></schematic-viewer>`,
+    components: [AppRoot, WsButton, WsCanvas, WsDialog, WsToolbar],
+    html: `<app-root></app-root>`,
   });
 }
 
@@ -713,7 +713,7 @@ function metaFor(
  */
 let currentPicker: DirHandleFake | null = null;
 
-describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + No-File)', () => {
+describe('<app-root> Task 25: start experience (Splash + Setup Wizard + No-File)', () => {
   const win = window as Window & {
     showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
   };
@@ -1545,7 +1545,7 @@ function viewer22(p: SpecPage): {
   };
 }
 
-describe('<schematic-viewer> Task 22: menubar + settings window', () => {
+describe('<app-root> Task 22: menubar + settings window', () => {
   const win = window as Window & {
     showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
   };
@@ -2188,7 +2188,7 @@ function archiveJsonV2(
   });
 }
 
-describe('<schematic-viewer> Task 27: library browser + merge import + library export', () => {
+describe('<app-root> Task 27: library browser + merge import + library export', () => {
   const win = window as Window & {
     showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
   };
@@ -2926,7 +2926,7 @@ async function openInfoViaMenu(p: SpecPage): Promise<void> {
   await flush();
 }
 
-describe('<schematic-viewer> Task 28: dialog header (drag + ✕)', () => {
+describe('<app-root> Task 28: dialog header (drag + ✕)', () => {
   const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
 
   beforeAll((): void => {
@@ -3165,7 +3165,7 @@ describe('<schematic-viewer> Task 28: dialog header (drag + ✕)', () => {
   });
 });
 
-describe('<schematic-viewer> since Task 31: i18n (German + English)', () => {
+describe('<app-root> since Task 31: i18n (German + English)', () => {
   const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
   const prevStorage = (globalThis as unknown as { localStorage?: unknown }).localStorage;
 
@@ -3602,7 +3602,7 @@ describe('<schematic-viewer> since Task 31: i18n (German + English)', () => {
  * Task 33: Simulation (`.op` analysis via `rgspice`, WASM `simulateOp`)
  * ------------------------------------------------------------------ */
 
-describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice)', () => {
+describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () => {
   const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
 
   /** Library entry with pins + optional `SpiceLine` (keys lowercased). */
@@ -4428,7 +4428,7 @@ async function openSettings(p: SpecPage): Promise<void> {
   await flush();
 }
 
-describe('<schematic-viewer> since Task 36: import/export UX (progress + export window)', () => {
+describe('<app-root> since Task 36: import/export UX (progress + export window)', () => {
   const win = window as Window & {
     showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
   };

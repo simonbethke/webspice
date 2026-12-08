@@ -13,12 +13,7 @@ export { RenderConfig } from "./render/render";
 export { ToolbarMenu } from "./components/core/ws-toolbar/ws-toolbar";
 export namespace Components {
     /**
-     * App root element: hosts the schematic viewer.
-     */
-    interface AppRoot {
-    }
-    /**
-     * Schematic viewer: load a `.asc` file (picker/drag & drop), parse via WASM,
+     * Application root: load a `.asc` file (picker/drag & drop), parse via WASM,
      * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
      * library entry with the same base name (higher priority) and thus
      * resolve real symbol geometries instead of placeholder boxes (docs
@@ -31,7 +26,7 @@ export namespace Components {
      * into the `<svg>` (Stencil only patches declarative VNodes); this keeps
      * the last successful rendering visible on errors.
      */
-    interface SchematicViewer {
+    interface AppRoot {
     }
     /**
      * Task 42 (docs „Button component (Task 42)"): reusable button. The label
@@ -47,7 +42,7 @@ export namespace Components {
          */
         "disabled": boolean;
         /**
-          * A11y: forward the focus to the inner button (the host is not natively focusable). `<schematic-viewer>` focuses the splash CTA and the wizard CTAs through it. `async` per the Stencil requirement for external `@Method`s; the name intentionally shadows the native `focus()` — that is the point (docs „Button component (Task 42)").
+          * A11y: forward the focus to the inner button (the host is not natively focusable). `<app-root>` focuses the splash CTA and the wizard CTAs through it. `async` per the Stencil requirement for external `@Method`s; the name intentionally shadows the native `focus()` — that is the point (docs „Button component (Task 42)").
          */
         "focus": () => Promise<void>;
         /**
@@ -68,7 +63,7 @@ export namespace Components {
     /**
      * `<ws-canvas>` (docs „Canvas component (Task 45)"): the drawing area —
      * SVG host + pan/zoom viewport + plan grid, extracted from
-     * `<schematic-viewer>`. The component does **not** render autonomously:
+     * `<app-root>`. The component does **not** render autonomously:
      * `requestRender()` runs the pure `renderSchematic()` imperatively on its
      * own shadow SVG; the props `ast`/`renderConfig` trigger it via `@Watch`.
      * Like the former viewer, no `@State`: a re-render would remove the
@@ -184,16 +179,7 @@ export namespace Components {
 }
 declare global {
     /**
-     * App root element: hosts the schematic viewer.
-     */
-    interface HTMLAppRootElement extends Components.AppRoot, HTMLStencilElement {
-    }
-    var HTMLAppRootElement: {
-        prototype: HTMLAppRootElement;
-        new (): HTMLAppRootElement;
-    };
-    /**
-     * Schematic viewer: load a `.asc` file (picker/drag & drop), parse via WASM,
+     * Application root: load a `.asc` file (picker/drag & drop), parse via WASM,
      * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
      * library entry with the same base name (higher priority) and thus
      * resolve real symbol geometries instead of placeholder boxes (docs
@@ -206,11 +192,11 @@ declare global {
      * into the `<svg>` (Stencil only patches declarative VNodes); this keeps
      * the last successful rendering visible on errors.
      */
-    interface HTMLSchematicViewerElement extends Components.SchematicViewer, HTMLStencilElement {
+    interface HTMLAppRootElement extends Components.AppRoot, HTMLStencilElement {
     }
-    var HTMLSchematicViewerElement: {
-        prototype: HTMLSchematicViewerElement;
-        new (): HTMLSchematicViewerElement;
+    var HTMLAppRootElement: {
+        prototype: HTMLAppRootElement;
+        new (): HTMLAppRootElement;
     };
     /**
      * Task 42 (docs „Button component (Task 42)"): reusable button. The label
@@ -221,7 +207,7 @@ declare global {
      */
     interface HTMLWsButtonElement extends Omit<Components.WsButton, "focus">, HTMLStencilElement {
         /**
-          * A11y: forward the focus to the inner button (the host is not natively focusable). `<schematic-viewer>` focuses the splash CTA and the wizard CTAs through it. `async` per the Stencil requirement for external `@Method`s; the name intentionally shadows the native `focus()` — that is the point (docs „Button component (Task 42)").
+          * A11y: forward the focus to the inner button (the host is not natively focusable). `<app-root>` focuses the splash CTA and the wizard CTAs through it. `async` per the Stencil requirement for external `@Method`s; the name intentionally shadows the native `focus()` — that is the point (docs „Button component (Task 42)").
          */
         "focus": () => Promise<void>;
     }
@@ -232,7 +218,7 @@ declare global {
     /**
      * `<ws-canvas>` (docs „Canvas component (Task 45)"): the drawing area —
      * SVG host + pan/zoom viewport + plan grid, extracted from
-     * `<schematic-viewer>`. The component does **not** render autonomously:
+     * `<app-root>`. The component does **not** render autonomously:
      * `requestRender()` runs the pure `renderSchematic()` imperatively on its
      * own shadow SVG; the props `ast`/`renderConfig` trigger it via `@Watch`.
      * Like the former viewer, no `@State`: a re-render would remove the
@@ -275,7 +261,6 @@ declare global {
     };
     interface HTMLElementTagNameMap {
         "app-root": HTMLAppRootElement;
-        "schematic-viewer": HTMLSchematicViewerElement;
         "ws-button": HTMLWsButtonElement;
         "ws-canvas": HTMLWsCanvasElement;
         "ws-dialog": HTMLWsDialogElement;
@@ -284,12 +269,7 @@ declare global {
 }
 declare namespace LocalJSX {
     /**
-     * App root element: hosts the schematic viewer.
-     */
-    interface AppRoot {
-    }
-    /**
-     * Schematic viewer: load a `.asc` file (picker/drag & drop), parse via WASM,
+     * Application root: load a `.asc` file (picker/drag & drop), parse via WASM,
      * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
      * library entry with the same base name (higher priority) and thus
      * resolve real symbol geometries instead of placeholder boxes (docs
@@ -302,7 +282,7 @@ declare namespace LocalJSX {
      * into the `<svg>` (Stencil only patches declarative VNodes); this keeps
      * the last successful rendering visible on errors.
      */
-    interface SchematicViewer {
+    interface AppRoot {
     }
     /**
      * Task 42 (docs „Button component (Task 42)"): reusable button. The label
@@ -335,7 +315,7 @@ declare namespace LocalJSX {
     /**
      * `<ws-canvas>` (docs „Canvas component (Task 45)"): the drawing area —
      * SVG host + pan/zoom viewport + plan grid, extracted from
-     * `<schematic-viewer>`. The component does **not** render autonomously:
+     * `<app-root>`. The component does **not** render autonomously:
      * `requestRender()` runs the pure `renderSchematic()` imperatively on its
      * own shadow SVG; the props `ast`/`renderConfig` trigger it via `@Watch`.
      * Like the former viewer, no `@State`: a re-render would remove the
@@ -447,7 +427,6 @@ declare namespace LocalJSX {
 
     interface IntrinsicElements {
         "app-root": AppRoot;
-        "schematic-viewer": SchematicViewer;
         "ws-button": Omit<WsButton, keyof WsButtonAttributes> & { [K in keyof WsButton & keyof WsButtonAttributes]?: WsButton[K] } & { [K in keyof WsButton & keyof WsButtonAttributes as `attr:${K}`]?: WsButtonAttributes[K] } & { [K in keyof WsButton & keyof WsButtonAttributes as `prop:${K}`]?: WsButton[K] };
         "ws-canvas": WsCanvas;
         "ws-dialog": Omit<WsDialog, keyof WsDialogAttributes> & { [K in keyof WsDialog & keyof WsDialogAttributes]?: WsDialog[K] } & { [K in keyof WsDialog & keyof WsDialogAttributes as `attr:${K}`]?: WsDialogAttributes[K] } & { [K in keyof WsDialog & keyof WsDialogAttributes as `prop:${K}`]?: WsDialog[K] };
@@ -459,11 +438,7 @@ declare module "@stencil/core" {
     export namespace JSX {
         interface IntrinsicElements {
             /**
-             * App root element: hosts the schematic viewer.
-             */
-            "app-root": LocalJSX.IntrinsicElements["app-root"] & JSXBase.HTMLAttributes<HTMLAppRootElement>;
-            /**
-             * Schematic viewer: load a `.asc` file (picker/drag & drop), parse via WASM,
+             * Application root: load a `.asc` file (picker/drag & drop), parse via WASM,
              * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
              * library entry with the same base name (higher priority) and thus
              * resolve real symbol geometries instead of placeholder boxes (docs
@@ -476,7 +451,7 @@ declare module "@stencil/core" {
              * into the `<svg>` (Stencil only patches declarative VNodes); this keeps
              * the last successful rendering visible on errors.
              */
-            "schematic-viewer": LocalJSX.IntrinsicElements["schematic-viewer"] & JSXBase.HTMLAttributes<HTMLSchematicViewerElement>;
+            "app-root": LocalJSX.IntrinsicElements["app-root"] & JSXBase.HTMLAttributes<HTMLAppRootElement>;
             /**
              * Task 42 (docs „Button component (Task 42)"): reusable button. The label
              * is light-DOM content projected through a `<slot>` inside the inner
@@ -488,7 +463,7 @@ declare module "@stencil/core" {
             /**
              * `<ws-canvas>` (docs „Canvas component (Task 45)"): the drawing area —
              * SVG host + pan/zoom viewport + plan grid, extracted from
-             * `<schematic-viewer>`. The component does **not** render autonomously:
+             * `<app-root>`. The component does **not** render autonomously:
              * `requestRender()` runs the pure `renderSchematic()` imperatively on its
              * own shadow SVG; the props `ast`/`renderConfig` trigger it via `@Watch`.
              * Like the former viewer, no `@State`: a re-render would remove the

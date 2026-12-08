@@ -17,7 +17,7 @@ import {
 /**
  * `<ws-canvas>` (docs „Canvas component (Task 45)"): the drawing area —
  * SVG host + pan/zoom viewport + plan grid, extracted from
- * `<schematic-viewer>`. The component does **not** render autonomously:
+ * `<app-root>`. The component does **not** render autonomously:
  * `requestRender()` runs the pure `renderSchematic()` imperatively on its
  * own shadow SVG; the props `ast`/`renderConfig` trigger it via `@Watch`.
  *

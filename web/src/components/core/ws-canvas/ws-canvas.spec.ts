@@ -1,6 +1,6 @@
 /**
  * Specification for <ws-canvas> — the drawing area extracted from
- * `<schematic-viewer>` (docs „Canvas component (Task 45)"): SVG host +
+ * `<app-root>` (docs „Canvas component (Task 45)"): SVG host +
  * pan/zoom viewport + plan grid.
  *
  * Covered Required-Test-Cases (docs „Required test cases" → „From

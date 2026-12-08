@@ -3,7 +3,7 @@
    Per-dialog card variants are keyed by the host attribute
    `data-variant` (the card lives in this shadow root, so the consumer
    cannot style it directly); host-level styles (z-index, the opaque
-   splash background) stay in `schematic-viewer.css`. */
+   splash background) stay in `app-root.css`. */
 
 :host {
   display: none;

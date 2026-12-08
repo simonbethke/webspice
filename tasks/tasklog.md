@@ -10,11 +10,6 @@ und die Task-Datei löschen. Danach beginnt der nächste Task.
 Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Pending
-- **46 — Application-Root** (`tasks/46-application-root.md`):
-  `app-root` orchestriert Toolbar + Canvas + Dialoge, rendert Statusbar,
-  stellt die Engine (`ensureWasm`) bereit; `schematic-viewer` entfällt.
-  Reihenfolge 43→44→45→46 bewusst: isoliert zuerst, Monolith-Kern
-  (Canvas) vor der Orchestrierung.
 
 ## Backlog
 - GitHub Action Build+Deploy bei Push (ultimativ) (`tasks/backlog-github-action.md`)
@@ -23,6 +18,50 @@ Reihenfolge: strikt aufsteigend nach Nummer.
   freien Nummer in „Pending" aufnehmen.
 
 ## Completed
+
+### 46 — Application-Root (`app-root`)
+2026-12-08 15:05 — `app-root` wird zur eigentlichen Application:
+Monolith `<schematic-viewer>` per `git mv` nach
+`web/src/components/core/app-root/` umbenannt (Tag `schematic-viewer`
+→ `app-root`, Klasse `SchematicViewer` → `AppRoot`, Dateien
+`app-root.tsx/.css/.spec.ts`); die triviale Hülle `web/src/app.tsx`
+(einziger Inhalt war `<schematic-viewer>`) ist gelöscht —
+`index.html` mountet `<app-root>` unverändert.
+- **Entscheidung: Rename statt dünner Kompatibilitätshülle** — nach
+  Tasks 42–45 ist der Monolith bereits die Application (Komposition
+  aus `<ws-toolbar>` + `<ws-canvas>` + `<ws-dialog>`-Instanzen +
+  Statusbar + Engine + Zustandslogik); eine zweite Schicht wäre
+  reine Indirektion, ein externer Consumer des
+  `schematic-viewer`-Tags existiert nicht. Engine
+  (`ensureWasm()`/`simulateOpCollect`), Statusbar, i18n/`applyLanguage`
+  und Splash-Steuerung waren bereits im Monolith und ziehen mit
+  (keine separate Extraktion nötig).
+- **Angleichungen**: `index.ts` exportiert nur noch `AppRoot`
+  (zuvor `AppRoot` aus `app.tsx` + `SchematicViewer`);
+  `stencil.config.debug.ts`-Chunk-Filter
+  auf `app-root`; Kommentar-Referenzen in `i18n.ts`, `ws-button.tsx`,
+  `ws-canvas.tsx/.spec.ts`, `ws-dialog.css` auf `<app-root>`/
+  `app-root.css`; Spec-Datei: Import, `html: '<app-root>'`,
+  7 `describe`-Blöcke umbenannt. `components.d.ts` + `www/` per
+  `stencil build` regeneriert (nur die bekannten „reserved public
+  name"-Warnungen).
+- **Tests**: `npm run test` 490/490 grün (alle Suites, inkl.
+  `app-root.spec.ts` unter neuem Tag); `deploy.spec.ts` grün;
+  Rust unverändert (clippy/fmt/test sauber).
+- **GUI-Evidenz**: `web/screenshots/task46-app-root-splash.png`
+  (App-Start, Splash + Wizard), `task46-app-root-app.png`
+  (Gesamt-App nach „Später": Menüleiste + Canvas + Statusbar),
+  `task46-app-root-schematic.png` (`jtk3.asc` per Drop auf den
+  Canvas: Status „… wires: 619, flags: 42 … symbols: 192 …",
+  2397 SVG-Knoten, keine Console-Fehler). DOM-verifiziert
+  (Screenshot nicht visuell prüfbar, kein Bild-Input). Hinweis
+  hell+dunkel: App hat seit Task 26 nur das dunkle Theme — nur dunkle
+  Screenshots, User-Entscheidung 2026-12-08.
+- **Docs**: „Structure" final (app-root als erster
+  components/core-Eintrag, `app.tsx` entfernt), Abschnitt
+  „Behavior of `<schematic-viewer>`" → „Behavior of `<app-root>`",
+  Cross-Refs + „Required test cases" (Spec-Dateiname) aktualisiert,
+  Changelog + „Evidence (GUI acceptance)" ergänzt.
 
 ### 45 — Canvas-Component (`ws-canvas`)
 2026-12-08 14:54 — Wiederverwendbare Stencil-Canvas-Komponente

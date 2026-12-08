@@ -249,7 +249,7 @@ what is described in this section applies.
   (e.g. `SYMBOL Misc\\triode`; single backslash or `/` also possible),
   while library lookups point to the basename (`triode`). All
   lookups — grid points/unconnected pins/schematic body (`render.ts`),
-  viewer resolution status (`schematic-viewer.tsx`), netlist (`netlist.ts`) —
+  viewer resolution status (`app-root.tsx`), netlist (`netlist.ts`) —
   therefore search by the **last path segment** (after `\` or `/`),
   case-insensitive (helper `symbolLookupKey` in `render.ts`); if the
   last segment is empty, the full trimmed name is used. The **display**
@@ -441,7 +441,7 @@ what is described in this section applies.
    needed). The grid thus covers the **entire** visible
    canvas area in every aspect ratio.
    Like the canvas background color it is a theme value of the
-   component (`schematic-viewer.tsx`), **not** a RenderConfig value
+   component (`app-root.tsx`), **not** a RenderConfig value
    (no render.ts code path, `render.ts` stays pure).
 - **Unconnected pins (Task 11):** toggle `markUnconnectedPins` —
    filled circles (radius 2) in `unconnectedPinColor` at every pin endpoint of a
@@ -661,7 +661,7 @@ the WASM export, which executes the local crate `rgspice`.
   first error as a string (like all WASM `Err`s); `simulate_op_collect`
   (Task 40, used by the UI) throws a JS array of all collected
   `Display` strings — the UI lists them (see "Behavior of
-  `<schematic-viewer>`" → "Simulation dialog").
+  `<app-root>`" → "Simulation dialog").
 
 ### Result Display on the Schematic (2026-12-06, user request)
 The `.op` result **no longer** appears as a table in the
@@ -1079,8 +1079,10 @@ Language convention: code (comments, test descriptions, error messages)
 is English; this documentation remains German (Task 41).
 
 Stencil v4 + TypeScript in `web/`; build output `web/www/`
-(GH-Pages-ready, Task 12). `index.html` mounts `<app-root>`, which carries
-the `<schematic-viewer>` element; rendering runs through the pure function
+(GH-Pages-ready, Task 12). `index.html` mounts `<app-root>` — the
+application root (Task 46) directly orchestrates `<ws-toolbar>`,
+`<ws-canvas>`, the `<ws-dialog>` instances and the status bar;
+rendering runs through the pure function
 `renderSchematic(ast, host, symbols?, config?)` (SVG DOM, testable without
 a browser; theme/typography/toggles from `render-config.json`, see
 "Render configuration" under "Symbol Rendering (.asy)").
@@ -1096,7 +1098,6 @@ web/
 ├── splash/                             # splash hero image splash.png (Task 25; 1600×800, 2:1, final image; see "Start Experience")
 ├── webspice-symbols/                   # local import source (untracked, gitignored; see "User Symbol Library (Web)")
 └── src/
-    ├── app.tsx                         # <app-root> → <schematic-viewer>
     ├── wasm.ts                         # lazy WASM loader (once, cached; Task 33: + `simulateOp()`; Task 40: + `simulateOpCollect()`)
     ├── i18n.ts                         # Task 31: i18n (de/en) — translation table, `resolveLanguage()`/`setLanguage()`, locale mapping, plural helper, `{key}` formatter
     ├── types/ast.ts                    # TS interfaces = JSON contract (section "WASM / Web-Export")
@@ -1122,6 +1123,10 @@ web/
     │   ├── render.ts                   # PURE: AST → SVG DOM (Task 27: + `renderSymbolPreview()`)
     │   └── render.spec.ts              # jsdom unit tests (incl. `renderSymbolPreview`, Task 27)
     └── components/core/
+        ├── app-root/                   # Task 46: application root `<app-root>` (section "Behavior of `<app-root>`") — orchestrates ws-toolbar + ws-canvas + ws-dialog instances + status bar; engine (ensureWasm/simulateOpCollect), state, i18n, splash/wizard
+        │   ├── app-root.tsx           # <app-root> (renamed from <schematic-viewer>, Task 46): Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar via `<ws-toolbar>` (Task 44) + simulation dialog (Task 33) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel; drawing area (SVG host, pan/zoom) via `<ws-canvas>` (Task 45)
+        │   ├── app-root.css
+        │   └── app-root.spec.ts       # spec tests: Start Experience: splash + wizard + no-file (Task 25, supersedes 23/20), menu + settings (Task 22), library window + merge + archive (Task 27), simulation menu + simulation dialog + errors (Task 33); button queries match `button` and `ws-button` (Task 42); pan/zoom/pinch/plan-grid tests moved to `ws-canvas.spec.ts` (Task 45)
         ├── ws-button/                  # Task 42: reusable button component (section "Button component (Task 42)")
         │   ├── ws-button.tsx          # <ws-button>: shadow-DOM button — variants primary/secondary, label via slot, props disabled/title/type, focus() forwarding, programmatic-click guard while disabled
         │   ├── ws-button.css          # base + variant styles (deduplicated from the viewer CSS)
@@ -1140,15 +1145,11 @@ web/
         │   ├── viewport.ts            # PURE: pan/zoom viewport math (Task 17, + pinchStep Task 21, + gridRect 2026-11-29, + visibleViewBox Task 30) — moved here from schematic-viewer/ (Task 45), unchanged
         │   ├── viewport.spec.ts       # unit tests: pan delta, zoom anchor, fit (Task 17), pinchStep (Task 21), gridRect (user request 2026-11-29), visibleViewBox (Task 30)
         │   └── ws-canvas.spec.ts      # unit tests: host rendering via `ast` prop, transform preserved on requestRender, zoom clamping, free pan, pinch, plan grid, events (Task 45)
-        └── schematic-viewer/
-            ├── schematic-viewer.tsx   # Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar via `<ws-toolbar>` (Task 44) + simulation dialog (Task 33) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel; drawing area (SVG host, pan/zoom) via `<ws-canvas>` (Task 45)
-            ├── schematic-viewer.css
-            └── schematic-viewer.spec.ts  # spec tests: Start Experience: splash + wizard + no-file (Task 25, supersedes 23/20), menu + settings (Task 22), library window + merge + archive (Task 27), simulation menu + simulation dialog + errors (Task 33); button queries match `button` and `ws-button` (Task 42); pan/zoom/pinch/plan-grid tests moved to `ws-canvas.spec.ts` (Task 45)
 ```
 
 ### Button component (Task 42): `<ws-button>`
 Reusable Stencil button (`web/src/components/core/ws-button/`, `shadow: true`)
-that replaces the standard-look `<button>` elements of `<schematic-viewer>`.
+that replaces the standard-look `<button>` elements of `<app-root>`.
 
 - **Props**: `variant?: 'primary' | 'secondary'` (default `'secondary'`; the
   inner `<button>` carries the class `btn-primary` / `btn-secondary`),
@@ -1157,7 +1158,7 @@ that replaces the standard-look `<button>` elements of `<schematic-viewer>`.
   `<slot>` inside the inner button; `data-i18n` on the host keeps working —
   `applyLanguage()` replaces the slot content with the translated text node.
 - **Styles** live in `ws-button.css` (deduplicated from
-  `schematic-viewer.css`): base `padding: 6px 12px`, `font-size: 14px`,
+  `app-root.css`): base `padding: 6px 12px`, `font-size: 14px`,
   `border: 1px solid #332E27`, `border-radius: 6px`; secondary
   `background: #1E1B17; color: #ECE5DA`; primary
   `background: #E18D1A; border-color: #B97413; color: #1A130B`, and the
@@ -1256,7 +1257,7 @@ the Escape chain, and the close handlers.
   `splash` 720 + radius 12 + padding 0 + overflow hidden — the card lives in
   the component shadow root, so the viewer cannot style it directly).
   Host-level styles (z-index: splash 10, settings/info 30, others 40; the
-  opaque splash background `#141210`) stay in `schematic-viewer.css` and
+  opaque splash background `#141210`) stay in `app-root.css` and
   target the host via its classes (`ws-dialog.splash-overlay { … }` —
   element+class specificity beats the component's `:host` rules).
 - **Splash**: the splash overlay is a `ws-dialog` without header, ✕, and footer
@@ -1264,12 +1265,12 @@ the Escape chain, and the close handlers.
   `aria-labelledby` pointing at the internal hero heading) is kept by the
   viewer via the `labelledby` prop.
 - The component is presentation-only: no state, no i18n, no schematic logic.
-  Used by `<schematic-viewer>` only.
+  Used by `<app-root>` only.
 
 ### Toolbar component (Task 44): `<ws-toolbar>`
 Reusable Stencil toolbar component (`web/src/components/core/ws-toolbar/`,
 `shadow: true`) — the menu bar (File · Edit · View · Simulation · Help)
-extracted from `<schematic-viewer>`. The viewer keeps the state: the menu
+extracted from `<app-root>`. The viewer keeps the state: the menu
 model (labels + actions) and the action handlers; the component owns the
 open/close state of the menus.
 
@@ -1314,7 +1315,7 @@ open/close state of the menus.
   (Task 42)" → exceptions): the menu styling needs full-width rows, hover
   highlight and `font-family: inherit`; `<ws-button>` v1 (primary/secondary
   variants only) does not provide these.
-- **Styles** move from `schematic-viewer.css` to `ws-toolbar.css`
+- **Styles** move from `app-root.css` to `ws-toolbar.css`
   (`.menubar`, `.menu`, `.menu-title`, `.menu-panel`, `.menu-item`,
   `.menu-separator` + hover rules — identical values, so the look is
   unchanged: titles/items pure white `#FFFFFF`, hover `#2A251E`, panel
@@ -1323,12 +1324,12 @@ open/close state of the menus.
   still participates in the viewer's stacking context (the host creates no
   stacking context).
 - The component is presentation-only: no i18n, no schematic logic. Used by
-  `<schematic-viewer>` only. The splash stays viewer/app state (Task 43),
+  `<app-root>` only. The splash stays viewer/app state (Task 43),
   not toolbar state.
 
 ### Canvas component (Task 45): `<ws-canvas>`
 Reusable Stencil canvas component (`web/src/components/core/ws-canvas/`,
-`shadow: true`) — the drawing area extracted from `<schematic-viewer>`:
+`shadow: true`) — the drawing area extracted from `<app-root>`:
 the SVG host, the pan/zoom viewport and the plan grid. The component does
 **not** render autonomously: it exposes imperative rendering — the pure
 `renderSchematic()` from `render.ts` (unchanged) runs on its own shadow
@@ -1390,7 +1391,7 @@ SVG; only the host reference moves from viewer to canvas.
   `componentWillUnmount`) recomputes the bounds — no re-render.
 - **Styles**: `ws-canvas.css` — `:host { display: block; width: 100%;
   height: 100% }` (the host is the filling child of the viewer's `.canvas`
-  div) + the `svg`/`svg.panning` rules moved from `schematic-viewer.css`
+  div) + the `svg`/`svg.panning` rules moved from `app-root.css`
   (values unchanged: `display:block`, 100 %×100 %, `touch-action:none`,
   `cursor:grab`, `user-select:none`; `svg.panning { cursor:grabbing }`).
   The viewer's remaining SVG (the library preview) keeps the declarations
@@ -1407,9 +1408,9 @@ SVG; only the host reference moves from viewer to canvas.
   so the viewer does **not** consume `canvas-zoom` in v1 — the event is
   the hook for future status feedback.
 - The component holds no schematic/model data (the viewer keeps the AST and
-  passes it via props) and no i18n. Used by `<schematic-viewer>` only.
+  passes it via props) and no i18n. Used by `<app-root>` only.
 
-### Behavior of `<schematic-viewer>`
+### Behavior of `<app-root>`
 - **Menu bar (Task 22, Task 33, Task 44)** instead of a toolbar:
   `File · Edit · View · Simulation · Help`
   above the canvas (Simulation de „Simulation" / en „Simulate"). Since
@@ -1440,7 +1441,7 @@ SVG; only the host reference moves from viewer to canvas.
     `generateNetlist()` (see "Simulation (Task 33)" → "Netlist-Generator")
     → WASM `simulateOpCollect()` (Task 40, rgspice R10) →
     simulation dialog (opens when the run starts, remains at the end with
-    duration + „OK"; see "Behavior of `<schematic-viewer>`" →
+    duration + „OK"; see "Behavior of `<app-root>`" →
     "Simulation dialog").
   - **Help**: „Info" → small modal window (project info).
   - All menu texts (titles + entries) are i18n-cross-translatable (Task 31;
@@ -1826,7 +1827,7 @@ SVG; only the host reference moves from viewer to canvas.
 
 ### Theme (Task 26): dark copper/amber theme
 - **Scope (user request „Alles komplett dunkel"):** the entire
-  `<schematic-viewer>` frontend — menu bar, hover, status line,
+  `<app-root>` frontend — menu bar, hover, status line,
   canvas (dark margins), no-file notice, error panel, splash
   overlay/card, wizard, settings, info window; plus the
   document page (`web/index.html` body styles) and the
@@ -1855,7 +1856,7 @@ SVG; only the host reference moves from viewer to canvas.
   (light text on dark canvas; previously `#000000`); all other
   config values and the rendering mapping remain unchanged —
   see "Render configuration".
-- Implemented in `schematic-viewer.css` (all surfaces/buttons/overlays mentioned above) — no new dependencies, no
+- Implemented in `app-root.css` (all surfaces/buttons/overlays mentioned above) — no new dependencies, no
   `any`; `render.ts` stays pure.
 ### User Symbol Library (Web, Task 15; Models: Task 32)
 
@@ -2053,7 +2054,7 @@ uncaught exception.
   conventions: header + ✕ + drag, footer, Escape, theme; **backdrop click does not close**;
   `role="dialog"` a11y pattern like settings; sits **above** the
   settings window, `z-index:40`; Escape chain see "Behavior of
-  `<schematic-viewer>`" → library window). Content: one line per
+  `<app-root>`" → library window). Content: one line per
   **category**
   (checkbox, **checked by default** + label + counter `N Symbole ·
   M Modelle`):
@@ -2723,6 +2724,24 @@ Publishing the build output `web/www/` via GitHub Pages
      schematic zoomed to k = 1.5625 (`transform: translate(-630
      -50.0625) scale(1.5625)`, two `zoomIn()` calls): grid + plan carry
      the same transform (grid follows the plan)
+- `web/screenshots/task46-app-root-splash.png` — Task 46 (`<app-root>`):
+     app start in the renamed component — splash overlay open (hero +
+     „webspice" + CTAs), wizard on top (empty IDB), status
+     „keine Symbol-Bibliothek"; DOM-verified (`[data-splash]` visible,
+     no console errors). Note: the task acceptance asked for a light +
+     dark screenshot pair, but the app has only the dark theme (Task 26,
+     no light variant, no toggle) — dark only, user decision 2026-12-08
+- `web/screenshots/task46-app-root-app.png` — Task 46: the overall app
+     after „Später" (start experience ended): menu bar (via
+     `<ws-toolbar>`), empty canvas with no-file watermark, status bar at
+     the very bottom; splash + wizard hidden (DOM-verified)
+- `web/screenshots/task46-app-root-schematic.png` — Task 46: `jtk3.asc`
+     dropped onto the canvas → rendered inside `<ws-canvas>`; status
+     „jtk3.asc · 40791 bytes · Parse: 91 ms · wires: 619, flags: 42 …
+     symbols: 192 … Symbole: 0/192 · keine Symbol-Bibliothek" (no
+     library imported → placeholders), 2397 SVG nodes, no console
+     errors. Note: screenshots not visually verifiable (no image
+     input), verification via DOM state
 
 ### Limitations
 - `.asy`: no `SYMKEY`-/parameter binding (window slots are all
@@ -2955,7 +2974,7 @@ Publishing the build output `web/www/` via GitHub Pages
 - Grid point size: new config `gridPointSize` default `6` (previously
   hardcoded `3`); junction squares `6`×`6`, position `p.x-3`/`p.y-3`
 - Viewer: `user-select: none` (no text selection during pan/zoom;
-  `schematic-viewer.css`)
+  `app-root.css`)
 - GUI: `web/screenshots/ltspice-fidelity2.png` — `jtk3.asc` (D1/D2/
   C30/`INPUT1`), comparison with the `image.png` reference: black
   InstName/Value, smaller `.asc` TEXT sizes (13.3 instead of 37.3),
@@ -2984,7 +3003,7 @@ Publishing the build output `web/www/` via GitHub Pages
 - Build: `web/www/` contains no `.asy` files and no symbol directory
   after `npm run build`
 
-**From Task 17 (Pan/Zoom viewport, `viewport.spec.ts` + `schematic-viewer.spec.ts`)**
+**From Task 17 (Pan/Zoom viewport, `viewport.spec.ts` + `app-root.spec.ts`)**
 - Pan delta: `panDelta(dxp,dyPx,pxPerUnit)` = Δt in viewBox units;
   100 px drag → ~100 px content movement on screen at every k
   (scale-independent, task regression)
@@ -2993,7 +3012,7 @@ Publishing the build output `web/www/` via GitHub Pages
 - Fit/center: `fitZoom(vb,box)` = `min(vb.w/cw, vb.h/ch)`;
   `centerContent(vbCx,vbCy,k,ccx,ccy)` maps the content center onto the
   viewBox center
-- Free pan start/end (spec tests `schematic-viewer.spec.ts`,
+- Free pan start/end (spec tests `app-root.spec.ts`,
   Task 19 — replaces the former space-gating block):
   - Mouse `pointerdown` (button 0, **no** space) → pan starts
     (`panning` class set, `lastClient` set)
@@ -3011,7 +3030,7 @@ Publishing the build output `web/www/` via GitHub Pages
      portrait element → visible height grows, width unchanged
      (centered offset); landscape → the reverse; 0×0/non-finite
      element size → fallback `vb` unchanged (no NaN);
-   - Schematic grid integration (Task 30, `schematic-viewer.spec.ts`):
+   - Schematic grid integration (Task 30, `app-root.spec.ts`):
      stubbed `getBoundingClientRect()` — portrait element
      (300×500, viewBox 100×100, k=1, t=0) → grid height ≈ 250
      (letterbox, instead of 150); jsdom 0×0 fallback → 150×150
@@ -3055,7 +3074,7 @@ Publishing the build output `web/www/` via GitHub Pages
   determines the bounds (as for `CIRCLE`), not the arc points
 
 **From Task 25 (Start Experience: Splash + Wizard + No-File,
-`schematic-viewer.spec.ts`)** — replaces the Task-23 block (import
+`app-root.spec.ts`)** — replaces the Task-23 block (import
 semantics unchanged, trigger/display/error model new):
 - (a) Empty library DB → **Splash and Wizard** visible (wizard at
   step 1) with app name, claim, hero `<img>` (relative path
@@ -3118,7 +3137,7 @@ semantics unchanged, trigger/display/error model new):
   all overlays on success.
 
 **From Task 21 (Pinch zoom)** — 2-finger gesture, mathematics in
-`viewport.spec.ts` (pure) + pointer sequences in `schematic-viewer.spec.ts`:
+`viewport.spec.ts` (pure) + pointer sequences in `app-root.spec.ts`:
 - `viewport.spec.ts` / `pinchStep(t, k0, prevMid, mid, k1)`:
   - (a) Anchor invariance: when `mid === prevMid`, `(mid−t)/k` stays
     constant across the zoom step (zoom keeps the midpoint fixed —
@@ -3132,7 +3151,7 @@ semantics unchanged, trigger/display/error model new):
     anchor drift under clamping);
   - (e) Degenerate inputs: non-finite values → `clampK`
     normalizes, no NaN in the result.
-- `schematic-viewer.spec.ts` (synthetic `pointerType: 'touch'`
+- `app-root.spec.ts` (synthetic `pointerType: 'touch'`
   events, stable `pointerId`s):
   - (a) two `pointerdown` → `pointermove` of both fingers (distance
     100→200) → `k` doubles (±tolerance), `transform` on
@@ -3148,7 +3167,7 @@ semantics unchanged, trigger/display/error model new):
   - (f) existing one-finger pan tests (Tasks 17/19) and
     start-experience tests (Task 25) stay green.
 
-**From Task 22 (Menu bar + Settings, `schematic-viewer.spec.ts`)** —
+**From Task 22 (Menu bar + Settings, `app-root.spec.ts`)** —
 menu and settings logic:
 - (a) „File" open (click) shows the File menu (`hidden=false`,
   entries „Open…"/„Open Symbol…"/„Settings…" visible); click
@@ -3172,7 +3191,7 @@ menu and settings logic:
   highlight is pure CSS (no DOM test).
 
 **From Task 27 (Library window + merge + archive,
-`schematic-viewer.spec.ts` / `symbol-library.spec.ts` /
+`app-root.spec.ts` / `symbol-library.spec.ts` /
 `archive.spec.ts` / `render.spec.ts`):**
 - Merge (`symbol-library.spec.ts`): import A, then B (shared
   name) → union; the overwritten entry carries B's
@@ -3190,7 +3209,7 @@ menu and settings logic:
   present (type), texts without rotation (no rotation transform),
   viewBox = geometry BBox ± 10 px, without geometry → 100×100,
   colors/thicknesses from the passed-in config (not hardcoded).
-- Library window (`schematic-viewer.spec.ts`): File menu
+- Library window (`app-root.spec.ts`): File menu
   „Bibliothek…" present → opens `[data-library]`; rows with
   `data-name`/`data-source`/`data-imported` (sorted ascending,
   count); search field filters live (case-insensitive substring);
@@ -3239,7 +3258,7 @@ tolerance + corpus coverage:
   visible) with a minimal instancing `.asc`; screenshot(s) in
   `web/screenshots/`, see "Evidence (GUI acceptance)".
 **From Task 28 (dialog header: drag + ✕; since Task 43 these tests live in
-`ws-dialog.spec.ts` at component level, `schematic-viewer.spec.ts` keeps the
+`ws-dialog.spec.ts` at component level, `app-root.spec.ts` keeps the
 integration parts — ✕/footer close paths per dialog, splash without header):**
 - All 4 dialogs (settings, library, info, wizard) have a
   `.dialog-header` (title + `.dialog-close-x` with
@@ -3263,7 +3282,7 @@ integration parts — ✕/footer close paths per dialog, splash without header):
   (fixed centered).
 
 **From Task 29 (settings „Bibliothek" section cleaned up,
-`schematic-viewer.spec.ts`):**
+`app-root.spec.ts`):**
 - `.settings-actions` contains **exactly** „Datei importieren…",
   „Verzeichnis…" (shim → `canPickDirectory`), „Export…" (in this
   order); „Bibliothek entfernen" in `.settings-actions-remove`
@@ -3275,7 +3294,7 @@ integration parts — ✕/footer close paths per dialog, splash without header):
   closes, status/IDB like zip import), `.json` → `importFromArchive`
   (merge, `archiveSuccess` line), foreign extension (`.txt`) → ignored
   (no import, no error, settings stays open).
-- **From Task 31 (i18n: German + English, `schematic-viewer.spec.ts`)**:
+- **From Task 31 (i18n: German + English, `app-root.spec.ts`)**:
   - Auto-detection: `navigator.language = 'en-US'` + empty localStorage →
     UI is English (menu titles `File`, `Settings…`, `Open schematic`,
     `no symbol library` in status); `navigator.language = 'de-DE'` + empty
@@ -3297,7 +3316,7 @@ integration parts — ✕/footer close paths per dialog, splash without header):
     settings status (`importiert: …`) and library list import dates.
 
 **From Task 32 (model import + archive v2, `archive.spec.ts` /
-`symbol-library.spec.ts` / `schematic-viewer.spec.ts`):**
+`symbol-library.spec.ts` / `app-root.spec.ts`):**
 - `archive.spec.ts`: `ARCHIVE_VERSION === 2`; round-trip
   `archiveToLibrary(libraryToArchive(X, M, t))` == X + M (all fields
   incl. `raw`, `version: 2`); **v1 archive** (without `models`) →
@@ -3321,7 +3340,7 @@ integration parts — ✕/footer close paths per dialog, splash without header):
   symbols + `meta` → `loadLibrary()` opens version 2, symbols
   preserved, `models` store exists (empty); `clearLibrary()`
   also empties `models`.
-- `schematic-viewer.spec.ts`: import with symbols + models →
+- `app-root.spec.ts`: import with symbols + models →
   status line `Bibliothek: mylib · 1 Symbole · 1 Modelle`,
   wizard success `Erfolgreich: 1 Symbole · 1 Modelle aus mylib`,
   `archiveSuccess` line with model counter; model-only import
@@ -3333,7 +3352,7 @@ integration parts — ✕/footer close paths per dialog, splash without header):
   en `1 model`/`n models`, de always `n Modelle`.
 
 **From Task 33 (`.op` simulation via `rgspice`, `src/lib.rs` tests /
-`netlist.spec.ts` / `schematic-viewer.spec.ts`):**
+`netlist.spec.ts` / `app-root.spec.ts`):**
 - Rust `src/lib.rs` unit tests for `simulate_op`: reference case
   `V1 1 0 5` + `R1 1 0 1k` → JSON with `title: null`, `warnings: []`,
   waves in rgspice order: `v(1)` = 5, `v(0)` = 0, then
@@ -3364,7 +3383,7 @@ integration parts — ✕/footer close paths per dialog, splash without header):
     BUSTAP as connection point; unresolvable symbols (not in
     `symbols`) → error; resolved symbol without pins →
     skipped (no component line).
-- `schematic-viewer.spec.ts`:
+- `app-root.spec.ts`:
   - Menu: title „Simulation" (de) / „Simulate" (en) between View
     and Help; entry „`.op`-Analyse starten" / „Run .op analysis";
     `disabled` without a loaded schematic, active after loading.
@@ -3384,7 +3403,7 @@ integration parts — ✕/footer close paths per dialog, splash without header):
     warnings).
 
 **From 2026-12-07 (simulation dialog with timer + duration,
-`schematic-viewer.spec.ts`; user request „Timer + Dauer + OK,
+`app-root.spec.ts`; user request „Timer + Dauer + OK,
 max. 75 % Höhe"):**
 - Run start: the dialog opens **immediately** in the running state —
   `.sim-run` with busy text (`simBusy`), `[data-sim-timer]`
@@ -3408,7 +3427,7 @@ max. 75 % Höhe"):**
   DOM/stylesheet inspection, no jsdom layout test.
 
 **From 2026-12-07 (operating point report instead of netlist box,
-`op-report.spec.ts` / `schematic-viewer.spec.ts`; user request
+`op-report.spec.ts` / `app-root.spec.ts`; user request
 „Ergebnis statt Netlist", comparison format `Lumex_op_ltspice.txt`):**
 - `op-report.spec.ts` (pure, synthetic `SimulationResult`s):
   `formatOpNumber` — integer without decimal places (`320`, `-15`,
@@ -3421,13 +3440,13 @@ max. 75 % Höhe"):**
   negative sign. `formatOpReport` — one line per wave in
   rgspice order, wave name uppercased (`v(1)` →
   `V(1): 5.001 voltage`, `i(V1)` → `I(V1): -0.005 device_current`).
-- `schematic-viewer.spec.ts`: the success test checks
+- `app-root.spec.ts`: the success test checks
   `[data-sim-report]` instead of the removed netlist box
   (`[data-sim-netlist]` no longer exists), heading
   „Operating Point", no `.sim-error`.
 
 **From Task 34 (SpiceLine synthesis, `netlist.spec.ts` /
-`schematic-viewer.spec.ts`):**
+`app-root.spec.ts`):**
 - `netlist.spec.ts` (pure, synthetic ASTs + `AsySymbol`s):
   missing **or empty** `SpiceLine` (both sources) →
   synthetic line: `InstName` + node references in
@@ -3440,7 +3459,7 @@ max. 75 % Höhe"):**
   error `SpiceLine requires an InstName for instance (symbol
   "<name>")`; explicit `SpiceLine` lines remain unchanged
   (there is no `missing SpiceLine` error anymore).
-- `schematic-viewer.spec.ts`: generator error fixtures = `res` without
+- `app-root.spec.ts`: generator error fixtures = `res` without
   `SpiceLine` + instance **without** `InstName` → error block
   `Netlist-Fehler: SpiceLine requires an InstName for instance (symbol
   "res")` (de) or `Netlist error: …` (en); synthesis success:
@@ -3468,7 +3487,7 @@ max. 75 % Höhe"):**
     InstName for instance (symbol "pot")`.
 
 **From Task 36 (import/export UX, `pin-direction.spec.ts`,
-`export.spec.ts`, `symbol-library.spec.ts`, `schematic-viewer.spec.ts`):**
+`export.spec.ts`, `symbol-library.spec.ts`, `app-root.spec.ts`):**
 - `pin-direction.spec.ts` (pure, synthetic `AsySymbol`s):
   - Axis-parallel line per direction: `right`/`left`/`up`/`down`
     (direction = vector from the other endpoint to the pin position;
@@ -3491,7 +3510,7 @@ max. 75 % Höhe"):**
   callback is called per `.asy` with increasing `done` and constant
   `total` (= number of found `.asy`); without callback
   unchanged behavior.
-- `schematic-viewer.spec.ts`:
+- `app-root.spec.ts`:
   - Settings „Verzeichnis…" → wizard opens at step 2
     (source preselected) **over** the settings window;
     `AbortError` → wizard stays at step 1, no error.
@@ -3509,7 +3528,7 @@ max. 75 % Höhe"):**
     when no category is checked.
 
 **From Bugfix 2026-12-04 (basename lookup for path-`SYMBOL` names,
-`render.spec.ts`, `netlist.spec.ts`, `schematic-viewer.spec.ts`):**
+`render.spec.ts`, `netlist.spec.ts`, `app-root.spec.ts`):**
 - `renderSchematic` with `SYMBOL Misc\\triode` (double backslash as in
   LTspice exports; also single backslash `Misc\triode` and `/` variant
   `Misc/triode`) + library entry `triode` → symbol is rendered
@@ -3690,7 +3709,7 @@ max. 75 % Höhe"):**
 
 **From Task 39 (multi-error collection in the netlist generator,
 `netlist.spec.ts` / `block-extract.spec.ts` /
-`schematic-viewer.spec.ts`):**
+`app-root.spec.ts`):**
 - `netlist.spec.ts`: two or more broken instances → `errors`
   contains **all** messages in AST order (no early
   return); broken instances produce no component line,
@@ -3699,20 +3718,20 @@ max. 75 % Höhe"):**
   with one entry (wording as before Task 39).
 - `block-extract.spec.ts`: multiple faulty entries → all
   errors collected (deduplicated), entries stay verbatim.
-- `schematic-viewer.spec.ts` (de + en): fixture with multiple
+- `app-root.spec.ts` (de + en): fixture with multiple
   generator errors → error block with heading
   „Netlist-Fehler (N)" / "Netlist errors (N)" and one line
   per error.
 
 **From Task 40 (`simulate_op_collect`, rgspice R10 bridge,
-`src/lib.rs` tests / `schematic-viewer.spec.ts`):**
+`src/lib.rs` tests / `app-root.spec.ts`):**
 - Rust `src/lib.rs` unit tests for `simulate_op_collect`:
   (1) success case → JSON **identical** to `simulate_op`
   (shared builder); (2) netlist with multiple parse errors →
   `Err` with **all** collected messages (count, line
   order, each with `(line N)`); (3) solver error (e.g. missing
   `.op`) → `Vec` of one element (rgspice semantics).
-- `schematic-viewer.spec.ts`: mock `simulateOpCollect`
+- `app-root.spec.ts`: mock `simulateOpCollect`
   (`simState.error: string | string[] | undefined`); string throw →
   existing single-block display (regression); array throw (2 entries)
   → error block „Simulations-Fehler (2)" / "Simulation errors (2)"
@@ -3720,7 +3739,7 @@ max. 75 % Höhe"):**
    (order as in the array).
 
 **From 2026-12-06 (result display on the schematic,
-`dataflag.spec.ts` / `schematic-viewer.spec.ts`):**
+`dataflag.spec.ts` / `app-root.spec.ts`):**
 - `parseDataFlags`: `DATAFLAG x y "expr"` → `{x, y, expr}` in
   file order; unquoted expression → rest of the line; other
   extras (`IOPIN`, `WINDOW`, defect lines) ignored; missing/invalid
@@ -3866,6 +3885,29 @@ max. 75 % Höhe"):**
   into the element from `canvas.getViewportElement()` and survive a refresh.
 
 ### Changelog
+- 2026-12-08 - Task 46 (`app-root` Application-Root): the monolith
+    `<schematic-viewer>` **becomes the application itself**: the component
+    moves from `web/src/components/core/schematic-viewer/` to
+    `web/src/components/core/app-root/` (tag `schematic-viewer` →
+    `app-root`, class `SchematicViewer` → `AppRoot`, files renamed
+    accordingly); the trivial wrapper `web/src/app.tsx` (its only content
+    was `<schematic-viewer>`) is deleted — `index.html` keeps mounting
+    `<app-root>` unchanged. **Decision: rename instead of a thin
+    compatibility shell** — after Tasks 42–45 the monolith already is the
+    application (composition of `<ws-toolbar>` + `<ws-canvas>` +
+    `<ws-dialog>` instances + status bar + engine + state); a second shell
+    layer would add indirection without any benefit, and no external
+    consumer of the `schematic-viewer` tag exists. All behavior, styles and
+    tests are unchanged (rename only); the spec file moves along
+    (`app-root.spec.ts`). Engine/status/i18n/splash were already in the
+    monolith and move with it (no separate extraction needed). Docs:
+    "Structure" final, section „Behavior of `<schematic-viewer>`" renamed
+    to „Behavior of `<app-root>`", references updated (changelog entries
+    keep the historical name). GUI evidence: screenshots
+    `task46-app-root-*.png` (see „Evidence (GUI acceptance)"); the app has
+    only the dark theme (Task 26, no light variant, no toggle), so the
+    requested light-theme screenshot does not exist — dark only.
+    Web only, no Rust changes, no new dependencies, no JSON/WASM contract.
 - 2026-12-08 - Task 45 (`ws-canvas`): the drawing area moves out of the
     `<schematic-viewer>` monolith into the new reusable Stencil component
     `ws-canvas` (`web/src/components/core/ws-canvas/`, `shadow: true`).

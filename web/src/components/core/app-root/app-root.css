@@ -554,7 +554,7 @@ ws-dialog.sim-overlay {
 }
 
 /* Duration line (2026-12-07): shown at the end of every run, above the
-   warnings/errors section (docs „Verhalten <schematic-viewer>" →
+   warnings/errors section (docs „Behavior of <app-root>" →
    „Simulations-Dialog"). */
 .sim-duration {
   margin: 2px 0 8px;
@@ -675,7 +675,7 @@ ws-dialog.sim-overlay {
 
 /* Operating-point report (User-Request 2026-12-07): a successful run
    shows the LTspice-style V/I report in the dialog — scrollable, not
-   red (theme text color; docs „Verhalten <schematic-viewer>" →
+   red (theme text color; docs „Behavior of <app-root>" →
    „Simulations-Dialog"). */
 .sim-report {
   margin-top: 10px;

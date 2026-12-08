@@ -33,7 +33,7 @@ export class WsButton {
 
   /**
    * A11y: forward the focus to the inner button (the host is not natively
-   * focusable). `<schematic-viewer>` focuses the splash CTA and the wizard
+   * focusable). `<app-root>` focuses the splash CTA and the wizard
    * CTAs through it. `async` per the Stencil requirement for external
    * `@Method`s; the name intentionally shadows the native `focus()` — that
    * is the point (docs „Button component (Task 42)").

@@ -1,7 +1,7 @@
 /**
  * i18n (Task 31): German + English for the entire UI of
- * `<schematic-viewer>`. Flat translation table per language; the
- * component (see `schematic-viewer.tsx`) is fully imperative — the
+ * `<app-root>`. Flat translation table per language; the
+ * component (see `app-root.tsx`) is fully imperative — the
  * language is a field initializer and switching goes through
  * `applyLanguage()`, no `@State`.
  */
