@@ -97,11 +97,11 @@ function expectErr(r: BlockExtractResult): string[] {
 // ---------------------------------------------------------------------------
 
 describe('block-extract.ts (Bugfix 2026-12-05)', () => {
-  describe('pot_log-Plan → `.subckt`-Block', () => {
-    // Plan wie `pot_log.asc`: zwei Resistoren `{Ra}`/`{Rb}` (Synthese,
-    // Value aus dem Instanz-Attribut), `!.param`-TEXTs + `!.op`,
-    // FLAGs `1`/`2`/`3`. Geometrie wie die echte Datei (res-Pins
-    // (16,16)/(16,96), Instanzen (192,48)/(192,160) R0).
+  describe('pot_log plan → `.subckt` block', () => {
+    // Plan like `pot_log.asc`: two resistors `{Ra}`/`{Rb}` (synthesized,
+    // Value from the instance attribute), `!.param` TEXTs + `!.op`,
+    // FLAGs `1`/`2`/`3`. Geometry like the real file (res pins
+    // (16,16)/(16,96), instances (192,48)/(192,160) R0).
     const POT_LOG_RAW = [
       'Version 4',
       'SHEET 1 880 680',
@@ -166,7 +166,7 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
       ],
     ]);
 
-    it('ersetzt den Eintrag durch den `.subckt`-Text (Ports, Bauteil-Zeilen, `.param` ohne `!`, `.op` entfernt, `.ends`)', () => {
+    it('replaces the entry with the `.subckt` text (ports, component lines, `.param` without `!`, `.op` removed, `.ends`)', () => {
       const models = new Map<string, string>([
         ['pot_log.asc', POT_LOG_RAW],
         ['other.lib', '.subckt other 1 0\nR1 1 0 1k\n.ends other'],
@@ -186,7 +186,7 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
       );
     });
 
-    it('lässt andere Einträge unverändert und die Eingabe-Map unangetastet', () => {
+    it('leaves other entries unchanged and the input map untouched', () => {
       const other = '.subckt other 1 0\nR1 1 0 1k\n.ends other';
       const models = new Map<string, string>([
         ['pot_log.asc', POT_LOG_RAW],
@@ -195,18 +195,18 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
       const { parse } = planParser(new Map([[POT_LOG_RAW, POT_LOG_AST]]));
       const out = expectOk(extractBlockSubckts(models, symbols, parse));
       expect(out.get('other.lib')).toBe(other);
-      // Eingabe-Map unverändert (Extraktion erzeugt eine Kopie).
+      // Input map unchanged (extraction creates a copy).
       expect(models.get('pot_log.asc')).toBe(POT_LOG_RAW);
       expect(models.size).toBe(2);
     });
   });
 
-  describe('Einträge ohne Plan bleiben unverändert', () => {
+  describe('Entries without a plan stay unchanged', () => {
     const symbols = new Map<string, AsySymbol>([
       ['blk', asy([pin(0, 0, { PinName: '1', SpiceOrder: '1' }), pin(50, 0, { PinName: '2', SpiceOrder: '2' })])],
     ]);
 
-    it('erste Nicht-Leere-Zeile ≠ `Version 4` → unverändert, Parser nicht aufgerufen', () => {
+    it('first non-empty line ≠ `Version 4` → unchanged, parser not called', () => {
       const raw = '.subckt blk 1 2\nR1 1 2 1k\n.ends blk';
       const models = new Map<string, string>([['blk.lib', raw]]);
       const { parse, calls } = planParser(new Map());
@@ -215,33 +215,33 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
       expect(calls).toEqual([]);
     });
 
-    it('Parse-Fehler (Parser → `null`) → unverändert', () => {
+    it('Parse error (parser → `null`) → unchanged', () => {
       const raw = 'Version 4\nSHEET 1 880 680\n';
       const models = new Map<string, string>([['blk.asc', raw]]);
-      const { parse } = planParser(new Map()); // kein AST für `raw`
+      const { parse } = planParser(new Map()); // no AST for `raw`
       const out = expectOk(extractBlockSubckts(models, symbols, parse));
       expect(out.get('blk.asc')).toBe(raw);
     });
 
-    it('Symbol-Basename nicht in `symbols` → unverändert', () => {
+    it('Symbol basename not in `symbols` → unchanged', () => {
       const raw = 'Version 4\n';
       const models = new Map<string, string>([['nosym.asc', raw]]);
       const { parse } = planParser(new Map([[raw, ast()]]));
-      const out = expectOk(extractBlockSubckts(models, symbols, parse)); // kein `nosym`
+      const out = expectOk(extractBlockSubckts(models, symbols, parse)); // no `nosym`
       expect(out.get('nosym.asc')).toBe(raw);
     });
   });
 
-  describe('Pin-Fehler (stabiler englischer Fehler, das UI rahmt ihn ein)', () => {
+  describe('Pin errors (stable English error message, the UI frames it)', () => {
     const baseFlags = [{ x: 0, y: 0, name: '1' }, { x: 50, y: 0, name: '2' }];
 
-    it('Pin ohne `PinName`/`name` → `block subcircuit … has no name` (k = 1-basierte `pinOrder()`-Position)', () => {
+    it('Pin without `PinName`/`name` → `block subcircuit … has no name` (k = 1-based `pinOrder()` position)', () => {
       const symbols = new Map<string, AsySymbol>([
         [
           'blk',
           asy([
             pin(0, 0, { PinName: '1', SpiceOrder: '1' }),
-            pin(50, 0, { SpiceOrder: '2' }), // kein PinName, kein name
+            pin(50, 0, { SpiceOrder: '2' }), // no PinName, no name
           ]),
         ],
       ]);
@@ -253,7 +253,7 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
       ]);
     });
 
-    it('Fallback: Pin ohne `PinName`-Property, aber mit `name`-Feld → Name wird genutzt', () => {
+    it('Fallback: pin without `PinName` property but with `name` field → the name is used', () => {
       const symbols = new Map<string, AsySymbol>([
         [
           'blk',
@@ -270,7 +270,7 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
       expect(out.get('blk.asc')).toBe('.subckt blk 1 2\n.ends blk');
     });
 
-    it('Pin ohne passendes Net-Label → `block subcircuit … has no net label …`', () => {
+    it('Pin without a matching net label → `block subcircuit … has no net label …`', () => {
       const symbols = new Map<string, AsySymbol>([
         [
           'blk2',
@@ -282,14 +282,14 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
       ]);
       const raw = 'Version 4\n';
       const models = new Map<string, string>([['blk2.asc', raw]]);
-      // Nur FLAG `1` im Plan → `Z` hat kein Label.
+      // Only FLAG `1` in the plan → `Z` has no label.
       const { parse } = planParser(new Map([[raw, ast({ flags: [{ x: 0, y: 0, name: '1' }] })]]));
       expect(expectErr(extractBlockSubckts(models, symbols, parse))).toEqual([
         `block subcircuit 'blk2' pin 2 has no net label 'Z'`,
       ]);
     });
 
-    it('Pin-Name-Match ist case-insensitiv (Pin `A` ↔ FLAG `a`) → Port = gematchter FLAG-Name `a`', () => {
+    it('Pin-name match is case-insensitive (pin `A` ↔ FLAG `a`) → port = matched FLAG name `a`', () => {
       const symbols = new Map<string, AsySymbol>([
         [
           'blk3',
@@ -305,14 +305,14 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
         new Map([[raw, ast({ flags: [{ x: 0, y: 0, name: 'a' }, { x: 50, y: 0, name: 'b' }] })]]),
       );
       const out = expectOk(extractBlockSubckts(models, symbols, parse));
-      // Ports = die gesanitizten FLAG-Namen (rgspice-Knotennamen sind
-      // case-sensitiv → der rohe Pin-Name `A` wäre falsch).
+      // Ports = the sanitized FLAG names (rgspice node names are
+      // case-sensitive → the raw pin name `A` would be wrong).
       expect(out.get('blk3.asc')).toBe('.subckt blk3 a b\n.ends blk3');
     });
   });
 
-  describe('`+`/`-`-FLAGs (fuse2-Muster) → gesanitizte Ports', () => {
-    // Plan wie `fuse2.asc`: Resistor zwischen FLAG `+` und FLAG `-`.
+  describe('`+`/`-` FLAGs (fuse2 pattern) → sanitized ports', () => {
+    // Plan like `fuse2.asc`: resistor between FLAG `+` and FLAG `-`.
     const FUSE2_RAW = 'Version 4\nSHEET 1 880 680\n';
     const FUSE2_AST = ast({
       flags: [
@@ -332,7 +332,7 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
       ],
     ]);
 
-    it('Pins `+`(1)/`-`(2) → `.subckt fuse2 _2b _2d` + Körperzeile + `.ends`', () => {
+    it('Pins `+`(1)/`-`(2) → `.subckt fuse2 _2b _2d` + body line + `.ends`', () => {
       const models = new Map<string, string>([['fuse2.asc', FUSE2_RAW]]);
       const { parse } = planParser(new Map([[FUSE2_RAW, FUSE2_AST]]));
       const out = expectOk(extractBlockSubckts(models, symbols, parse));
@@ -342,8 +342,8 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
     });
   });
 
-  describe('Port-Reihenfolge = `pinOrder()` (SpiceOrder-Sortierung), nicht Array-Reihenfolge', () => {
-    it('Pins-Array 3/1/2 → Ports 1 2 3', () => {
+  describe('Port order = `pinOrder()` (SpiceOrder sorting), not array order', () => {
+    it('Pins array 3/1/2 → ports 1 2 3', () => {
       const symbols = new Map<string, AsySymbol>([
         [
           'blk',
@@ -375,9 +375,9 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
     });
   });
 
-  describe('Rekursion über Block-Symbole im Kind-Plan', () => {
-    // Block-Symbol-asy: parameter-only `SpiceLine` → X-Zeile,
-    // `referenced` = Symbol-Name (kein `Prefix X`).
+  describe('Recursion over block symbols in the child plan', () => {
+    // Block-symbol asy: parameter-only `SpiceLine` → X line,
+    // `referenced` = symbol name (no `Prefix X`).
     const blockAsy = (name: string): AsySymbol =>
       asy(
         [
@@ -387,14 +387,14 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
         { SpiceLine: 'K=1' },
       );
 
-    it('Kind-Plan mit eigenem Block-Symbol → beide Einträge ersetzt (tiefen-first)', () => {
+    it('Child plan with its own block symbol → both entries replaced (depth-first)', () => {
       const symbols = new Map<string, AsySymbol>([
         ['res', asy([pin(16, 16), pin(16, 96)])],
         ['inner', blockAsy('inner')],
         ['outer', blockAsy('outer')],
       ]);
-      // inner.asc: R1 zwischen FLAG `1`/`0` (res@(200,200) R0 → Pins
-      // (216,216)/(216,296)). Raws unterscheiden sich (Parser-Map-Keys).
+      // inner.asc: R1 between FLAG `1`/`0` (res@(200,200) R0 → pins
+      // (216,216)/(216,296)). Raws differ (parser map keys).
       const INNER_RAW = 'Version 4\nSHEET 1 880 680\n';
       const INNER_AST = ast({
         flags: [
@@ -403,10 +403,10 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
         ],
         symbols: [sym('res', 200, 200, 'R0', { InstName: 'R1', Value: '1k' })],
       });
-      // outer.asc: Block-Symbol `inner`@(200,200) R0 → Pins
-      // (200,200)/(250,200), FLAGs `a`/`b`. InstName `X1` → Emitter-
-      // Zeile `XX1 …` (Prefix-Verhalten wie „Netlist-Generator",
-      // s. netlist.spec `XX1 1 0 R=1k`).
+      // outer.asc: block symbol `inner`@(200,200) R0 → pins
+      // (200,200)/(250,200), FLAGs `a`/`b`. InstName `X1` → emitted
+      // line `XX1 …` (prefix behavior like „Netlist-Generator",
+      // see netlist.spec `XX1 1 0 R=1k`).
       const OUTER_RAW = 'Version 4\nSHEET 2 990 770\n';
       const OUTER_AST = ast({
         flags: [
@@ -432,9 +432,9 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
       );
     });
 
-    it('Zyklus (Plan `a` enthält `b`, `b` enthält `a`) → `recursive block …`', () => {
-      // Beide Block-Symbole: Pins PinName `p`/`q`, parameter-only
-      // `SpiceLine` → X-Zeile, `referenced` = Symbol-Name.
+    it('Cycle (plan `a` contains `b`, `b` contains `a`) → `recursive block …`', () => {
+      // Both block symbols: pins PinName `p`/`q`, parameter-only
+      // `SpiceLine` → X line, `referenced` = symbol name.
       const cycAsy = (): AsySymbol =>
         asy(
           [
@@ -480,8 +480,8 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
     });
   });
 
-  describe('Mehrfehler-Sammlung (Task 39)', () => {
-    it('Sammelt mehrere Generator-Fehler eines Block-Plans (comp.errors)', () => {
+  describe('Multi-error collection (Task 39)', () => {
+    it('Collects multiple generator errors of a block plan (comp.errors)', () => {
       const symbols = new Map<string, AsySymbol>([
         ['blk5', asy([pin(0, 0, { PinName: '1', SpiceOrder: '1' })], { SpiceLine: 'K=1' })],
       ]);
@@ -501,20 +501,20 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
       ]);
     });
 
-    it('Sammelt mehrere Pin-Fehler eines Eintrags (Reihenfolge: pinOrder)', () => {
+    it('Collects multiple pin errors of one entry (order: pinOrder)', () => {
       const symbols = new Map<string, AsySymbol>([
         [
           'blk4',
           asy([
             pin(0, 0, { PinName: '1', SpiceOrder: '1' }),
-            pin(50, 0, { SpiceOrder: '2' }), // kein PinName, kein name
-            pin(100, 0, { PinName: 'Z', SpiceOrder: '3' }), // kein Net-Label
+            pin(50, 0, { SpiceOrder: '2' }), // no PinName, no name
+            pin(100, 0, { PinName: 'Z', SpiceOrder: '3' }), // no net label
           ]),
         ],
       ]);
       const raw = 'Version 4\n';
       const models = new Map<string, string>([['blk4.asc', raw]]);
-      // Nur FLAG `1` im Plan → Pin 3 (`Z`) hat kein Label.
+      // Only FLAG `1` in the plan → pin 3 (`Z`) has no label.
       const { parse } = planParser(new Map([[raw, ast({ flags: [{ x: 0, y: 0, name: '1' }] })]]));
       expect(expectErr(extractBlockSubckts(models, symbols, parse))).toEqual([
         `block subcircuit 'blk4' pin 2 has no name`,
@@ -522,10 +522,10 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
       ]);
     });
 
-    it('Sammelt Fehler über mehrere Einträge (alle werden verarbeitet)', () => {
+    it('Collects errors across multiple entries (all are processed)', () => {
       const symbols = new Map<string, AsySymbol>([
-        ['bad1', asy([pin(0, 0, { SpiceOrder: '1' })])], // kein Name
-        ['bad2', asy([pin(0, 0, { PinName: 'X', SpiceOrder: '1' })])], // kein Label
+        ['bad1', asy([pin(0, 0, { SpiceOrder: '1' })])], // no name
+        ['bad2', asy([pin(0, 0, { PinName: 'X', SpiceOrder: '1' })])], // no label
       ]);
       const raw1 = 'Version 4\n';
       const raw2 = 'Version 4\nSHEET 2 880 680\n';
@@ -545,7 +545,7 @@ describe('block-extract.ts (Bugfix 2026-12-05)', () => {
       ]);
     });
 
-    it('Dedupliziert identische Fehler über Einträge hinweg', () => {
+    it('Deduplicates identical errors across entries', () => {
       const blk = () =>
         asy([pin(0, 0, { PinName: '1', SpiceOrder: '1' })], { SpiceLine: 'K=1' });
       const symbols = new Map<string, AsySymbol>([

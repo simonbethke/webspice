@@ -44,7 +44,7 @@ function modelEntries(names: readonly string[], source: string, importedAt: numb
 
 describe('archive.ts (Task 27, Task 32)', () => {
   describe('Round-trip', () => {
-    it('archiveToLibrary(libraryToArchive(X)) == X (alle Felder inkl. `raw`)', () => {
+    it('archiveToLibrary(libraryToArchive(X)) == X (all fields incl. `raw`)', () => {
       const symbols = entries(['diode', 'cap', 'res'], 'korpus-a', 12345);
       const json = libraryToArchive(symbols, [], 999);
       const { symbols: back, skipped } = archiveToLibrary(json);
@@ -52,7 +52,7 @@ describe('archive.ts (Task 27, Task 32)', () => {
       expect(back).toEqual(symbols);
     });
 
-    it('v2-Round-trip: Symbole UND Modelle überleben (alle Felder inkl. `raw`)', () => {
+    it('v2 round-trip: symbols AND models survive (all fields incl. `raw`)', () => {
       const symbols = entries(['diode', 'cap'], 'korpus-a', 12345);
       const models = modelEntries(['standard.dio', 'mylib.sub'], 'korpus-a', 54321);
       const json = libraryToArchive(symbols, models, 999);
@@ -62,7 +62,7 @@ describe('archive.ts (Task 27, Task 32)', () => {
       expect(backModels).toEqual(models);
     });
 
-    it('`format`/`version` sind die dokumentierten Konstanten (Task 32: v2)', () => {
+    it('`format`/`version` are the documented constants (Task 32: v2)', () => {
       expect(ARCHIVE_FORMAT).toBe('webspice-library');
       expect(ARCHIVE_VERSION).toBe(2);
       const parsed = JSON.parse(
@@ -72,14 +72,14 @@ describe('archive.ts (Task 27, Task 32)', () => {
       expect(parsed.version).toBe(ARCHIVE_VERSION);
     });
 
-    it('`exportedAt` wird übergeben (deterministisch)', () => {
+    it('`exportedAt` is passed through (deterministic)', () => {
       const parsed = JSON.parse(libraryToArchive(entries(['a'], 's', 1), [], 42)) as {
         exportedAt: number;
       };
       expect(parsed.exportedAt).toBe(42);
     });
 
-    it('leere Bibliothek → gültiges Archiv mit leeren `symbols`/`models` (Export-Seite wirft nicht)', () => {
+    it('empty library → valid archive with empty `symbols`/`models` (export page does not throw)', () => {
       const json = libraryToArchive([], [], 1);
       const parsed = JSON.parse(json) as { symbols: unknown; models: unknown };
       expect(parsed.symbols).toEqual([]);
@@ -90,8 +90,8 @@ describe('archive.ts (Task 27, Task 32)', () => {
     });
   });
 
-  describe('Eintrags-Validierung', () => {
-    it('ungültige Einträge (symbol kein Objekt, `name` leer) → `skipped`, kein Wurf', () => {
+  describe('Entry validation', () => {
+    it('invalid entries (symbol not an object, empty `name`) → `skipped`, no throw', () => {
       const good = entries(['diode'], 's', 1);
       const json = JSON.stringify({
         format: 'webspice-library',
@@ -112,7 +112,7 @@ describe('archive.ts (Task 27, Task 32)', () => {
       expect(symbols).toEqual(good);
     });
 
-    it('ungültige Modell-Einträge → `skipped` (inkl. `name` leer, `raw`/`importedAt` falscher Typ), kein Wurf', () => {
+    it('invalid model entries → `skipped` (incl. empty `name`, wrong type for `raw`/`importedAt`), no throw', () => {
       const good = modelEntries(['standard.dio'], 's', 1);
       const json = JSON.stringify({
         format: 'webspice-library',
@@ -134,7 +134,7 @@ describe('archive.ts (Task 27, Task 32)', () => {
       expect(skipped).toBe(5);
     });
 
-    it('`models` vorhanden aber kein Array → Error', () => {
+    it('`models` present but not an array → Error', () => {
       expect(() =>
         archiveToLibrary(
           JSON.stringify({
@@ -149,13 +149,13 @@ describe('archive.ts (Task 27, Task 32)', () => {
     });
   });
 
-  describe('Format-/Versions-Fehler (klare, abfängbare `Error`)', () => {
-    it('kein gültiges JSON → Error', () => {
+  describe('Format/version errors (clear, catchable `Error`)', () => {
+    it('no valid JSON → Error', () => {
       expect(() => archiveToLibrary('gar kein json')).toThrow(/kein gültiges JSON/);
       expect(() => archiveToLibrary('')).toThrow(/kein gültiges JSON/);
     });
 
-    it('falsches `format`-Feld bzw. fremde `version` (≠ 1/2) → Error', () => {
+    it('wrong `format` field or foreign `version` (≠ 1/2) → Error', () => {
       const symbols = [{ name: 'a', raw: 'r', symbol: minimalSymbol(), source: 's', importedAt: 1 }];
       expect(() =>
         archiveToLibrary(
@@ -172,7 +172,7 @@ describe('archive.ts (Task 27, Task 32)', () => {
       expect(() => archiveToLibrary('null')).toThrow(/format/);
     });
 
-    it('v1-Archiv (ohne `models`) → gültiger Import, leere Modellmenge (Rückwärts-kompatibilität)', () => {
+    it('v1 archive (without `models`) → valid import, empty model set (backward compatibility)', () => {
       const symbols = entries(['diode'], 'alt', 7);
       const json = JSON.stringify({
         format: 'webspice-library',
@@ -186,13 +186,13 @@ describe('archive.ts (Task 27, Task 32)', () => {
       expect(models).toEqual([]);
     });
 
-    it('`symbols` kein Array → Error', () => {
+    it('`symbols` not an array → Error', () => {
       expect(() =>
         archiveToLibrary(JSON.stringify({ format: 'webspice-library', version: 2, exportedAt: 1 })),
       ).toThrow(/symbols/);
     });
 
-    it('0 gültige Einträge gesamt (Symbole UND Modelle leer/ungültig) → Error', () => {
+    it('0 valid entries total (symbols AND models empty/invalid) → Error', () => {
       expect(() =>
         archiveToLibrary(
           JSON.stringify({
@@ -218,7 +218,7 @@ describe('archive.ts (Task 27, Task 32)', () => {
       ).toThrow(/keine gültigen Einträge/);
     });
 
-    it('0 Symbole, aber ≥ 1 gültiges Modell → gültiger Import (kein Error)', () => {
+    it('0 symbols but ≥ 1 valid model → valid import (no Error)', () => {
       const models = modelEntries(['standard.dio', 'mylib.sub'], 's', 1);
       const json = JSON.stringify({
         format: 'webspice-library',

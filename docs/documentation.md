@@ -1080,6 +1080,9 @@ purer Kern, WASM-`parse` vom Caller injiziert):
   → **Subckt-Auflösung aus Modellen**).
 
 ## Web-Frontend (MVP)
+Sprachkonvention: Code (Kommentare, Testbeschreibungen, Fehlermeldungen)
+ist Englisch; diese Doku bleibt Deutsch (Task 41).
+
 Stencil v4 + TypeScript in `web/`; Build-Output `web/www/`
 (GH-Pages-tauglich, Task 12). `index.html` mountet `<app-root>`, der das
 Element `<schematic-viewer>` trägt; das Rendern läuft über die pure Funktion
@@ -3414,6 +3417,18 @@ max. 75 % Höhe"):**
   Name + `v(…) = …`; ohne Ergebnis → ausgeblendet.
 
 ### Changelog
+- 2026-12-08 - Code-Sprache komplett auf Englisch (Task 41): alle
+    deutschen Kommentare und `it()`/`describe()`-Beschreibungen in `web/`
+    sowie deutsche Test-Meldungen in Rust (`src/parser.rs`,
+    `tests/corpus_asy.rs`, `tests/integration.rs`) übersetzt; keine
+    Logik-, Assert- oder Namensänderungen. Ausnahmen (bewusst deutsch):
+    Werte in `i18n.ts` (UI-Übersetzungen), Assert-Strings, die echte
+    deutsche UI-Ausgabe prüfen, deutsche Fehlermeldungen in `zip.ts`/
+    `archive.ts` (werden von den Specs geprüft), Status-Literale
+    (z. B. `keine Symbol-Bibliothek`, `Import läuft…`), Testdaten/Fixtures
+    und Doku-Abschnittsnamen in Anführungszeichen. Sprachkonvention:
+    Code (Kommentare, Testbeschreibungen, Fehlermeldungen) ist Englisch,
+    die Doku bleibt Deutsch.
 - 2026-12-07 - `build-wasm` von `--dev` auf `--release` umgestellt
     (User-Request „deutlich unter eine Sekunde"): Messungen mit rgspice
     R18 (Lumex-Netlist, nativ): Release 66 ms vs. Debug 1,10 s — der

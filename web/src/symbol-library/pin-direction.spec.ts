@@ -30,69 +30,69 @@ function pin(x: number, y: number, name: string): AsyPin {
 }
 
 describe('pin-direction.ts (Task 36)', () => {
-  it('right: Linie endet rechts an der Pin (Körper links)', () => {
+  it('right: line ends at the right of the pin (body on the left)', () => {
     const s = symbol([line(50, 50, 100, 50)], [pin(100, 50, '1')]);
     expect(pinDirection(s, s.pins[0])).toBe('right');
   });
 
-  it('left: Linie endet links an der Pin (Körper rechts)', () => {
+  it('left: line ends at the left of the pin (body on the right)', () => {
     const s = symbol([line(100, 50, 50, 50)], [pin(50, 50, '1')]);
     expect(pinDirection(s, s.pins[0])).toBe('left');
   });
 
-  it('up: Linie endet oben an der Pin (dy < 0, Bildschirm-Koordinaten)', () => {
+  it('up: line ends at the top of the pin (dy < 0, screen coordinates)', () => {
     const s = symbol([line(50, 50, 50, 10)], [pin(50, 10, '1')]);
     expect(pinDirection(s, s.pins[0])).toBe('up');
   });
 
-  it('down: Linie endet unten an der Pin (dy > 0)', () => {
+  it('down: line ends at the bottom of the pin (dy > 0)', () => {
     const s = symbol([line(50, 10, 50, 50)], [pin(50, 50, '1')]);
     expect(pinDirection(s, s.pins[0])).toBe('down');
   });
 
-  it('Pin an Start-Endpunkt (x1/y1) der Linie: Vektor vom anderen Endpunkt', () => {
+  it('pin at the start endpoint (x1/y1) of the line: vector from the other endpoint', () => {
     // Pin at x1/y1, line goes right away from the pin → body on the right → 'left'?
     // No: pin at x1, other endpoint x2 > x1 → vector points left.
     const s = symbol([line(50, 50, 100, 50)], [pin(50, 50, '1')]);
     expect(pinDirection(s, s.pins[0])).toBe('left');
   });
 
-  it('diagonale Linie wird ignoriert → null', () => {
+  it('diagonal line is ignored → null', () => {
     const s = symbol([line(50, 50, 100, 80)], [pin(100, 80, '1')]);
     expect(pinDirection(s, s.pins[0])).toBeNull();
   });
 
-  it('keine Linie an der Pin-Position → null', () => {
+  it('no line at the pin position → null', () => {
     const s = symbol([line(50, 50, 100, 50)], [pin(7, 7, '1')]);
     expect(pinDirection(s, s.pins[0])).toBeNull();
   });
 
-  it('leere Graphics → null', () => {
+  it('empty graphics → null', () => {
     const s = symbol([], [pin(50, 50, '1')]);
     expect(pinDirection(s, s.pins[0])).toBeNull();
   });
 
-  it('mehrere passende Linien: erste in graphics-Reihenfolge gewinnt', () => {
+  it('multiple matching lines: first in graphics order wins', () => {
     const s = symbol([line(50, 50, 100, 50), line(100, 50, 100, 90)], [pin(100, 50, '1')]);
     expect(pinDirection(s, s.pins[0])).toBe('right');
   });
 
-  it('diagonale Linie vor passender: diagonale wird übersprungen', () => {
+  it('diagonal line before a matching one: the diagonal is skipped', () => {
     const s = symbol([line(120, 80, 100, 50), line(50, 50, 100, 50)], [pin(100, 50, '1')]);
     expect(pinDirection(s, s.pins[0])).toBe('right');
   });
 
-  it('Epsilon: Endpunkt in ~1e-7-Abstand zählt als Treffer', () => {
+  it('epsilon: endpoint within ~1e-7 distance counts as a hit', () => {
     const s = symbol([line(50, 50, 100 - 1e-7, 50)], [pin(100, 50, '1')]);
     expect(pinDirection(s, s.pins[0])).toBe('right');
   });
 
-  it('Epsilon: Abstand über Epsilon ist kein Treffer → null', () => {
+  it('epsilon: distance above epsilon is not a hit → null', () => {
     const s = symbol([line(50, 50, 99.999, 50)], [pin(100, 50, '1')]);
     expect(pinDirection(s, s.pins[0])).toBeNull();
   });
 
-  it('nicht-Line-Primitiven (Rectangle/Circle/Arc) werden ignoriert', () => {
+  it('non-line primitives (Rectangle/Circle/Arc) are ignored', () => {
     const s = symbol(
       [
         { Rectangle: { style: 'Normal', x1: 50, y1: 50, x2: 100, y2: 50 } },
@@ -104,7 +104,7 @@ describe('pin-direction.ts (Task 36)', () => {
     expect(pinDirection(s, s.pins[0])).toBeNull();
   });
 
-  it('pinDirections() liefert ein Array über alle Pins (Reihenfolge)', () => {
+  it('pinDirections() returns an array over all pins (order)', () => {
     const s = symbol(
       [
         line(0, 50, 50, 50), // Pin (50,50): right

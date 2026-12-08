@@ -32,7 +32,7 @@ fn collect_asy_files(dir: &Path, out: &mut Vec<PathBuf>) {
 fn corpus_asy_all_parse_clean_with_expected_window_slots() {
     let root = Path::new("sym");
     if !root.is_dir() {
-        eprintln!("SKIP: sym/ nicht vorhanden");
+        eprintln!("SKIP: sym/ not present");
         return;
     }
 
@@ -43,7 +43,7 @@ fn corpus_asy_all_parse_clean_with_expected_window_slots() {
     let mut slots: BTreeMap<i32, u32> = BTreeMap::new();
     for path in &files {
         let Ok(data) = std::fs::read(path) else {
-            failures.push((path.clone(), "Datei lässt sich nicht lesen".to_string()));
+            failures.push((path.clone(), "file cannot be read".to_string()));
             continue;
         };
         match parse_asy_bytes(&data) {
@@ -58,14 +58,14 @@ fn corpus_asy_all_parse_clean_with_expected_window_slots() {
 
     assert!(
         failures.is_empty(),
-        "{} .asy-Dateien parse fehlerhaft (erste 10): {failures:?}",
+        "{} .asy files failed to parse (first 10): {failures:?}",
         failures.len()
     );
-    assert_eq!(files.len(), 4806, "Anzahl der .asy-Dateien (Doku: 4806)");
+    assert_eq!(files.len(), 4806, "number of .asy files (docs: 4806)");
 
     let total: u32 = slots.values().sum();
-    assert_eq!(total, 9509, "Gesamtzahl der Fenster (Doku: 9509)");
-    assert_eq!(slots.len(), 7, "Anzahl der genutzten Slots");
+    assert_eq!(total, 9509, "total number of windows (docs: 9509)");
+    assert_eq!(slots.len(), 7, "number of used slots");
     assert_eq!(
         slots.get(&0),
         Some(&4789),

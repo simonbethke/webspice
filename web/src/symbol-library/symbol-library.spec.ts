@@ -96,7 +96,7 @@ class FakeObjectStore {
   private keyFor(value: unknown, explicit?: unknown): string {
     const key = this.keyPath !== null ? (value as Record<string, unknown>)[this.keyPath] : explicit;
     if (typeof key !== 'string' && typeof key !== 'number') {
-      throw new Error('IndexedDB-Fake: Key fehlt (keyPath oder expliziter Key)');
+      throw new Error('IndexedDB fake: key missing (keyPath or explicit key)');
     }
     return String(key);
   }
@@ -175,7 +175,7 @@ function createTransaction(stores: Map<string, FakeObjectStore>): FakeTransactio
     objectStore: (name: string): FakeObjectStore => {
       const store = stores.get(name);
       if (store === undefined) {
-        throw new Error(`IndexedDB-Fake: ObjectStore „${name}“ nicht in Transaktion`);
+        throw new Error(`IndexedDB fake: ObjectStore "${name}" not in transaction`);
       }
       return store;
     },
@@ -439,8 +439,8 @@ function metaFor(
  * ------------------------------------------------------------------ */
 
 describe('symbol-library (Task 15)', () => {
-  describe('DB-Name-Guard (Doku-Wert `webspice-symbols`)', () => {
-    it('ist exakt der dokumentierte Name (Zeichen-Codes, Tippfehler-fest)', () => {
+  describe('DB name guard (documented value `webspice-symbols`)', () => {
+    it('is exactly the documented name (char codes, typo-proof)', () => {
       // 119 101 98 115 112 105 99 101  45  115 121 109 98 111 108 115
       const expected = [119, 101, 98, 115, 112, 105, 99, 101, 45, 115, 121, 109, 98, 111, 108, 115];
       expect(Array.from(SYMBOLS_DB_NAME).map((c) => c.charCodeAt(0))).toEqual(expected);
@@ -448,7 +448,7 @@ describe('symbol-library (Task 15)', () => {
   });
 
   describe('zip.ts `readZip`', () => {
-    it('entpackt store- + deflate-Einträge, verschachtelte Pfade; Verzeichnisse entfallen', async () => {
+    it('unpacks store + deflate entries, nested paths; directories are dropped', async () => {
       const bytes = buildZip([
         { name: 'root/README.txt', data: ASCII('fremd'), method: 0 },
         { name: 'corpus/diode.asy', data: ASCII('DIODE_INHALT'), method: 8 },
@@ -464,7 +464,7 @@ describe('symbol-library (Task 15)', () => {
       ]);
     });
 
-    it('zählt nicht unterstützte Methoden; die übrigen Einträge bleiben unangetastet', async () => {
+    it('counts unsupported methods; the remaining entries stay untouched', async () => {
       const bytes = buildZip([
         { name: 'ok.asy', data: ASCII('GUT'), method: 8 },
         { name: 'bzip.asy', data: ASCII('ZIPPT_NICHT'), method: 9 },
@@ -474,22 +474,22 @@ describe('symbol-library (Task 15)', () => {
       expect(files).toEqual([{ name: 'ok.asy', data: ASCII('GUT') }]);
     });
 
-    it('wirft fehlendes EOCD als klare, abfängbare Fehlermeldung', async () => {
+    it('throws missing EOCD as a clear, catchable error message', async () => {
       await expect(readZip(ASCII('das ist kein zip-archiv'))).rejects.toThrow(
         /defekte Zip-Datei: EOCD/,
       );
     });
   });
 
-  describe('idb.ts: Import-/Lade-/Lösch-Semantik', () => {
-    it('Load ohne Import: Symbole + Modelle leer + `meta` null (kein Fehlerzustand)', async () => {
+  describe('idb.ts: import/load/delete semantics', () => {
+    it('Load without import: symbols + models empty + `meta` null (not an error state)', async () => {
       const load = await loadLibrary();
       expect(load.symbols).toEqual([]);
       expect(load.models).toEqual([]);
       expect(load.meta).toBeNull();
     });
 
-    it('Merge (Task 27): B nach A → Union; gemeinsame Namen tragen B\'s `source`/`importedAt`/`symbol`', async () => {
+    it('Merge (Task 27): B after A → union; shared names carry B\'s `source`/`importedAt`/`symbol`', async () => {
       await mergeLibrary(
         [storedEntry('diode', 'korpus-a', 1), storedEntry('res', 'korpus-a', 1)],
         [],
@@ -521,7 +521,7 @@ describe('symbol-library (Task 15)', () => {
       expect(load.meta).toEqual(metaFor('korpus-b', 2, 2, 2, 0));
     });
 
-    it('Merge Modelle (Task 32): B nach A → Union; gleiche Namen tragen B\'s `raw`/`source`/`importedAt`', async () => {
+    it('Merge models (Task 32): B after A → union; same names carry B\'s `raw`/`source`/`importedAt`', async () => {
       await mergeLibrary(
         [],
         [modelEntry('standard.dio', '.model 1N4148 D (N=1)', 'korpus-a', 1)],
@@ -545,7 +545,7 @@ describe('symbol-library (Task 15)', () => {
       expect(standard?.importedAt).toBe(2);
     });
 
-    it('`clearLibrary` leert alle Stores inkl. `models` + meta (einziger Full-Reset, Task 27/32)', async () => {
+    it('`clearLibrary` empties all stores incl. `models` + meta (only full reset, Task 27/32)', async () => {
       await mergeLibrary(
         [storedEntry('diode', 'korpus-a', 1)],
         [modelEntry('standard.dio', '.model 1N4148 D (N=1)', 'korpus-a', 1)],
@@ -559,7 +559,7 @@ describe('symbol-library (Task 15)', () => {
       expect(load.meta).toBeNull();
     });
 
-    it('IDB-Migration v1 → v2 (Task 32): Bestands-Symbole bleiben, `models` wird angelegt', async () => {
+    it('IDB migration v1 → v2 (Task 32): existing symbols stay, `models` is created', async () => {
       idbFactory.seedLegacyDb(SYMBOLS_DB_NAME, {
         symbols: { keyPath: 'name', rows: [['diode', storedEntry('diode', 'alt', 1)]] },
         meta: { keyPath: null, rows: [['meta', metaFor('alt', 1, 1, 1, 0)]] },
@@ -576,8 +576,8 @@ describe('symbol-library (Task 15)', () => {
     });
   });
 
-  describe('Verzeichnis-Import (`importFromDirectory`)', () => {
-    it('verschachtelte Verzeichnisse; nur gültige `.asy`; total/parsed/skipped korrekt', async () => {
+  describe('Directory import (`importFromDirectory`)', () => {
+    it('nested directories; only valid `.asy`; total/parsed/skipped correct', async () => {
       const dir = dirHandle('my-lib', [
         fileHandle('diode.asy', 'DIODE'),
         fileHandle('LED.ASY', 'LED (große Endung)'),
@@ -609,7 +609,7 @@ describe('symbol-library (Task 15)', () => {
       expect(load.meta).not.toBeNull();
     });
 
-    it('onProgress (Task 36): Callback pro `.asy` (done steigend, total konstant = gefundene `.asy`)', async () => {
+    it('onProgress (Task 36): callback per `.asy` (done rising, total constant = number of found `.asy`)', async () => {
       const dir = dirHandle('my-lib', [
         fileHandle('a.asy', 'A'),
         fileHandle('b.asy', 'B'),
@@ -632,13 +632,13 @@ describe('symbol-library (Task 15)', () => {
       expect(meta).toEqual(expect.objectContaining({ total: 5, parsed: 3, skipped: 2, models: 0 }));
     });
 
-    it('onProgress (Task 36): ohne Callback unverändertes Verhalten (keine Aufrufe, kein Fehler)', async () => {
+    it('onProgress (Task 36): unchanged behavior without callback (no calls, no error)', async () => {
       const dir = dirHandle('my-lib', [fileHandle('a.asy', 'A')]);
       const meta = await importFromDirectory(dir as unknown as FileSystemDirectoryHandle);
       expect(meta).toEqual(expect.objectContaining({ total: 1, parsed: 1, skipped: 0 }));
     });
 
-    it('Modelldateien (Task 32): `lib/cmp/`, `lib/sub/`, Top-Level; Key mit Endung lowercased, `raw` verbatim', async () => {
+    it('model files (Task 32): `lib/cmp/`, `lib/sub/`, top-level; key with extension lowercased, `raw` verbatim', async () => {
       const dir = dirHandle('my-lib', [
         fileHandle('diode.asy', 'DIODE'),
         fileHandle('extra.cir', '.include extra.lib'),
@@ -678,7 +678,7 @@ describe('symbol-library (Task 15)', () => {
       expect(load.models.every((m) => m.source === 'my-lib')).toBe(true);
     });
 
-    it('Modell-Matching nur an den dokumentierten Orten (Task 32 + Bugfix 2026-12-05): fremde Ordner/Endungen + ungepaarte `.asc` ignoriert', async () => {
+    it('model matching only at the documented locations (Task 32 + bugfix 2026-12-05): foreign folders/extensions + unpaired `.asc` ignored', async () => {
       const dir = dirHandle('my-lib', [
         fileHandle('ok.dio', '.model A D (N=1)'),
         fileHandle('wrong.txt', 'kein Modell'), // Top level: foreign extension (union: only cmp/sub extensions)
@@ -705,7 +705,7 @@ describe('symbol-library (Task 15)', () => {
       expect(load.models.find((m) => m.name === 'pot_log.asc')?.raw).toBe('Version 4\nFLAG 160 48 1');
     });
 
-    it('gleiche Key in `lib/cmp/` und Top-Level (Task 32): späterer Eintrag gewinnt (cmp → Top-Level)', async () => {
+    it('same key in `lib/cmp/` and top-level (Task 32): later entry wins (cmp → top-level)', async () => {
       const dir = dirHandle('my-lib', [
         fileHandle('std.dio', 'TOP'),
         dirHandle('lib', [dirHandle('cmp', [fileHandle('std.dio', 'CMP')])]),
@@ -717,7 +717,7 @@ describe('symbol-library (Task 15)', () => {
       expect(load.models[0]?.raw).toBe('TOP');
     });
 
-    it('Paarungs-Regel (Bugfix 2026-12-05): `.asc` + gleichnamiges `.asy` im selben Ordner → Simulations-Modell (Abschnitt 4); Top-Level-Paar zählt auch', async () => {
+    it('pairing rule (bugfix 2026-12-05): `.asc` + same-named `.asy` in the same folder → simulation model (section 4); top-level pair counts too', async () => {
       const dir = dirHandle('my-lib', [
         dirHandle('lib', [
           dirHandle('sym', [
@@ -725,7 +725,7 @@ describe('symbol-library (Task 15)', () => {
             fileHandle('pot_log.asy', 'POT_LOG'),
           ]),
         ]),
-        fileHandle('foo.asc', 'Version 4'), // Top-Level-Paar zählt ebenfalls
+        fileHandle('foo.asc', 'Version 4'), // Top-level pair counts too
         fileHandle('foo.asy', 'FOO'),
       ]);
       const meta = await importFromDirectory(dir as unknown as FileSystemDirectoryHandle);
@@ -735,14 +735,14 @@ describe('symbol-library (Task 15)', () => {
       );
 
       const load = await loadLibrary();
-      // Das gepaarte `.asc` wird als Modell erfasst (Key mit Endung,
-      // lowercased); das `.asy` bleibt Symbol.
+      // The paired `.asc` is captured as a model (key with extension,
+      // lowercased); the `.asy` stays a symbol.
       expect(load.models.map((m) => m.name).sort()).toEqual(['foo.asc', 'pot_log.asc']);
       expect(load.models.find((m) => m.name === 'pot_log.asc')?.raw).toBe('Version 4\nFLAG 160 48 1');
       expect(load.symbols.map((s) => s.name).sort()).toEqual(['foo', 'pot_log']);
     });
 
-    it('Paarungs-Regel: case-insensitive (Ordner + Basename): `POT_LOG.ASC` + `pot_log.asy`', async () => {
+    it('pairing rule: case-insensitive (folder + basename): `POT_LOG.ASC` + `pot_log.asy`', async () => {
       const dir = dirHandle('my-lib', [
         fileHandle('POT_LOG.ASC', 'Version 4'),
         fileHandle('pot_log.asy', 'POT_LOG'),
@@ -755,21 +755,21 @@ describe('symbol-library (Task 15)', () => {
       expect(load.symbols.map((s) => s.name)).toEqual(['pot_log']);
     });
 
-    it('Paarungs-Regel: `.asy` in anderem Ordner zählt nicht (Jig-Muster: `examples/jigs/x.asc` + `lib/sym/x.asy`)', async () => {
+    it('pairing rule: `.asy` in another folder does not count (jig pattern: `examples/jigs/x.asc` + `lib/sym/x.asy`)', async () => {
       const dir = dirHandle('my-lib', [
         dirHandle('examples', [dirHandle('jigs', [fileHandle('x.asc', 'Version 4')])]),
         dirHandle('lib', [dirHandle('sym', [fileHandle('x.asy', 'X')])]),
       ]);
       const meta = await importFromDirectory(dir as unknown as FileSystemDirectoryHandle);
 
-      // Ungepaart im selben Ordner → bleibt Plan, kein Modell.
+      // Unpaired in the same folder → stays a plan, not a model.
       expect(meta).toEqual(expect.objectContaining({ total: 2, parsed: 1, skipped: 1, models: 0 }));
       const load = await loadLibrary();
       expect(load.models).toEqual([]);
       expect(load.symbols.map((s) => s.name)).toEqual(['x']);
     });
 
-    it('Paarungs-Regel: defekter `.asy` (`PARSE_ERROR`) aktiviert das Paar trotzdem (datei-existenzbasiert, nicht parse-basiert)', async () => {
+    it('pairing rule: broken `.asy` (`PARSE_ERROR`) still activates the pair (file-existence-based, not parse-based)', async () => {
       const dir = dirHandle('my-lib', [
         dirHandle('lib', [
           dirHandle('sym', [
@@ -782,13 +782,13 @@ describe('symbol-library (Task 15)', () => {
 
       expect(meta).toEqual(expect.objectContaining({ total: 2, parsed: 0, skipped: 2, models: 1 }));
       const load = await loadLibrary();
-      // Modell erfasst (Extraktion lässt den Eintrag später unverändert,
-      // wenn das Symbol fehlt); das defekte Symbol nicht gespeichert.
+      // Model captured (extraction leaves the entry unchanged later
+      // when the symbol is missing); the broken symbol is not stored.
       expect(load.models.map((m) => m.name)).toEqual(['pot.asc']);
       expect(load.symbols).toEqual([]);
     });
 
-    it('Paarungs-Regel: Kollision `lib/sim/pot.asc` + gepaartes `lib/sym/pot.asc` → späterer Eintrag (Abschnitt 4) gewinnt', async () => {
+    it('pairing rule: collision `lib/sim/pot.asc` + paired `lib/sym/pot.asc` → later entry (section 4) wins', async () => {
       const dir = dirHandle('my-lib', [
         dirHandle('lib', [
           dirHandle('sim', [fileHandle('pot.asc', 'LIB_SIM_VARIANTE')]),
@@ -806,8 +806,8 @@ describe('symbol-library (Task 15)', () => {
     });
   });
 
-  describe('Zip-Import (`importFromZip`)', () => {
-    it('verschachtelte `.asy` aus store + deflate; fremde/defekte Einträge gezählt', async () => {
+  describe('Zip import (`importFromZip`)', () => {
+    it('nested `.asy` from store + deflate; foreign/broken entries counted', async () => {
       const zipBytes = buildZip([
         { name: 'corpus/diode.asy', data: ASCII('DIODE'), method: 8 },
         { name: 'corpus/cap.asy', data: ASCII('CAP'), method: 0 },
@@ -838,7 +838,7 @@ describe('symbol-library (Task 15)', () => {
       expect(load.meta?.source).toBe('korpus.zip');
     });
 
-    it('Modelldateien im Zip (Task 32): per Entry-Pfad; Backslash/`./`-Pfade normalisiert', async () => {
+    it('model files in the zip (Task 32): per entry path; backslash/`./` paths normalized', async () => {
       const zipBytes = buildZip([
         { name: 'corpus/diode.asy', data: ASCII('DIODE'), method: 8 },
         { name: 'lib/cmp/STANDARD.DIO', data: ASCII('.model 1N4148 D (N=1)'), method: 8 },
@@ -865,7 +865,7 @@ describe('symbol-library (Task 15)', () => {
       expect(load.models.every((m) => m.source === 'korpus.zip')).toBe(true);
     });
 
-    it('Paarungs-Regel im Zip (Bugfix 2026-12-05): `lib/sym/pot_log.asc` + `lib/sym/pot_log.asy` → Modell (Entry-Pfad)', async () => {
+    it('pairing rule in the zip (bugfix 2026-12-05): `lib/sym/pot_log.asc` + `lib/sym/pot_log.asy` → model (entry path)', async () => {
       const zipBytes = buildZip([
         { name: 'lib/sym/pot_log.asc', data: ASCII('Version 4\nFLAG 160 48 1'), method: 8 },
         { name: 'lib/sym/pot_log.asy', data: ASCII('POT_LOG'), method: 8 },
@@ -879,7 +879,7 @@ describe('symbol-library (Task 15)', () => {
       expect(load.symbols.map((s) => s.name)).toEqual(['pot_log']);
     });
 
-    it('defektes Zip (kein EOCD) → klarer Fehler, vorheriger Zustand bleibt erhalten', async () => {
+    it('broken zip (no EOCD) → clear error, previous state preserved', async () => {
       await mergeLibrary(
         [storedEntry('diode', 'vorher', 7)],
         [],
@@ -894,8 +894,8 @@ describe('symbol-library (Task 15)', () => {
     });
   });
 
-  describe('Archiv-Import (`importFromArchive`, Task 27/32)', () => {
-    it('valides v2-Archiv (Symbole + Modelle) → Merge (Union mit Bestand); ungültige Einträge in `skipped`', async () => {
+  describe('archive import (`importFromArchive`, Task 27/32)', () => {
+    it('valid v2 archive (symbols + models) → merge (union with existing); invalid entries in `skipped`', async () => {
       await mergeLibrary(
         [storedEntry('diode', 'bestands', 1)],
         [],
@@ -954,7 +954,7 @@ describe('symbol-library (Task 15)', () => {
       expect(model?.importedAt).toBe(5);
     });
 
-    it('v1-Archiv (ohne `models`) → gültiger Import, leere Modellmenge (Task 32)', async () => {
+    it('v1 archive (without `models`) → valid import, empty model set (Task 32)', async () => {
       const archive = JSON.stringify({
         format: 'webspice-library',
         version: 1,
@@ -979,7 +979,7 @@ describe('symbol-library (Task 15)', () => {
       expect(load.models).toEqual([]);
     });
 
-    it('nur-Modelle-Archiv (0 Symbole, ≥ 1 Modell) → gültiger Import (Task 32)', async () => {
+    it('models-only archive (0 symbols, ≥ 1 model) → valid import (Task 32)', async () => {
       const archive = JSON.stringify({
         format: 'webspice-library',
         version: 2,
@@ -1000,7 +1000,7 @@ describe('symbol-library (Task 15)', () => {
       expect(load.models.map((m) => m.name).sort()).toEqual(['mylib.sub', 'standard.dio']);
     });
 
-    it('ungültiges Archiv (falsches format / version ≠ 1/2 / kein JSON / 0 gültige Einträge) → Fehler, IDB unverändert', async () => {
+    it('invalid archive (wrong format / version ≠ 1/2 / no JSON / 0 valid entries) → error, IDB unchanged', async () => {
       await mergeLibrary(
         [storedEntry('diode', 'vorher', 7)],
         [],
@@ -1030,8 +1030,8 @@ describe('symbol-library (Task 15)', () => {
     });
   });
 
-  describe('Priorität + App-Start (docs „Priorität“/„Import-Semantik“)', () => {
-    it('Bibliothek → Map; fehlende Namen fehlen (Platzhalter-Pfad im Viewer)', () => {
+  describe('priority + app start (docs „Priorität“/„Import-Semantik“)', () => {
+    it('library → map; missing names stay missing (placeholder path in the viewer)', () => {
       const lib: StoredSymbol[] = [storedEntry('diode', 'korpus', 1), storedEntry('cap', 'korpus', 1)];
       const map = buildSymbolsMap(lib, null);
       expect(map.has('diode')).toBe(true);
@@ -1039,7 +1039,7 @@ describe('symbol-library (Task 15)', () => {
       expect(map.has('res')).toBe(false);
     });
 
-    it('Einzel-`.asy`-Upload (Session) überschreibt den Bibliotheks-Eintrag', () => {
+    it('single `.asy` upload (session) overwrites the library entry', () => {
       const libSymbol = minimalSymbol();
       const sessionSymbol = { ...minimalSymbol(), properties: { Value: 'Session' } };
       const lib: StoredSymbol[] = [
@@ -1049,7 +1049,7 @@ describe('symbol-library (Task 15)', () => {
       expect(map.get('diode')).toBe(sessionSymbol);
     });
 
-    it('App-Start: Bibliothek steht vor dem ersten Render bereit (Load → Map)', async () => {
+    it('app start: library ready before the first render (load → map)', async () => {
       await mergeLibrary(
         [storedEntry('diode', 'korpus-start', 3), storedEntry('cap', 'korpus-start', 3)],
         [],

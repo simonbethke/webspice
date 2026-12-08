@@ -683,7 +683,7 @@ fn asy_opamp_fixture_spice_lines() {
     });
     assert!(
         any_negative_x,
-        "opamp asy soll negative X-Koordinaten enthalten"
+        "opamp asy should contain negative X coordinates"
     );
     assert_eq!(s.pins.len(), 3);
     let names: Vec<&str> = s
@@ -776,7 +776,10 @@ fn asy_json_contract_for_res() {
             }
         ]
     });
-    assert_eq!(value, expected, "JSON-Vertrag für res.asy abweicht\n{json}");
+    assert_eq!(
+        value, expected,
+        "JSON contract for res.asy deviates\n{json}"
+    );
 }
 
 /// Empty file → `MissingVersion` with exact Display.

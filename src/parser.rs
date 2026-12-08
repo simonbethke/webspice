@@ -464,7 +464,7 @@ mod tests {
             | Error::InvalidNumber { line, .. }
             | Error::OrphanedSymAttr { line }
             | Error::InvalidToken { line, .. } => *line,
-            _ => panic!("erwarte zeilenbezogenen Fehler, aber {err:?}"),
+            _ => panic!("expected a line-based error, but {err:?}"),
         }
     }
 

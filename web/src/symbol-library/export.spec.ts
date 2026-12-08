@@ -30,29 +30,29 @@ function model(name: string): StoredModel {
 
 describe('export.ts (Task 36)', () => {
   describe('symbolCategory', () => {
-    it('erste drei Buchstaben (lowercase)', () => {
+    it('first three letters (lowercase)', () => {
       expect(symbolCategory('resistor')).toBe('res');
       expect(symbolCategory('voltage')).toBe('vol');
     });
 
-    it('Ziffern/Sonderzeichen werden übersprungen, nicht gezählt', () => {
+    it('digits/special characters are skipped, not counted', () => {
       expect(symbolCategory('1n4148')).toBe('n');
       expect(symbolCategory('ad823')).toBe('ad');
       expect(symbolCategory('my-sym')).toBe('mys');
     });
 
-    it('weniger als drei Buchstaben', () => {
+    it('fewer than three letters', () => {
       expect(symbolCategory('x')).toBe('x');
       expect(symbolCategory('r1')).toBe('r');
     });
 
-    it('keine Buchstaben → leerer String', () => {
+    it('no letters → empty string', () => {
       expect(symbolCategory('123')).toBe('');
       expect(symbolCategory('-_')).toBe('');
       expect(symbolCategory('')).toBe('');
     });
 
-    it('Uppercase-Input wird lowercased', () => {
+    it('uppercase input is lowercased', () => {
       expect(symbolCategory('AD4130')).toBe('ad');
       expect(symbolCategory('RESISTOR')).toBe('res');
     });
@@ -61,51 +61,51 @@ describe('export.ts (Task 36)', () => {
   describe('spiceModelReferences', () => {
     const m = 'standard.dio';
 
-    it('exakter Key-Match (lowercase)', () => {
+    it('exact key match (lowercase)', () => {
       expect(spiceModelReferences('standard.dio', m)).toBe(true);
     });
 
-    it('Case-insensitiv', () => {
+    it('case-insensitive', () => {
       expect(spiceModelReferences('STANDARD.DIO', m)).toBe(true);
     });
 
-    it('Match ohne Endung', () => {
+    it('match without extension', () => {
       expect(spiceModelReferences('standard', m)).toBe(true);
     });
 
-    it('Pfad → nur Basisname', () => {
+    it('path → basename only', () => {
       expect(spiceModelReferences('lib/cmp/standard.dio', m)).toBe(true);
       expect(spiceModelReferences('lib\\sub\\standard.dio', m)).toBe(true);
     });
 
-    it('kein Match', () => {
+    it('no match', () => {
       expect(spiceModelReferences('other.dio', m)).toBe(false);
       expect(spiceModelReferences('standar', m)).toBe(false);
     });
 
-    it('undefined/leer → false', () => {
+    it('undefined/empty → false', () => {
       expect(spiceModelReferences(undefined, m)).toBe(false);
       expect(spiceModelReferences('  ', m)).toBe(false);
     });
 
-    it('Modell ohne Endung: nur exakter Match', () => {
+    it('model without extension: exact match only', () => {
       expect(spiceModelReferences('mylib', 'mylib')).toBe(true);
       expect(spiceModelReferences('mylib.sub', 'mylib')).toBe(false);
     });
   });
 
   describe('groupLibraryForExport', () => {
-    it('leere Eingaben → leeres Array', () => {
+    it('empty inputs → empty array', () => {
       expect(groupLibraryForExport([], [])).toEqual([]);
     });
 
-    it('eine Gruppe pro Kategorie, aufsteigend sortiert', () => {
+    it('one group per category, sorted ascending', () => {
       const groups = groupLibraryForExport([symbol('cap'), symbol('resistor'), symbol('voltage')], []);
       expect(groups.map((g) => g.key)).toEqual(['cap', 'res', 'vol']);
       expect(groups.every((g) => g.kind === 'category' && g.symbols.length === 1 && g.models.length === 0)).toBe(true);
     });
 
-    it('Modell-Mapping via SpiceModel (exakter Key)', () => {
+    it('model mapping via SpiceModel (exact key)', () => {
       const groups = groupLibraryForExport([symbol('diode', 'standard.dio')], [model('standard.dio')]);
       expect(groups).toHaveLength(1);
       expect(groups[0].key).toBe('dio');
@@ -113,14 +113,14 @@ describe('export.ts (Task 36)', () => {
       expect(groups[0].models[0].name).toBe('standard.dio');
     });
 
-    it('Modell-Mapping ohne Endung und mit Pfad', () => {
+    it('model mapping without extension and with path', () => {
       const g1 = groupLibraryForExport([symbol('sub1', 'mylib.sub')], [model('mylib.sub')]);
       expect(g1[0].key).toBe('sub');
       const g2 = groupLibraryForExport([symbol('sub2', 'lib/sub/mylib.sub')], [model('mylib.sub')]);
       expect(g2[0].key).toBe('sub');
     });
 
-    it('Modell in mehreren Kategorien → alphabetisch erste', () => {
+    it('model in multiple categories → alphabetically first', () => {
       const groups = groupLibraryForExport(
         [symbol('zeta-sym', 'shared.sub'), symbol('alpha-sym', 'shared.sub')],
         [model('shared.sub')],
@@ -129,14 +129,14 @@ describe('export.ts (Task 36)', () => {
       expect(withModel?.key).toBe('alp');
     });
 
-    it('unzugeordnetes Modell → eigene „models"-Gruppe (am Ende)', () => {
+    it('unassigned model → own "models" group (at the end)', () => {
       const groups = groupLibraryForExport([symbol('cap')], [model('orphan.dio')]);
       expect(groups.map((g) => g.kind)).toEqual(['category', 'models']);
       expect(groups[1].key).toBe('models');
       expect(groups[1].models[0].name).toBe('orphan.dio');
     });
 
-    it('Symbol ohne Buchstaben → „other"-Gruppe (nach den Kategorien)', () => {
+    it('symbol without letters → "other" group (after the categories)', () => {
       const groups = groupLibraryForExport([symbol('123'), symbol('cap')], []);
       expect(groups.map((g) => [g.kind, g.key])).toEqual([
         ['category', 'cap'],
@@ -144,7 +144,7 @@ describe('export.ts (Task 36)', () => {
       ]);
     });
 
-    it('Symbol- und Modell-Mengen werden vollständig verteilt (keine Duplikate)', () => {
+    it('symbol and model sets are distributed completely (no duplicates)', () => {
       const symbols = [symbol('res1', 'm1.lib'), symbol('res2', 'm2.lib'), symbol('cap1', 'm1.lib')];
       const models = [model('m1.lib'), model('m2.lib'), model('m3.lib')];
       const groups = groupLibraryForExport(symbols, models);

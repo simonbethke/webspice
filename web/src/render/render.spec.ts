@@ -120,7 +120,7 @@ const noToggles = {
 };
 
 describe('render: Wires, Flags, BUSTAP', () => {
-  it('render Wires in wireColor und penThickness', () => {
+  it('render Wires in wireColor and penThickness', () => {
     const ast = schematic({ wires: [{ x1: 0, y1: 10, x2: 100, y2: 10 }] });
     const svg = svgHost();
     renderSchematic(ast, svg, undefined, noToggles);
@@ -136,7 +136,7 @@ describe('render: Wires, Flags, BUSTAP', () => {
     expect(lines[0]).toEqualAttribute('fill', 'none');
   });
 
-  it('render benannte FLAGs als Netlabel-Text (netlabelColor)', () => {
+  it('render named FLAGs as netlabel text (netlabelColor)', () => {
     const ast = schematic({ flags: [{ name: 'VCC', x: 20, y: 30 }] });
     const svg = svgHost();
     renderSchematic(ast, svg, undefined, noToggles);
@@ -154,7 +154,7 @@ describe('render: Wires, Flags, BUSTAP', () => {
     expect(Array.from(svg.querySelectorAll('circle'))).toHaveLength(0);
   });
 
-  it('render .asc-Grafik-Linien mit Style-Strichen (symbolColor)', () => {
+  it('render .asc graphic lines with style dashes (symbolColor)', () => {
     const ast = schematic({
       graphics: [
         { Line: { x1: 0, y1: 0, x2: 100, y2: 0, style: 'Normal' } },
@@ -182,7 +182,7 @@ describe('render: Wires, Flags, BUSTAP', () => {
     expect(lines[3]).toEqualAttribute('stroke-width', '1');
   });
 
-  it('render BUSTAP als 4x4-Vierkant in pinColor', () => {
+  it('render BUSTAP as a 4x4 square in pinColor', () => {
     const ast = schematic({ bustaps: [{ x: 10, y: 20 }] });
     const svg = svgHost();
     renderSchematic(ast, svg, undefined, noToggles);
@@ -201,7 +201,7 @@ describe('render: Wires, Flags, BUSTAP', () => {
 });
 
 describe('render: .asc TEXT', () => {
-  it('render TEXT in textColor mit Anchor-Mapping und Groessenregel', () => {
+  it('render TEXT in textColor with anchor mapping and size rule', () => {
     const ast = schematic({
       texts: [
         { text: 'A', x: 10, y: 20, align: 'Left', size: 3, is_command: false },
@@ -231,8 +231,8 @@ describe('render: .asc TEXT', () => {
   });
 });
 
-describe('render: Symbole (aufgelöst .asy und Fallback)', () => {
-  it('render .asy-Geometrie und Upright-Labels (keine Pin-Punkte)', () => {
+describe('render: symbols (resolved .asy and fallback)', () => {
+  it('render .asy geometry and upright labels (no pin dots)', () => {
     const ast = schematic({ symbols: [sym(0, 0, 'R0')] });
     const svg = svgHost();
     renderSchematic(ast, svg, symbols(), noToggles);
@@ -271,7 +271,7 @@ describe('render: Symbole (aufgelöst .asy und Fallback)', () => {
     );
   });
 
-  it('render fehlende .asy-Symbole als Fallback-Box mit Upright-Label', () => {
+  it('render missing .asy symbols as a fallback box with upright label', () => {
     const ast = schematic({ symbols: [sym(40, 10, 'R0')] });
     const svg = svgHost();
     renderSchematic(ast, svg, undefined, noToggles);
@@ -304,7 +304,7 @@ describe('render: Symbole (aufgelöst .asy und Fallback)', () => {
     ['M180', 'rotate(-180) scale(-1 1)', 'translate(16 52) scale(1 -1)'],
     ['M270', 'rotate(-270) scale(-1 1)', 'translate(16 52) matrix(0 -1 -1 0 0 0)'],
   ] as Array<[Orientation, string, string]>)(
-    'Orientation %s: Grafik/Pins im Orientation-Transform, Value-Text counter-rotiert',
+    'Orientation %s: graphics/pins in the orientation transform, Value text counter-rotated',
     (o, outer, counter) => {
       const ast = schematic({ symbols: [sym(0, 0, o)] });
       const svg = svgHost();
@@ -321,7 +321,7 @@ describe('render: Symbole (aufgelöst .asy und Fallback)', () => {
     },
   );
 
-  it('M180: Text-Transforms ohne 180 / neg-x-Spiegelung (Akzeptanz)', () => {
+  it('M180: text transforms without 180 / negative-x mirroring (acceptance)', () => {
     const ast = schematic({ symbols: [sym(100, 200, 'M180')] });
     const svg = svgHost();
     renderSchematic(ast, svg, symbols(), noToggles);
@@ -348,7 +348,7 @@ describe('render: Symbole (aufgelöst .asy und Fallback)', () => {
     );
   });
 
-  it('M180: vertikaler .asy-Text kombiniert Gegenrotation + rotate(-90)', () => {
+  it('M180: vertical .asy text combines counter-rotation + rotate(-90)', () => {
     const ast = schematic({ symbols: [sym(0, 0, 'M180')] });
     const svg = svgHost();
     renderSchematic(ast, svg, symbols(), noToggles);
@@ -364,7 +364,7 @@ describe('render: Symbole (aufgelöst .asy und Fallback)', () => {
   });
 });
 
-describe('Bugfix 2026-12-04: Basename-Lookup für Pfad-SYMBOL-Namen', () => {
+describe('Bugfix 2026-12-04: basename lookup for path SYMBOL names', () => {
   function namedSym(name: string, attributes: Record<string, string> = {}): Symbol {
     return {
       name,
@@ -376,13 +376,13 @@ describe('Bugfix 2026-12-04: Basename-Lookup für Pfad-SYMBOL-Namen', () => {
     };
   }
 
-  it('symbolLookupKey: letztes Pfadsegment (\\\\, \\ oder /); leer → voller Name', () => {
+  it('symbolLookupKey: last path segment (\\\\, \\ or /); empty → full name', () => {
     expect(symbolLookupKey('Misc\\\\triode')).toBe('triode');
     expect(symbolLookupKey('Misc\\triode')).toBe('triode');
     expect(symbolLookupKey('Misc/triode')).toBe('triode');
     expect(symbolLookupKey('triode')).toBe('triode');
     expect(symbolLookupKey('  triode  ')).toBe('triode');
-    // Leeres letztes Segment → voller getrimmter Name (defensiv).
+    // Empty last segment → full trimmed name (defensive).
     expect(symbolLookupKey('Misc\\')).toBe('Misc\\');
   });
 
@@ -390,18 +390,18 @@ describe('Bugfix 2026-12-04: Basename-Lookup für Pfad-SYMBOL-Namen', () => {
     ['Misc\\\\triode'],
     ['Misc\\triode'],
     ['Misc/triode'],
-  ])('SYMBOL %s löst über Bibliotheks-Basename `triode` auf (keine Fallback-Box)', (name) => {
+  ])('SYMBOL %s resolves via library basename `triode` (no fallback box)', (name) => {
     const ast = schematic({ symbols: [namedSym(name)] });
     const svg = svgHost();
     renderSchematic(ast, svg, new Map([['triode', asy()]]), noToggles);
 
     const group = viewport(svg).firstElementChild as SVGGElement;
-    // Aufgelöst: .asy-Geometrie (Line), keine 32×14-Fallback-Box.
+    // Resolved: .asy geometry (Line), no 32×14 fallback box.
     expect(group.querySelector('rect')).toBeNull();
     expect(group.querySelector('line')).not.toBeNull();
   });
 
-  it('Pins eines Pfad-Symbols zählen zur Junction-Matrix', () => {
+  it('pins of a path symbol count toward the junction matrix', () => {
     const ast = schematic({
       wires: [
         { x1: 0, y1: 20, x2: 20, y2: 20 },
@@ -418,13 +418,13 @@ describe('Bugfix 2026-12-04: Basename-Lookup für Pfad-SYMBOL-Namen', () => {
     const rects = Array.from(svg.querySelectorAll('rect')).filter((r) => {
       return r.getAttribute('fill') === '#FFBE5C';
     });
-    // 2 Wire-Enden + Pin-Ende (20,20) → 1 Junction-Quadrat (6×6, Mitte 20,20).
+    // 2 wire ends + pin end (20,20) → 1 junction square (6×6, center 20,20).
     expect(rects).toHaveLength(1);
     expect(rects[0]).toEqualAttribute('x', '17');
     expect(rects[0]).toEqualAttribute('y', '17');
   });
 
-  it('Pins eines Pfad-Symbols erhalten Unconnected-Marker', () => {
+  it('pins of a path symbol receive unconnected markers', () => {
     const ast = schematic({ symbols: [namedSym('Misc\\\\triode')] });
     const svg = svgHost();
     renderSchematic(ast, svg, new Map([['triode', asy()]]), {
@@ -435,13 +435,13 @@ describe('Bugfix 2026-12-04: Basename-Lookup für Pfad-SYMBOL-Namen', () => {
     const markers = Array.from(svg.querySelectorAll('circle')).filter((c) => {
       return c.getAttribute('fill') === '#C00000';
     });
-    // asy() hat 2 Pins, keine Wires → 2 Marker.
+    // asy() has 2 pins, no wires → 2 markers.
     expect(markers).toHaveLength(2);
   });
 });
 
-describe('render: Junctions (> 2 Verbindungsenden)', () => {
-  it('3-Draht-T (3 Enden) → Punkt; freie Enden → keine', () => {
+describe('render: junctions (> 2 connection ends)', () => {
+  it('3-wire T (3 ends) → point; free ends → none', () => {
     const ast = schematic({
       wires: [
         { x1: 0, y1: 10, x2: 50, y2: 10 },
@@ -469,7 +469,7 @@ describe('render: Junctions (> 2 Verbindungsenden)', () => {
     expect(squares[0]).toEqualAttribute('y', '7');
   });
 
-  it('2-Draht-Ecke (2 Enden) → kein Punkt', () => {
+  it('2-wire corner (2 ends) → no point', () => {
     const ast = schematic({
       wires: [
         { x1: 0, y1: 0, x2: 100, y2: 0 },
@@ -494,7 +494,7 @@ describe('render: Junctions (> 2 Verbindungsenden)', () => {
     expect(squares).toHaveLength(0);
   });
 
-  it('markiert gerade Durchläufe und freie Enden nicht', () => {
+  it('does not mark straight pass-throughs or free ends', () => {
     const ast = schematic({
       wires: [
         { x1: 0, y1: 10, x2: 50, y2: 10 },
@@ -509,7 +509,7 @@ describe('render: Junctions (> 2 Verbindungsenden)', () => {
     expect(Array.from(svg.querySelectorAll('rect'))).toHaveLength(0);
   });
 
-  it('Kreuzung (4 Enden) → Punkt; freie Enden → keine', () => {
+  it('crossing (4 ends) → point; free ends → none', () => {
     const ast = schematic({
       wires: [
         { x1: 0, y1: 10, x2: 50, y2: 10 },
@@ -536,7 +536,7 @@ describe('render: Junctions (> 2 Verbindungsenden)', () => {
     expect(squares[0]).toEqualAttribute('y', '7');
   });
 
-  it('Pin + Pin + Draht (3 Enden) → Punkt; freies Draht-Ende nicht', () => {
+  it('pin + pin + wire (3 ends) → point; free wire end not', () => {
     const ast = schematic({
       wires: [{ x1: 20, y1: 20, x2: 100, y2: 100 }],
       symbols: [indSymbol('L1'), indSymbol('L2')],
@@ -560,7 +560,7 @@ describe('render: Junctions (> 2 Verbindungsenden)', () => {
     expect(squares[0]).toEqualAttribute('y', '17');
   });
 
-  it('Pin + 1 Draht (2 Enden) → kein Punkt', () => {
+  it('pin + 1 wire (2 ends) → no point', () => {
     const ast = schematic({
       wires: [{ x1: 20, y1: 20, x2: 100, y2: 100 }],
       symbols: [indSymbol('L1')],
@@ -581,7 +581,7 @@ describe('render: Junctions (> 2 Verbindungsenden)', () => {
     expect(squares).toHaveLength(0);
   });
 
-  it('Flag/BUSTAP/Text am Draht-Ende zählen nicht als Enden', () => {
+  it('flag/BUSTAP/text at a wire end do not count as ends', () => {
     const ast = schematic({
       wires: [{ x1: 0, y1: 0, x2: 50, y2: 50 }],
       flags: [{ name: 'VCC', x: 50, y: 50 }],
@@ -615,7 +615,7 @@ describe('render: Junctions (> 2 Verbindungsenden)', () => {
     expect(bustap).toEqualAttribute('y', '48');
   });
 
-  it('showGridPoints: false → keine Grid-Punkte', () => {
+  it('showGridPoints: false → no grid points', () => {
     const ast = schematic({
       wires: [
         { x1: 0, y1: 10, x2: 50, y2: 10 },
@@ -629,8 +629,8 @@ describe('render: Junctions (> 2 Verbindungsenden)', () => {
   });
 });
 
-describe('render: unverdrahtete Pins', () => {
-  it('mark nur unverbundene Pin-Endpunkte (Weltkoordinaten)', () => {
+describe('render: unconnected pins', () => {
+  it('mark only unconnected pin endpoints (world coordinates)', () => {
     const ast = schematic({
       wires: [{ x1: 4, y1: 48, x2: 100, y2: 48 }],
       symbols: [sym(0, 0, 'R0')],
@@ -652,7 +652,7 @@ describe('render: unverdrahtete Pins', () => {
     expect(markers[0]).toEqualAttribute('stroke', 'none');
   });
 
-  it('M180: Pins über Orientation-Mapping in Weltkoordinaten', () => {
+  it('M180: pins mapped to world coordinates via the orientation mapping', () => {
     const ast = schematic({ symbols: [sym(0, 0, 'M180')] });
     const svg = svgHost();
     renderSchematic(ast, svg, symbols(), {
@@ -674,7 +674,7 @@ describe('render: unverdrahtete Pins', () => {
     expect(at(28, -48)).not.toBeNull();
   });
 
-  it('markUnconnectedPins: false → keine Marker', () => {
+  it('markUnconnectedPins: false → no markers', () => {
     const ast = schematic({ symbols: [sym(0, 0, 'R0')] });
     const svg = svgHost();
     renderSchematic(ast, svg, symbols(), noToggles);
@@ -686,8 +686,8 @@ describe('render: unverdrahtete Pins', () => {
   });
 });
 
-describe('render: Erd-Symbol (FLAG 0)', () => {
-  it('render Stange + 3 abnehmende Balken in symbolColor', () => {
+describe('render: ground symbol (FLAG 0)', () => {
+  it('render bar + 3 decreasing bars in symbolColor', () => {
     const ast = schematic({ flags: [{ name: '0', x: 10, y: 20 }] });
     const svg = svgHost();
     renderSchematic(ast, svg, undefined, noToggles);
@@ -714,7 +714,7 @@ describe('render: Erd-Symbol (FLAG 0)', () => {
     expect(Array.from(svg.querySelectorAll('text'))).toHaveLength(0);
   });
 
-  it('contentBox erweitert Erd-Symbol um 18 LE nach unten', () => {
+  it('contentBox extends the ground symbol by 18 LE downward', () => {
     const ast = schematic({ flags: [{ name: '0', x: 10, y: 20 }] });
     expect(contentBox(ast)).toStrictEqual({
       minX: 10,
@@ -725,34 +725,34 @@ describe('render: Erd-Symbol (FLAG 0)', () => {
   });
 });
 
-describe('render: kein Blatt-Rahmen (SHEET)', () => {
-  it('vorhandenes SHEET → kein SHEET-Rahmen-<rect> (Bugfix 2026-12-04)', () => {
+describe('render: no sheet frame (SHEET)', () => {
+  it('existing SHEET → no SHEET-frame <rect> (Bugfix 2026-12-04)', () => {
     const ast = schematic({ symbols: [sym(400, 340, 'R0')] });
     const svg = svgHost();
     renderSchematic(ast, svg, symbols());
 
-    // Kein (0,0,880×680)-Rahmen; der erste Viewport-Kind ist kein rect.
+    // No (0,0,880×680) frame; the first viewport child is not a rect.
     const first = viewport(svg).firstElementChild as SVGElement;
     expect(first.tagName).not.toBe('rect');
-    // Einzige <rect> im Output: die 32×14-Fallback-Box (hier: keine,
-    // RES ist aufgelöst) — auf jeden Fall nie die SHEET-Größe.
+    // Only <rect> in the output: the 32×14 fallback box (here: none,
+    // RES is resolved) — in any case never the SHEET size.
     for (const r of Array.from(svg.querySelectorAll('rect'))) {
       expect(r).not.toEqualAttribute('width', '880');
       expect(r).not.toEqualAttribute('height', '680');
     }
-    // viewBox bleibt content-basiert (Content-Box ±10).
+    // viewBox stays content-based (content box ±10).
     expect(svg).toEqualAttribute('viewBox', '374 323 52 34');
   });
 });
 
 describe('render: contentBox / viewBox', () => {
-  it('contentBox null bei leerem AST; SHEET → viewBox SHEET-Größe', () => {
+  it('contentBox null for empty AST; SHEET → viewBox SHEET size', () => {
     const ast = schematic({});
     expect(contentBox(ast)).toBeNull();
     expect(viewBoxFor(ast)).toBe('0 0 880 680');
   });
 
-  it('leerer AST ohne SHEET → 100x100', () => {
+  it('empty AST without SHEET → 100x100', () => {
     const ast = { ...schematic({}), sheet: null };
     expect(viewBoxFor(ast)).toBe('0 0 100 100');
     const svg = svgHost();
@@ -760,7 +760,7 @@ describe('render: contentBox / viewBox', () => {
     expect(svg).toEqualAttribute('viewBox', '0 0 100 100');
   });
 
-  it('Wire-Content-Box ±10 LE viewBox', () => {
+  it('wire content box ±10 LE viewBox', () => {
     const ast = schematic({
       wires: [{ x1: 10, y1: 10, x2: 100, y2: 50 }],
     });
@@ -775,13 +775,13 @@ describe('render: contentBox / viewBox', () => {
     expect(svg).toEqualAttribute('viewBox', '0 0 110 60');
   });
 
-  it('FLAG-Positionen in der Content-Box (Netlabel)', () => {
+  it('FLAG positions in the content box (netlabel)', () => {
     expect(
       contentBox(schematic({ flags: [{ name: 'VCC', x: 20, y: 30 }] })),
     ).toStrictEqual({ minX: 20, minY: 30, maxX: 20, maxY: 30 });
   });
 
-  it('Symbol-Box: 32x14 um den Anchor (±16/±7)', () => {
+  it('symbol box: 32x14 around the anchor (±16/±7)', () => {
     expect(contentBox(schematic({ symbols: [sym(10, 20, 'R0')] }))).toStrictEqual({
       minX: -6,
       minY: 13,
@@ -790,7 +790,7 @@ describe('render: contentBox / viewBox', () => {
     });
   });
 
-  it('viewBox um Netlabels ohne SHEET (±10)', () => {
+  it('viewBox around netlabels without SHEET (±10)', () => {
     const ast = {
       ...schematic({
         flags: [
@@ -808,7 +808,7 @@ describe('render: contentBox / viewBox', () => {
     expect(svg).toEqualAttribute('viewBox', '-9 -9 60 38');
   });
 
-  it('viewBox um Erd-Symbol ohne SHEET (+18 LE unten)', () => {
+  it('viewBox around the ground symbol without SHEET (+18 LE below)', () => {
     const ast = {
       ...schematic({ flags: [{ name: '0', x: 10, y: 20 }] }),
       sheet: null,
@@ -819,7 +819,7 @@ describe('render: contentBox / viewBox', () => {
   });
 });
 
-describe('Task 10: Render-Konfiguration', () => {
+describe('Task 10: render configuration', () => {
   it('defaultConfig = render-config.json (Tahoma/10/bold/#ECE5DA)', () => {
     expect(defaultConfig).toStrictEqual({
       fontFamily: 'Tahoma',
@@ -840,7 +840,7 @@ describe('Task 10: Render-Konfiguration', () => {
     });
   });
 
-  it('ad-hoc-Config steuert Typo, Farben und Toggles im SVG', () => {
+  it('ad-hoc config drives typography, colors and toggles in the SVG', () => {
     const config = {
       ...defaultConfig,
       fontFamily: 'Verdana',
@@ -936,7 +936,7 @@ describe('Task 10: Render-Konfiguration', () => {
     expect(markers).toHaveLength(2);
   });
 
-  it('ad-hoc-Config: Toggles aus → Rahmen/Grid/Marker weggreifen', () => {
+  it('ad-hoc config: toggles off → frame/grid/markers off', () => {
     const config = {
       ...defaultConfig,
       markUnconnectedPins: false,
@@ -957,7 +957,7 @@ describe('Task 10: Render-Konfiguration', () => {
     expect(squares).toHaveLength(0);
   });
 
-  it('.asc-TEXT Groessenregel klar größer/kleiner als Bauteil-Label', () => {
+  it('.asc-TEXT size rule clearly larger/smaller than the component label', () => {
     const ast = schematic({
       texts: [
         { text: 'big', x: 10, y: 20, align: 'Left', size: 10, is_command: false },
@@ -994,14 +994,14 @@ describe('Task 10: Render-Konfiguration', () => {
   });
 });
 
-describe('Task 11: LTspice-treue Labels (Windows)', () => {
+describe('Task 11: LTspice-faithful labels (windows)', () => {
   const cfg = {
     ...defaultConfig,
     markUnconnectedPins: false,
     showGridPoints: false,
   };
 
-  it('InstName Default (0,0); Value am asy-Window; SpiceLine ohne Window weg', () => {
+  it('InstName default (0,0); Value at the asy window; SpiceLine gone without a window', () => {
     const ast = schematic({ symbols: [sym(0, 0, 'R0')] });
     const svg = svgHost();
     renderSchematic(ast, svg, symbols(), cfg);
@@ -1019,7 +1019,7 @@ describe('Task 11: LTspice-treue Labels (Windows)', () => {
     expect(spice).toBeUndefined();
   });
 
-  it('Instanz-Window überschreibt asy-Window (Position + Anchor)', () => {
+  it('instance window overrides the asy window (position + anchor)', () => {
     const s: Symbol = {
       ...sym(0, 0, 'R0'),
       windows: [{ index: 3, x: 40, y: 60, name: 'Right', visible: 2 }],
@@ -1035,7 +1035,7 @@ describe('Task 11: LTspice-treue Labels (Windows)', () => {
     expect(val).toEqualAttribute('text-anchor', 'start');
   });
 
-  it('Value-Fallback aus .asy SYMATTR (Value) ohne Instanz-Value', () => {
+  it('Value fallback from .asy SYMATTR (Value) without an instance Value', () => {
     const s: Symbol = { ...sym(0, 0, 'R0'), attributes: { InstName: 'R1' } };
     const asyWith = asy();
     asyWith.properties = { Value: 'R5k' };
@@ -1049,7 +1049,7 @@ describe('Task 11: LTspice-treue Labels (Windows)', () => {
     expect(val.parentElement).toEqualAttribute('transform', 'translate(16 52)');
   });
 
-  it('SpiceLine Slot 39: Anzeige + non-bold + VTop-Baseline', () => {
+  it('SpiceLine slot 39: display + non-bold + VTop baseline', () => {
     const s: Symbol = {
       ...sym(0, 0, 'R0'),
       windows: [{ index: 39, x: 20, y: 30, name: 'VTop', visible: 2 }],
@@ -1071,7 +1071,7 @@ describe('Task 11: LTspice-treue Labels (Windows)', () => {
     expect(spice).toEqualAttribute('dominant-baseline', 'text-after-edge');
   });
 
-  it('.asc-TEXT: führendes Semikolon/Ausrufezeichen wird gestrippt', () => {
+  it('.asc-TEXT: leading semicolon/exclamation mark is stripped', () => {
     const ast = schematic({
       texts: [
         {
@@ -1102,7 +1102,7 @@ describe('Task 11: LTspice-treue Labels (Windows)', () => {
     ]);
   });
 
-  it('Gewicht: InstName/Value/.asc-TEXT bold; SpiceLine/.asy-TEXT non-bold', () => {
+  it('weight: InstName/Value/.asc-TEXT bold; SpiceLine/.asy-TEXT non-bold', () => {
     const s: Symbol = {
       ...sym(0, 0, 'R0'),
       windows: [{ index: 39, x: 20, y: 30, name: 'Center', visible: 2 }],
@@ -1128,7 +1128,7 @@ describe('Task 11: LTspice-treue Labels (Windows)', () => {
     expect(find('spice')).toEqualAttribute('font-weight', 'normal');
   });
 
-  it('Edge-Modell: Top/Bottom → horizontal zentriert, Baseline je Kante', () => {
+  it('edge model: Top/Bottom → horizontally centered, baseline per edge', () => {
     const top: Symbol = {
       ...sym(0, 0, 'R0'),
       attributes: { InstName: 'RT', Value: 'top-val' },
@@ -1197,7 +1197,7 @@ describe('Task 11: LTspice-treue Labels (Windows)', () => {
     expect(vr).toEqualAttribute('font-weight', 'normal');
   });
 
-  it('Invisible (Instanz) schaltet Slots ab — kein asy-Fallback', () => {
+  it('Invisible (instance) switches slots off — no asy fallback', () => {
     const s: Symbol = {
       ...sym(0, 0, 'R0'),
       attributes: { InstName: 'R1', Value: '10k' },
@@ -1217,7 +1217,7 @@ describe('Task 11: LTspice-treue Labels (Windows)', () => {
     expect(texts.map((t) => t.textContent)).not.toContain('10k');
   });
 
-  it('Window-World-Positionen zählen in die contentBox ein', () => {
+  it('window world positions count into the contentBox', () => {
     // R0: world = anchor + local; R90: matrix [0 -1 1 0] → (x,y)→(−y,x).
     const r0: Symbol = {
       ...sym(100, 100, 'R0'),
@@ -1244,14 +1244,14 @@ describe('Task 11: LTspice-treue Labels (Windows)', () => {
   });
 });
 
-describe('Symbol-Korpora (2026-11-29): Rendering-Scope fest auf Slots 0/3/39', () => {
+describe('Symbol corpora (2026-11-29): rendering scope fixed to slots 0/3/39', () => {
   const cfg = {
     ...defaultConfig,
     markUnconnectedPins: false,
     showGridPoints: false,
   };
 
-  it('Metadaten-SYMATTRs (SpiceModel/Value2/SpiceLine2/Prefix/Description/ModelFile) bleiben unsichtbar; nur Slot-0/3/39-Labels', () => {
+  it('metadata SYMATTRs (SpiceModel/Value2/SpiceLine2/Prefix/Description/ModelFile) stay invisible; only slot 0/3/39 labels', () => {
     const asyMeta: AsySymbol = {
       version: '4',
       symbolType: 'CELL',
@@ -1316,7 +1316,7 @@ describe('Symbol-Korpora (2026-11-29): Rendering-Scope fest auf Slots 0/3/39', (
   });
 });
 
-describe('Task 14: LTspice-Optik-Abgleich 2 (jtk3-Geometrie)', () => {
+describe('Task 14: LTspice appearance match 2 (jtk3 geometry)', () => {
   const cfg = {
     ...defaultConfig,
     markUnconnectedPins: false,
@@ -1328,7 +1328,7 @@ describe('Task 14: LTspice-Optik-Abgleich 2 (jtk3-Geometrie)', () => {
       (t) => t.textContent === content,
     ) as SVGTextElement;
 
-  it('C30 M0/Left: Name+Value end/central, rechte Textkante am Anker', () => {
+  it('C30 M0/Left: name+value end/central, right text edge at the anchor', () => {
     const s: Symbol = {
       ...sym(0, 0, 'M0'),
       attributes: { InstName: 'C30', Value: '39n' },
@@ -1358,7 +1358,7 @@ describe('Task 14: LTspice-Optik-Abgleich 2 (jtk3-Geometrie)', () => {
     expect(val).toEqualAttribute('dominant-baseline', 'central');
   });
 
-  it('D1 R180: Name Left→end, Value VRight→end, beide horizontal', () => {
+  it('D1 R180: name Left→end, value VRight→end, both horizontal', () => {
     const s: Symbol = {
       ...sym(0, 0, 'R180'),
       attributes: { InstName: 'D1', Value: 'BZX84B18VL' },
@@ -1449,8 +1449,8 @@ describe('Task 14: LTspice-Optik-Abgleich 2 (jtk3-Geometrie)', () => {
   });
 });
 
-describe('Task 17: Viewport-Wrapper', () => {
-  it('renderSchematic: genau ein <g class="viewport"> als Host-Kind', () => {
+describe('Task 17: viewport wrapper', () => {
+  it('renderSchematic: exactly one <g class="viewport"> as host child', () => {
     const ast = schematic({
       wires: [{ x1: 0, y1: 10, x2: 50, y2: 10 }],
       symbols: [sym(40, 10, 'R0')],
@@ -1514,7 +1514,7 @@ function parseArcD(d: string): {
     /^M\s+(-?[\d.]+)\s+(-?[\d.]+)\s+A\s+(-?[\d.]+)\s+(-?[\d.]+)\s+0\s+([01])\s+([01])\s+(-?[\d.]+)\s+(-?[\d.]+)$/
   );
   if (m === null) {
-    throw new Error(`erwartet M P3 A r r 0 <large> <sweep> P4, aber d="${d}"`);
+    throw new Error(`expected M P3 A r r 0 <large> <sweep> P4, but d="${d}"`);
   }
   const t = m.slice(1).map(Number);
   return {
@@ -1564,8 +1564,8 @@ function coilAsy(): AsySymbol {
   };
 }
 
-describe('Task 18 (Redo): .asy-Arc-Treue (LED/Spule, BBox-Ellipsen-Modell)', () => {
-  it('LED: 4 BBox-Ellipsen-Arcs (rx=ry=8), CCW (sweep=0), alle Majorbögen', () => {
+describe('Task 18 (Redo): .asy arc fidelity (LED/coil, BBox-ellipse model)', () => {
+  it('LED: 4 BBox-ellipse arcs (rx=ry=8), CCW (sweep=0), all major arcs', () => {
     const ast = schematic({
       symbols: [
         {
@@ -1622,7 +1622,7 @@ describe('Task 18 (Redo): .asy-Arc-Treue (LED/Spule, BBox-Ellipsen-Modell)', () 
     expect(d.ey).toBeCloseTo(44 + K, 9);
   });
 
-  it('Spule (ind.asy): 3 Majorbögen (270°/225°/225°, rx=ry=16), sweep=0 (CCW)', () => {
+  it('coil (ind.asy): 3 major arcs (270°/225°/225°, rx=ry=16), sweep=0 (CCW)', () => {
     const ast = schematic({
       symbols: [
         {
@@ -1674,7 +1674,7 @@ describe('Task 18 (Redo): .asy-Arc-Treue (LED/Spule, BBox-Ellipsen-Modell)', () 
     expect([c.ex, c.ey]).toEqual([16, 16]);
   });
 
-  it('P3/P4 = Winkelvektoren: radiale Skalierung → identisches d (nur Richtung zählt)', () => {
+  it('P3/P4 = angle vectors: radial scaling → identical d (only direction matters)', () => {
     // LED arc 1, center (48,28): vectors (8,0) and (−8,−4) radially scaled by
     // factors 3 and 1.5: (72,28) = Z + 3·(8,0), (36,22) = Z + 1.5·(−8,−4).
     // Same directions → identical arc, identical d attribute.
@@ -1691,7 +1691,7 @@ describe('Task 18 (Redo): .asy-Arc-Treue (LED/Spule, BBox-Ellipsen-Modell)', () 
     expect(d2).toBe(d1);
   });
 
-  it('degeneriert (Null-Breite der BBox) → Sehne als Gerade, kein NaN', () => {
+  it('degenerate (zero width of the BBox) → chord as a straight line, no NaN', () => {
     const ast = schematic({ graphics: [arcPrim(20, 0, 20, 30, 20, 10, 20, 22)] });
     const svg = svgHost();
     renderSchematic(ast, svg, undefined, noToggles);
@@ -1705,7 +1705,7 @@ describe('Task 18 (Redo): .asy-Arc-Treue (LED/Spule, BBox-Ellipsen-Modell)', () 
     expect(contentBox(ast)).toStrictEqual({ minX: 20, minY: 10, maxX: 20, maxY: 22 });
   });
 
-  it('Content-Box = wörtliches BBox-Rechteck (wie bei CIRCLE), nicht Bogen-Vollkreis', () => {
+  it('content box = literal BBox rectangle (as for CIRCLE), not the arc full circle', () => {
     // LED arc 2: BBox 56..72 × 20..36; the circumscribed full circle
     // (center (65.5,24), r = √106.25) and the point-1 BBox would be wrong.
     const ast = schematic({ graphics: [arcPrim(56, 20, 72, 36, 56, 28, 72, 32)] });
@@ -1739,7 +1739,7 @@ function previewAsy(): AsySymbol {
 }
 
 describe('renderSymbolPreview (Task 27)', () => {
-  it('rendert Geometrie-Primitive (line/rect/ellipse/path) + TEXTe', () => {
+  it('renders geometry primitives (line/rect/ellipse/path) + TEXTs', () => {
     const svg = svgHost();
     renderSymbolPreview(previewAsy(), svg);
 
@@ -1753,7 +1753,7 @@ describe('renderSymbolPreview (Task 27)', () => {
     expect(texts.map((t) => t.textContent)).toEqual(['lt', 'ct']);
   });
 
-  it('TEXTe: kein Rotation-Transform (kein `<g transform>`-Wrapper), non-bold, textColor', () => {
+  it('TEXTs: no rotation transform (no `<g transform>` wrapper), non-bold, textColor', () => {
     const svg = svgHost();
     renderSymbolPreview(previewAsy(), svg, { ...noToggles, fontBold: true });
 
@@ -1773,14 +1773,14 @@ describe('renderSymbolPreview (Task 27)', () => {
     expect(svg.querySelectorAll('circle')).toHaveLength(0);
   });
 
-  it('viewBox = Geometrie-BBox ± 10 px', () => {
+  it('viewBox = geometry BBox ± 10 px', () => {
     const svg = svgHost();
     renderSymbolPreview(previewAsy(), svg);
     // BBox: x 0..100, y 0..90 → ±10 → "-10 -10 120 110".
     expect(svg.getAttribute('viewBox')).toBe('-10 -10 120 110');
   });
 
-  it('ohne Geometrie → viewBox 100×100 (0 0 100 100)', () => {
+  it('without geometry → viewBox 100×100 (0 0 100 100)', () => {
     const empty: AsySymbol = {
       version: '4',
       symbolType: 'CELL',
@@ -1796,7 +1796,7 @@ describe('renderSymbolPreview (Task 27)', () => {
     expect(svg.querySelectorAll('text')).toHaveLength(1);
   });
 
-  it('Farben/Strichstärke aus der übergebenen Config (nicht hartkodiert)', () => {
+  it('colors/stroke width from the passed config (not hardcoded)', () => {
     const cfg: RenderConfig = {
       ...noToggles,
       symbolColor: '#123456',
@@ -1819,7 +1819,7 @@ describe('renderSymbolPreview (Task 27)', () => {
     }
   });
 
-  it('zweite Aufrufe ersetzen den Host-Inhalt (kein Anhäufen)', () => {
+  it('second calls replace the host content (no accumulating)', () => {
     const svg = svgHost();
     renderSymbolPreview(previewAsy(), svg);
     renderSymbolPreview(previewAsy(), svg);

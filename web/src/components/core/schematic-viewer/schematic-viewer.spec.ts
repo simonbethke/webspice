@@ -12,29 +12,29 @@
  *   (each without Space);
  * - Zoom target: anchor fixed (k 1→2→4, `zoomTarget`), clamping at k 0.1/50;
  * - Start experience (Task 25): Splash shows at app start **always** on top
- *   (Hero `splash/splash.png`, name „webspice" + claim, „Schematic
- *   öffnen"/„Bibliothek einrichten"/„Später"); setup wizard above it,
- *   if no library (3 steps; „Import starten" only with
+ *   (Hero `splash/splash.png`, name "webspice" + claim, "Open
+ *   schematic"/"Set up library"/"Later"); setup wizard above it,
+ *   if no library (3 steps; "Start import" only with
  *   selected source; Zip choice starts immediately; success → auto-close
  *   after ~1.2 s; error → step-3 error line + main error panel);
- *   „Später" ends the experience (session-only); No-File watermark
+ *   "Later" ends the experience (session-only); No-File watermark
  *   „keine Datei geladen" open, as soon as the experience is closed and no
  *   schematic is loaded; picker abort (step 2) without error; no
- *   auto-reopen after „Bibliothek entfernen" (setup button becomes visible
- *   again); „Schematic öffnen" clicks the hidden `.asc` input;
+ *   auto-reopen after "Remove library" (setup button becomes visible
+ *   again); "Open schematic" clicks the hidden `.asc` input;
  * - Menubar + Settings (Task 22, Task 29): title click toggles
  *   the menu,
- *   click outside (.canvas) and Escape close; „Open…"/
- *   „Open Symbol…" click the hidden `.asc`/`.asy` input;
- *   „Settings…" opens the Settings window (status incl. import date
- *   resp. `keine Symbol-Bibliothek`), Escape/„Schließen" close —
- *   backdrop click does not; „Datei importieren…" (`.zip`/`.json`,
- *   routing per file extension)/„Verzeichnis…"/„Bibliothek entfernen"
+ *   click outside (.canvas) and Escape close; "Open…"/
+ *   "Open Symbol…" click the hidden `.asc`/`.asy` input;
+ *   "Settings…" opens the Settings window (status incl. import date
+ *   resp. `keine Symbol-Bibliothek`), Escape/"Close" close —
+ *   backdrop click does not; "Import file…" (`.zip`/`.json`,
+ *   routing per file extension)/"Directory…"/"Remove library"
  *   (separated row) drive the existing import/cache paths;
- *   Help → „Info" opens/closes the Info window.
+ *   Help → "Info" opens/closes the Info window.
   * - Dialog header (Task 28): all 4 dialogs (Settings, Library,
   *   Info, Wizard) have a `.dialog-header` (title + ✕
-  *   `aria-label="Schließen"`); ✕ **and** footer „Schließen" close
+  *   `aria-label="Schließen"`); ✕ **and** footer "Close" close
   *   (wizard ✕ leaves the Splash open); drag over the header (Button 0,
   *   not on ✕) moves the card via `translate3d` (clamped to the
   *   overlay bounds, second drag continues), `pointercancel` ends,
@@ -85,7 +85,7 @@ interface Viewer {
   installPlanGrid: () => void;
   applyGridRect: () => void;
   onWindowResize: () => void;
-  /** Bugfix 2026-12-04: Symbol-Auflösungsstatus (privat, hier typisiert). */
+  /** Bugfix 2026-12-04: symbol resolution status (private, typed here). */
   ast: Schematic | null;
   symbols: Map<string, AsySymbol>;
   resolution: () => { resolved: number; total: number };
@@ -127,8 +127,8 @@ async function page(): Promise<SpecPage> {
   });
 }
 
-describe('<schematic-viewer> Task 19: freier Pan-Start/Ende (ohne Space)', () => {
-  it('Maus-`pointerdown` (Button 0) beginnt den Pan — Space nicht nötig', async () => {
+describe('<schematic-viewer> Task 19: free pan start/end (no Space)', () => {
+  it('mouse `pointerdown` (button 0) starts the pan — no Space needed', async () => {
     const p = await page();
     const v = viewer(p);
     const svg = svgOf(p);
@@ -140,7 +140,7 @@ describe('<schematic-viewer> Task 19: freier Pan-Start/Ende (ohne Space)', () =>
     expect(svg.classList.contains('panning')).toBe(true);
   });
 
-  it('Nicht-primäre Buttons (1/2) beginnen keinen Pan', async () => {
+  it('non-primary buttons (1/2) do not start a pan', async () => {
     const p = await page();
     const v = viewer(p);
     const svg = svgOf(p);
@@ -159,7 +159,7 @@ describe('<schematic-viewer> Task 19: freier Pan-Start/Ende (ohne Space)', () =>
     expect(svg.classList.contains('panning')).toBe(false);
   });
 
-  it('Touch-`pointerdown` (Button 0) beginnt den Pan', async () => {
+  it('touch `pointerdown` (button 0) starts the pan', async () => {
     const p = await page();
     const v = viewer(p);
     v.onPointerDown(
@@ -173,7 +173,7 @@ describe('<schematic-viewer> Task 19: freier Pan-Start/Ende (ohne Space)', () =>
     expect(v.lastClient).toEqual({ x: 10, y: 20 });
   });
 
-  it('`pointerup` beendet einen aktiven Pan', async () => {
+  it('`pointerup` ends an active pan', async () => {
     const p = await page();
     const v = viewer(p);
     const svg = svgOf(p);
@@ -192,8 +192,8 @@ describe('<schematic-viewer> Task 19: freier Pan-Start/Ende (ohne Space)', () =>
   });
 });
 
-describe('<schematic-viewer> Task 17: 1:1-Pann (Maus = Inhalt)', () => {
-  it('Annahme: k=2, S=2 ⇒ 100 px Drag ⇒ Δt = 50 (1:1 mit der Maus)', async () => {
+describe('<schematic-viewer> Task 17: 1:1 pan (mouse = content)', () => {
+  it('assumption: k=2, S=2 ⇒ 100 px drag ⇒ Δt = 50 (1:1 with the mouse)', async () => {
     const p = await page();
     const v = viewer(p);
     const svg = svgOf(p);
@@ -220,7 +220,7 @@ describe('<schematic-viewer> Task 17: 1:1-Pann (Maus = Inhalt)', () => {
     expect(v.lastClient).toBeNull();
   });
 
-  it('S=1 (Identität-SVG): 100 px Drag ⇒ Δt = 100 (1:1)', async () => {
+  it('S=1 (identity SVG): 100 px drag ⇒ Δt = 100 (1:1)', async () => {
     const p = await page();
     const v = viewer(p);
     v.k = 1;
@@ -233,8 +233,8 @@ describe('<schematic-viewer> Task 17: 1:1-Pann (Maus = Inhalt)', () => {
   });
 });
 
-describe('<schematic-viewer> Task 17: Zoom (Anker fix, Clamp)', () => {
-  it('Zoom-Verhalten: Anker bleibt fix über k 1→2→4 (`zoomTarget`-Invariante)', async () => {
+describe('<schematic-viewer> Task 17: zoom (fixed anchor, clamp)', () => {
+  it('zoom behaviour: anchor stays fixed across k 1→2→4 (`zoomTarget` invariant)', async () => {
     const p = await page();
     const v = viewer(p);
     const anchor = { x: 50, y: 40 };
@@ -261,7 +261,7 @@ describe('<schematic-viewer> Task 17: Zoom (Anker fix, Clamp)', () => {
     expect(v.tx).toBeCloseTo(-270, 10);
   });
 
-  it('Zoom-Clamping: k < 0.1 und k > 50 werden geklemmt', async () => {
+  it('zoom clamping: k < 0.1 and k > 50 are clamped', async () => {
     const p = await page();
     const v = viewer(p);
     const anchor = { x: 0, y: 0 };
@@ -333,8 +333,8 @@ function fakeViewportEl(): {
   return { el, attrs };
 }
 
-describe('<schematic-viewer> Task 21: Pinch-Zoom (Touch)', () => {
-  it('(a) Distanz 100→200 (Mittelpunkt fix) ⇒ k ×2, transform aktualisiert', async () => {
+describe('<schematic-viewer> Task 21: pinch zoom (touch)', () => {
+  it('(a) distance 100→200 (midpoint fixed) ⇒ k ×2, transform updated', async () => {
     const p = await page();
     const v = viewer(p);
     const vp = fakeViewportEl();
@@ -367,7 +367,7 @@ describe('<schematic-viewer> Task 21: Pinch-Zoom (Touch)', () => {
     expect(vp.attrs.get('transform')).toBe('translate(-25 0) scale(2)');
   });
 
-  it('(b) nur Mittelpunkts-Verschiebung (Distanz konstant) ⇒ k stabil, 1:1-Pan', async () => {
+  it('(b) midpoint-only shift (distance constant) ⇒ k stable, 1:1 pan', async () => {
     const p = await page();
     const v = viewer(p);
     stubCtm(svgOf(p), 2);
@@ -390,7 +390,7 @@ describe('<schematic-viewer> Task 21: Pinch-Zoom (Touch)', () => {
     expect(v.ty).toBeCloseTo(0, 10);
   });
 
-  it('(c) Finger weg (pointerup) ⇒ Pinch endet, verbleibender Finger pannet weiter', async () => {
+  it('(c) finger lifted (pointerup) ⇒ pinch ends, remaining finger keeps panning', async () => {
     const p = await page();
     const v = viewer(p);
     stubCtm(svgOf(p), 2);
@@ -415,7 +415,7 @@ describe('<schematic-viewer> Task 21: Pinch-Zoom (Touch)', () => {
     expect(v.tx).toBeCloseTo(-10, 10);
   });
 
-  it('(d) pointercancel beider Finger ⇒ sauberer Endzustand, `panning`-Klasse weg', async () => {
+  it('(d) pointercancel of both fingers ⇒ clean end state, `panning` class removed', async () => {
     const p = await page();
     const v = viewer(p);
     const svg = svgOf(p);
@@ -444,7 +444,7 @@ describe('<schematic-viewer> Task 21: Pinch-Zoom (Touch)', () => {
     expect(v.tx).toBe(txAfter);
   });
 
-  it('(e) dritter pointerdown ändert nichts — die ersten beiden bleiben der Gestus', async () => {
+  it('(e) third pointerdown changes nothing — the first two remain the gesture', async () => {
     const p = await page();
     const v = viewer(p);
     stubCtm(svgOf(p), 2);
@@ -648,7 +648,7 @@ class FakeObjectStore {
   private keyFor(value: unknown, explicit?: unknown): string {
     const key = this.keyPath !== null ? (value as Record<string, unknown>)[this.keyPath] : explicit;
     if (typeof key !== 'string' && typeof key !== 'number') {
-      throw new Error('IndexedDB-Fake: Key fehlt (keyPath oder expliziter Key)');
+      throw new Error('IndexedDB fake: key missing (keyPath or explicit key)');
     }
     return String(key);
   }
@@ -726,7 +726,7 @@ function createTransaction(stores: Map<string, FakeObjectStore>): FakeTransactio
     objectStore: (name: string): FakeObjectStore => {
       const store = stores.get(name);
       if (store === undefined) {
-        throw new Error(`IndexedDB-Fake: ObjectStore „${name}“ nicht in Transaktion`);
+        throw new Error(`IndexedDB fake: ObjectStore "${name}" not in transaction`);
       }
       return store;
     },
@@ -950,7 +950,7 @@ function splashOf(p: SpecPage): HTMLElement {
 function setupBtnOf(p: SpecPage): HTMLButtonElement {
   const el = splashOf(p).querySelector<HTMLButtonElement>('[data-splash-setup]');
   if (el === null) {
-    throw new Error('„Bibliothek einrichten"-Button (`data-splash-setup`) nicht gefunden');
+    throw new Error('"Set up library" button (`data-splash-setup`) not found');
   }
   return el;
 }
@@ -958,21 +958,21 @@ function setupBtnOf(p: SpecPage): HTMLButtonElement {
 /** Setup wizard overlay (Task 25, `[data-wizard]`). */
 function wizardOf(p: SpecPage): HTMLElement {
   const el = shadowOf(p).querySelector<HTMLElement>('[data-wizard]');
-  if (el === null) throw new Error('Wizard-Overlay (`data-wizard`) nicht gefunden');
+  if (el === null) throw new Error('wizard overlay (`data-wizard`) not found');
   return el;
 }
 
 /** Wizard step 1/2/3 (Task 25, `[data-wizard-step]`). */
 function wizardStepOf(p: SpecPage, step: 1 | 2 | 3): HTMLElement {
   const el = wizardOf(p).querySelector<HTMLElement>(`[data-wizard-step="${step}"]`);
-  if (el === null) throw new Error(`Wizard-Schritt ${step} nicht gefunden`);
+  if (el === null) throw new Error(`wizard step ${step} not found`);
   return el;
 }
 
 /** Wizard zip file input (Task 25, `[data-wizard-zip]`; separate from Settings). */
 function wizardZipInputOf(p: SpecPage): HTMLInputElement {
   const el = shadowOf(p).querySelector<HTMLInputElement>('input[data-wizard-zip]');
-  if (el === null) throw new Error('Wizard-Zip-Input (`input[data-wizard-zip]`) nicht gefunden');
+  if (el === null) throw new Error('wizard zip input (`input[data-wizard-zip]`) not found');
   return el;
 }
 
@@ -987,28 +987,28 @@ function wizardSourceLinesOf(p: SpecPage): HTMLElement[] {
 /** Wizard throbber (Task 26, `data-wizard-throbber`; three dots). */
 function wizardThrobberOf(p: SpecPage): HTMLElement {
   const el = wizardOf(p).querySelector<HTMLElement>('[data-wizard-throbber]');
-  if (el === null) throw new Error('Wizard-Throbber (`data-wizard-throbber`) nicht gefunden');
+  if (el === null) throw new Error('wizard throbber (`data-wizard-throbber`) not found');
   return el;
 }
 
 /** „Fertig" footer (Task 26, `data-wizard-foot-ok`; only visible on success). */
 function wizardFootOkOf(p: SpecPage): HTMLElement {
   const el = wizardOf(p).querySelector<HTMLElement>('[data-wizard-foot-ok]');
-  if (el === null) throw new Error('„Fertig"-Footer (`data-wizard-foot-ok`) nicht gefunden');
+  if (el === null) throw new Error('"Done" footer (`data-wizard-foot-ok`) not found');
   return el;
 }
 
 /** Wizard error footer (Task 25, `data-wizard-foot3`; only visible on error). */
 function wizardFoot3Of(p: SpecPage): HTMLElement {
   const el = wizardStepOf(p, 3).querySelector<HTMLElement>('[data-wizard-foot3]');
-  if (el === null) throw new Error('Wizard-Fehler-Footer (`data-wizard-foot3`) nicht gefunden');
+  if (el === null) throw new Error('wizard error footer (`data-wizard-foot3`) not found');
   return el;
 }
 
 /** No-file watermark (Task 25, `.no-file`). */
 function noFileOf(p: SpecPage): HTMLElement {
   const el = shadowOf(p).querySelector<HTMLElement>('.no-file');
-  if (el === null) throw new Error('No-File-Wasserzeichen (`.no-file`) nicht gefunden');
+  if (el === null) throw new Error('no-file watermark (`.no-file`) not found');
   return el;
 }
 
@@ -1027,7 +1027,7 @@ function buttonByLabel(p: SpecPage, label: string): HTMLButtonElement {
   const buttons = Array.from(shadowOf(p).querySelectorAll('button'));
   const found = buttons.find((b) => b.textContent?.trim() === label);
   if (found === undefined) {
-    throw new Error(`Button „${label}“ nicht gefunden`);
+    throw new Error(`Button "${label}" not found`);
   }
   return found as HTMLButtonElement;
 }
@@ -1040,11 +1040,11 @@ function buttonByLabel(p: SpecPage, label: string): HTMLButtonElement {
  */
 function importFileInputOf(p: SpecPage): HTMLInputElement {
   const el = shadowOf(p).querySelector<HTMLInputElement>('input[data-import-file-input]');
-  if (el === null) throw new Error('Datei-Import-Input (`input[data-import-file-input]`) nicht gefunden');
+  if (el === null) throw new Error('file import input (`input[data-import-file-input]`) not found');
   return el;
 }
 
-/** Ref `ascInputEl` of the viewer (wire check: „Schematic öffnen" → input). */
+/** Ref `ascInputEl` of the viewer (wire check: "Open schematic" → input). */
 function ascInputRef(p: SpecPage): HTMLInputElement | null {
   return (p.rootInstance as unknown as { ascInputEl: HTMLInputElement | null }).ascInputEl;
 }
@@ -1076,7 +1076,7 @@ function metaFor(
  */
 let currentPicker: DirHandleFake | null = null;
 
-describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No-File)', () => {
+describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + No-File)', () => {
   const win = window as Window & {
     showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
   };
@@ -1126,7 +1126,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     currentPicker = null;
   });
 
-  it('leere Bibliotheks-DB → Splash **und** Wizard sichtbar (Schritt 1); Titel/Claim/Hero-Image, Buttons; Status `keine Symbol-Bibliothek`; Haupt-Fehler-Panel + Wasserzeichen aus (Test (a))', async () => {
+  it('empty library DB → Splash **and** Wizard visible (step 1); title/claim/hero image, buttons; status `keine Symbol-Bibliothek`; main error panel + watermark off (test (a))', async () => {
     const p = await page();
     await flush();
     const splash = splashOf(p);
@@ -1152,7 +1152,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
       expect(hero.hidden).toBe(false);
       expect(hero.querySelector('.splash-hero-img')?.getAttribute('src')).toBe('splash/splash.png');
     }
-    // Primary CTA + setup button (empty DB → visible) + „Später" (footer).
+    // Primary CTA + setup button (empty DB → visible) + "Later" (footer).
     expect(buttonIn(splash, 'Schematic öffnen')).toBeInstanceOf(HTMLButtonElement);
     expect(setupBtnOf(p).hidden).toBe(false);
     expect(buttonIn(splash, 'Später')).toBeInstanceOf(HTMLButtonElement);
@@ -1174,14 +1174,14 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(buttonIn(wizardStepOf(p, 1), 'Weiter')).toBeInstanceOf(HTMLButtonElement);
   });
 
-  it('„Später" (Splash-Fußzeile) → Splash **und** Wizard `hidden`; No-File-Wasserzeichen sichtbar; kein IDB-Schreibzugriff (Test (b))', async () => {
+  it('"Later" (splash footer) → Splash **and** Wizard `hidden`; no-file watermark visible; no IDB write access (test (b))', async () => {
     const p = await page();
     await flush();
     expect(splashOf(p).hidden).toBe(false);
     expect(wizardOf(p).hidden).toBe(false);
     buttonIn(splashOf(p), 'Später').click();
     await flush();
-    // „Später" ends the start experience: splash **and** wizard
+    // "Later" ends the start experience: splash **and** wizard
     // close together (docs „Start-Erlebnis (Task 25)"), and the
     // no-file watermark comes up (no schematic loaded).
     expect(splashOf(p).hidden).toBe(true);
@@ -1199,13 +1199,13 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(load.symbols).toEqual([]);
   });
 
-  it('„Weiter" (Schritt 1) → Schritt 2 (Verzeichnis-/Zip-Buttons, „Import starten" disabled); „Zurück" → Schritt 1 (Test (c))', async () => {
+  it('"Continue" (step 1) → step 2 (directory/zip buttons, "Start import" disabled); "Back" → step 1 (test (c))', async () => {
     const p = await page();
     await flush();
     expect(wizardStepOf(p, 1).hidden).toBe(false);
     buttonIn(wizardStepOf(p, 1), 'Weiter').click();
     await flush();
-    // Step 2: choose source (shim installed → „Verzeichnis wählen…"
+    // Step 2: choose source (shim installed → "Choose directory…"
     // visible); „Import starten" only active with a selected source.
     expect(wizardStepOf(p, 1).hidden).toBe(true);
     const step2 = wizardStepOf(p, 2);
@@ -1220,7 +1220,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
       expect(start.textContent?.trim()).toBe('Import starten');
       expect(start.disabled).toBe(true);
     }
-    // „Zurück" → step 1 (the wizard stays open, source unchosen).
+    // "Back" → step 1 (the wizard stays open, source unchosen).
     buttonIn(step2, 'Zurück').click();
     await flush();
     expect(wizardStepOf(p, 1).hidden).toBe(false);
@@ -1228,8 +1228,8 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(wizardOf(p).hidden).toBe(false);
   });
 
-  it('Verzeichnis-Pick → „Import starten" → Pending (Task 36: Throbber inaktiv, Balken erst ab Callback) ' +
-     '→ Erfolg `aus mylib` + „Fertig": nur Wizard schließt (Splash bleibt); kein Auto-Close; ' +
+  it('directory pick → "Start import" → pending (Task 36: throbber inactive, bar only from the callback) ' +
+     '→ success `aus mylib` + "Done": only the wizard closes (splash stays); no auto-close; ' +
      'Status `Bibliothek: mylib · 2 Symbole`, IDB besetzt (Test (d))', async () => {
     currentPicker = dirHandle('mylib', [
       fileHandle('diode.asy', 'DIODE'),
@@ -1320,8 +1320,8 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     );
   });
 
-  it('Verzeichnis-Pick mit Modelldatei (Task 32) → Erfolg `Erfolgreich: 1 Symbole · 1 Modelle aus mylib`; ' +
-     'Status nach „Fertig" `Bibliothek: mylib · 1 Symbole · 1 Modelle`', async () => {
+  it('directory pick with model file (Task 32) → success `Erfolgreich: 1 Symbole · 1 Modelle aus mylib`; ' +
+     'status after "Done" `Bibliothek: mylib · 1 Symbole · 1 Modelle`', async () => {
     currentPicker = dirHandle('mylib', [
       fileHandle('diode.asy', 'DIODE'),
       dirHandle('lib', [
@@ -1366,13 +1366,13 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(load.meta).toEqual(expect.objectContaining({ parsed: 1, models: 1 }));
   });
 
-  it('Wizard-Zip (defekt) → Schritt-3-Fehler-Zeile + Haupt-Fehler-Panel; Wizard bleibt offen (Schritt 3); „Zurück" → Schritt 2 (Test (e))', async () => {
+  it('wizard zip (broken) → step-3 error line + main error panel; wizard stays open (step 3); "Back" → step 2 (test (e))', async () => {
     const p = await page();
     await flush();
     buttonIn(wizardStepOf(p, 1), 'Weiter').click();
     await flush();
     const step2 = wizardStepOf(p, 2);
-    // „Zip-Datei wählen…" clicks the **wizard's own** zip input
+    // "Choose zip file…" clicks the **wizard's own** zip input
     // (`data-wizard-zip`; separate from the settings input).
     const input = wizardZipInputOf(p);
     const spy = jest.spyOn(input, 'click').mockImplementation((): void => {});
@@ -1388,7 +1388,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     });
     input.dispatchEvent(new Event('change'));
     await flush();
-    // Step 3: red error line + „Zurück"/„Später" (error footer);
+    // Step 3: red error line + "Back"/"Later" (error footer);
     // status line empty; main error panel **also** visible;
     // splash + wizard stay open.
     const step3 = wizardStepOf(p, 3);
@@ -1410,7 +1410,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
       expect(buttonIn(foot3, 'Später')).toBeInstanceOf(HTMLButtonElement);
     }
     // Task 26: throbber inactive (result present); the „Fertig" footer
-    // is **not** visible on error (there [Zurück | Später] remains).
+    // is **not** visible on error (there [Back | Later] remains).
     expect(wizardThrobberOf(p).classList.contains('is-active')).toBe(false);
     expect(wizardFootOkOf(p).hidden).toBe(true);
     expect(errorPanelOf(p).hidden).toBe(false);
@@ -1421,7 +1421,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     const load = await loadLibrary();
     expect(load.meta).toBeNull();
     expect(load.symbols).toEqual([]);
-    // „Zurück" (step 3) → step 2; source unchosen →
+    // "Back" (step 3) → step 2; source unchosen →
     // „Import starten" disabled again.
     buttonIn(wizardStepOf(p, 3), 'Zurück').click();
     await flush();
@@ -1432,8 +1432,8 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     if (start !== null) expect(start.disabled).toBe(true);
   });
 
-  it('Wizard-Zip (Erfolg) → Pending (Throbber) → Erfolg `aus mylib.zip` + „Fertig": ' +
-     'nur Wizard schließt (Splash bleibt); kein Auto-Close; Status `Bibliothek: mylib.zip · 2 Symbole`, IDB besetzt (Source = Zip-Dateiname) (Test (e))', async () => {
+  it('wizard zip (success) → pending (throbber) → success `aus mylib.zip` + "Done": ' +
+     'only the wizard closes (splash stays); no auto-close; status `Bibliothek: mylib.zip · 2 Symbole`, IDB populated (source = zip file name) (test (e))', async () => {
     const zipBytes = buildZip([
       { name: 'lib/c.asy', data: ASCII('CAP'), method: 0 },
       { name: 'lib/d.asy', data: ASCII('DIODE'), method: 0 },
@@ -1515,8 +1515,8 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     );
   });
 
-  it('vorbestückte Bibliotheks-DB (`meta` + Symbole) → Splash **sichtbar** (neuer Trigger, Task 25); ' +
-     'Wizard unsichtbar, „Bibliothek einrichten" unsichtbar (Test (f))', async () => {
+  it('pre-populated library DB (`meta` + symbols) → Splash **visible** (new trigger, Task 25); ' +
+     'Wizard hidden, "Set up library" hidden (test (f))', async () => {
     await mergeLibrary(
       [ storedEntry('diode', 'korpus', 1), storedEntry('cap', 'korpus', 1) ],
       [],
@@ -1539,7 +1539,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(load.symbols.map((s) => s.name)).toEqual(['diode', 'cap']);
   });
 
-  it('`showDirectoryPicker`-Abbruch (Schritt 2) → bleibt in Schritt 2, „Import starten" disabled, kein Fehler (Test (g))', async () => {
+  it('`showDirectoryPicker` cancel (step 2) → stays in step 2, "Start import" disabled, no error (test (g))', async () => {
     // `currentPicker === null` → shim refuses with `AbortError`.
     const p = await page();
     await flush();
@@ -1551,7 +1551,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     // Cancel directory picker: silent cancel refusal.
     buttonIn(wizardStepOf(p, 2), 'Verzeichnis wählen…').click();
     await flush();
-    // Cancel is not an error: wizard stays in step 2, „Import starten"
+    // Cancel is not an error: wizard stays in step 2, "Start import"
     // remains disabled (no directory chosen), no error panel.
     expect(wizardStepOf(p, 2).hidden).toBe(false);
     expect(wizardStepOf(p, 3).hidden).toBe(true);
@@ -1567,7 +1567,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(load.symbols).toEqual([]);
   });
 
-  it('„Schematic öffnen" (Splash) klickt das versteckte `.asc`-Input (File→„Open…" Pfad) (Test (h))', async () => {
+  it('"Open schematic" (splash) clicks the hidden `.asc` input (File→"Open…" path) (test (h))', async () => {
     const p = await page();
     await flush();
     expect(splashOf(p).hidden).toBe(false);
@@ -1586,8 +1586,8 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(errorPanelOf(p).hidden).toBe(true);
   });
 
-  it('kein Auto-Reopen: „Später" + „Bibliothek entfernen" (Settings) → IDB leer, Splash bleibt hidden; ' +
-     'Setup-Button wieder sichtbar; Wasserzeichen bleibt an (Test (i))', async () => {
+  it('no auto-reopen: "Later" + "Remove library" (settings) → IDB empty, splash stays hidden; ' +
+     'setup button visible again; watermark stays on (test (i))', async () => {
     // Preloaded library → splash visible on start, wizard absent, setup hidden.
     await mergeLibrary(
       [storedEntry('diode', 'korpus', 1)],
@@ -1599,7 +1599,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(splashOf(p).hidden).toBe(false);
     expect(wizardOf(p).hidden).toBe(true);
     expect(setupBtnOf(p).hidden).toBe(true);
-    // „Später" closes the start experience; ast === null → watermark visible.
+    // "Later" closes the start experience; ast === null → watermark visible.
     buttonIn(splashOf(p), 'Später').click();
     await flush();
     expect(splashOf(p).hidden).toBe(true);
@@ -1626,8 +1626,8 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(errorPanelOf(p).hidden).toBe(true);
   });
 
-  it('Quell-Anzeige (Task 26 (1)): Schritt 2 + 3 = Platzhalter; nach Wahl „Quelle: mylib"; ' +
-     'Close/Reopen setzt die Auswahl zurück', async () => {
+  it('source display (Task 26 (1)): step 2 + 3 = placeholder; after choice "Quelle: mylib"; ' +
+     'Close/Reopen resets the choice', async () => {
     currentPicker = dirHandle('mylib', [fileHandle('diode.asy', 'DIODE')]);
     const p = await page();
     await flush();
@@ -1644,7 +1644,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(
       wizardSourceLinesOf(p).every((el) => el.textContent === 'Quelle: mylib')
     ).toBe(true);
-    // Close wizard („Später" via step 1) → `wizardSourceLabel`
+    // Close wizard ("Later" via step 1) → `wizardSourceLabel`
     // is reset (closeWizard).
     buttonIn(wizardStepOf(p, 2), 'Zurück').click();
     await flush();
@@ -1668,9 +1668,9 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     if (start !== null) expect(start.disabled).toBe(true);
   });
 
-  it('Throbber (Task 26 (2), Task 36): `.is-active` genau bei Schritt 3 + laufendem ' +
-     '**Zip**-Import (Verzeichnis-Import zeigt den Balken, nicht den Throbber); ' +
-     'inaktiv in Schritt 1/2 und nach Erfolg', async () => {
+  it('throbber (Task 26 (2), Task 36): `.is-active` exactly at step 3 + running ' +
+     '**zip** import (directory import shows the bar, not the throbber); ' +
+     'inactive in steps 1/2 and after success', async () => {
     const zipBytes = buildZip([
       { name: 'lib/c.asy', data: ASCII('CAP'), method: 0 },
       { name: 'lib/d.asy', data: ASCII('DIODE'), method: 0 },
@@ -1713,8 +1713,8 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     ).toBe('Erfolgreich: 2 Symbole aus mylib.zip');
   });
 
-  it('„Fertig"-Footer (Task 26 (3)): unsichtbar bei Fehler (dort [Zurück | Später]); ' +
-     'nach erneuter (gültiger) Zip-Wahl wieder sichtbar', async () => {
+  it('"Done" footer (Task 26 (3)): invisible on error (there [Back | Later]); ' +
+     'visible again after another (valid) zip choice', async () => {
     const zipOk = buildZip([
       { name: 'lib/c.asy', data: ASCII('CAP'), method: 0 },
       { name: 'lib/d.asy', data: ASCII('DIODE'), method: 0 },
@@ -1734,7 +1734,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(wizardStepOf(p, 3).hidden).toBe(false);
     expect(wizardFootOkOf(p).hidden).toBe(true);
     expect(wizardFoot3Of(p).hidden).toBe(false);
-    // „Zurück" → step 2; another (valid) zip choice → success →
+    // "Back" → step 2; another (valid) zip choice → success →
     // „Fertig" footer visible, error footer invisible.
     buttonIn(wizardStepOf(p, 3), 'Zurück').click();
     await flush();
@@ -1758,8 +1758,8 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
     expect(splashOf(p).hidden).toBe(false);
   });
 
-  it('kein Auto-Close (Task 26 (4)): Wizard-Erfolg bleibt > 1,2 s sichtbar; ' +
-     '„Fertig" schließt ausschließlich auf Klick', async () => {
+  it('no auto-close (Task 26 (4)): wizard success stays visible > 1.2 s; ' +
+     '"Done" closes only on click', async () => {
     const zipBytes = buildZip([
       { name: 'lib/c.asy', data: ASCII('CAP'), method: 0 },
       { name: 'lib/d.asy', data: ASCII('DIODE'), method: 0 },
@@ -1799,7 +1799,7 @@ describe('<schematic-viewer> Task 25: Start-Erlebnis (Splash + Setup-Wizard + No
 /** Menu bar (Task 22, `.menubar`). */
 function menubarOf(p: SpecPage): HTMLElement {
   const bar = shadowOf(p).querySelector<HTMLElement>('.menubar');
-  if (bar === null) throw new Error('Menüleiste (`.menubar`) nicht gefunden');
+  if (bar === null) throw new Error('menubar (`.menubar`) not found');
   return bar;
 }
 
@@ -1808,7 +1808,7 @@ function menuPanelOf(p: SpecPage, name: string): HTMLElement {
   const panel = shadowOf(p).querySelector<HTMLElement>(
     `.menubar [data-menu-panel="${name}"]`
   );
-  if (panel === null) throw new Error(`Menu-Panel „${name}“ nicht gefunden`);
+  if (panel === null) throw new Error(`menu panel "${name}" not found`);
   return panel;
 }
 
@@ -1817,39 +1817,39 @@ function menuTitleOf(p: SpecPage, name: string): HTMLButtonElement {
   const menu = menuPanelOf(p, name).parentElement;
   const title =
     menu !== null ? menu.querySelector<HTMLButtonElement>('.menu-title') : null;
-  if (title === null) throw new Error(`Menu-Button „${name}“ nicht gefunden`);
+  if (title === null) throw new Error(`menu button "${name}" not found`);
   return title;
 }
 
 /** Settings dialog (Task 22, `data-settings`). */
 function settingsOf(p: SpecPage): HTMLElement {
   const overlay = shadowOf(p).querySelector<HTMLElement>('[data-settings]');
-  if (overlay === null) throw new Error('Settings-Fenster nicht gefunden');
+  if (overlay === null) throw new Error('settings window not found');
   return overlay;
 }
 
 /** Status line of the „Bibliothek" section (`data-settings-status`). */
 function settingsStatusOf(p: SpecPage): HTMLElement {
   const status = shadowOf(p).querySelector<HTMLElement>('[data-settings-status]');
-  if (status === null) throw new Error('Settings-Statuszeile nicht gefunden');
+  if (status === null) throw new Error('settings status line not found');
   return status;
 }
 
 /** Info dialog (Help → „Info", `data-info`). */
 function infoOf(p: SpecPage): HTMLElement {
   const overlay = shadowOf(p).querySelector<HTMLElement>('[data-info]');
-  if (overlay === null) throw new Error('Info-Fenster nicht gefunden');
+  if (overlay === null) throw new Error('info window not found');
   return overlay;
 }
 
-/** Button exactly by label within a scope (two „Schließen" buttons
+/** Button exactly by label within a scope (two "Close" buttons
  *  exist in the shadow root — scoping avoids the ambiguity). */
 function buttonIn(scope: HTMLElement, label: string): HTMLButtonElement {
   const found = Array.from(scope.querySelectorAll('button')).find(
     (b) => b.textContent?.trim() === label
   );
   if (found === undefined) {
-    throw new Error(`Button „${label}“ nicht gefunden`);
+    throw new Error(`Button "${label}" not found`);
   }
   return found as HTMLButtonElement;
 }
@@ -1859,7 +1859,7 @@ function ascInputOf(p: SpecPage): HTMLInputElement {
   const input = shadowOf(p).querySelector<HTMLInputElement>(
     'input[type="file"][accept=".asc"]'
   );
-  if (input === null) throw new Error('`.asc`-File-Input nicht gefunden');
+  if (input === null) throw new Error('`.asc` file input not found');
   return input;
 }
 
@@ -1868,7 +1868,7 @@ function asyInputOf(p: SpecPage): HTMLInputElement {
   const input = shadowOf(p).querySelector<HTMLInputElement>(
     'input[type="file"][accept=".asy"]'
   );
-  if (input === null) throw new Error('`.asy`-File-Input nicht gefunden');
+  if (input === null) throw new Error('`.asy` file input not found');
   return input;
 }
 
@@ -1891,7 +1891,7 @@ function viewer22(p: SpecPage): {
   };
 }
 
-describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
+describe('<schematic-viewer> Task 22: menubar + settings window', () => {
   const win = window as Window & {
     showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
   };
@@ -1940,7 +1940,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     spies.length = 0;
   });
 
-  it('alte Toolbar-Buttons und Hinweiszeile sind entfernt; Menüleiste, Statusleiste unten', async () => {
+  it('old toolbar buttons and hint line are removed; menubar, status bar at the bottom', async () => {
     const p = await page();
     await flush();
     // `zoomAt` & co. remain as instance methods; the markup buttons `+`/`-`/`Fit`
@@ -1962,7 +1962,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(canvas.nextElementSibling?.className).toBe('status');
   });
 
-  it('File-Titel klick → File-Panel öffnet sich (Einträge + Separator); andere Panels bleiben hidden', async () => {
+  it('File title click → File panel opens (entries + separator); other panels stay hidden', async () => {
     const p = await page();
     await flush();
     const filePanel = menuPanelOf(p, 'file');
@@ -1980,7 +1980,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(menuPanelOf(p, 'help').hidden).toBe(true);
   });
 
-  it('Edit-Panel ist ein leeres Platzhalter-Panel (keine Einträge)', async () => {
+  it('Edit panel is an empty placeholder panel (no entries)', async () => {
     const p = await page();
     await flush();
     menuTitleOf(p, 'edit').click();
@@ -1994,7 +1994,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(editPanel.hidden).toBe(true);
   });
 
-  it('View-Panel zeigt die vier Zoom-/Fit-Einträge', async () => {
+  it('View panel shows the four zoom/fit entries', async () => {
     const p = await page();
     await flush();
     menuTitleOf(p, 'view').click();
@@ -2007,7 +2007,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(labels).toEqual(['Hinein zoomen', 'Heraus zoomen', '1:1', 'An Fenster anpassen']);
   });
 
-  it('Help-Panel zeigt den „Info“-Eintrag', async () => {
+  it('Help panel shows the "Info" entry', async () => {
     const p = await page();
     await flush();
     menuTitleOf(p, 'help').click();
@@ -2020,7 +2020,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(labels).toEqual(['Info']);
   });
 
-  it('Titel-Klick toggelt das Menü (offen → geschlossen → offen)', async () => {
+  it('title click toggles the menu (open → closed → open)', async () => {
     const p = await page();
     await flush();
     const title = menuTitleOf(p, 'file');
@@ -2035,21 +2035,21 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(menuPanelOf(p, 'file').hidden).toBe(false);
   });
 
-  it('Klick außerhalb der Menüleiste (.canvas) schließt das offene Menü', async () => {
+  it('click outside the menubar (.canvas) closes the open menu', async () => {
     const p = await page();
     await flush();
     menuTitleOf(p, 'file').click();
     await flush();
     expect(menuPanelOf(p, 'file').hidden).toBe(false);
     const canvas = shadowOf(p).querySelector<HTMLElement>('.canvas');
-    if (canvas === null) throw new Error('.canvas nicht gefunden');
+    if (canvas === null) throw new Error('.canvas not found');
     canvas.click();
     await flush();
     expect(menuPanelOf(p, 'file').hidden).toBe(true);
     // Canvas stays interactive (not modal).
   });
 
-  it('Escape schließt das offene Menü', async () => {
+  it('Escape closes the open menu', async () => {
     const p = await page();
     await flush();
     menuTitleOf(p, 'view').click();
@@ -2060,7 +2060,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(menuPanelOf(p, 'view').hidden).toBe(true);
   });
 
-  it('„Open…“ klickt das versteckte `.asc`-Input und schließt das Menü', async () => {
+  it('"Open…" clicks the hidden `.asc` input and closes the menu', async () => {
     const p = await page();
     await flush();
     // Wire: ref set on the `.asc` input.
@@ -2076,7 +2076,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(menuPanelOf(p, 'file').hidden).toBe(true);
   });
 
-  it('„Open Symbol…“ klickt das versteckte `.asy`-Input und schließt das Menü', async () => {
+  it('"Open Symbol…" clicks the hidden `.asy` input and closes the menu', async () => {
     const p = await page();
     await flush();
     expect(viewer22(p).asyInputEl).toBe(asyInputOf(p));
@@ -2090,7 +2090,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(menuPanelOf(p, 'file').hidden).toBe(true);
   });
 
-  it('„Settings…“ öffnet das Settings-Fenster (leere DB → „keine Symbol-Bibliothek"); Menü schließt', async () => {
+  it('"Settings…" opens the settings window (empty DB → „keine Symbol-Bibliothek"); menu closes', async () => {
     const p = await page();
     await flush();
     expect(settingsOf(p).hidden).toBe(true);
@@ -2114,7 +2114,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     ]);
     // „Bibliothek entfernen" is set apart in its own row.
     const removeRow = settingsOf(p).querySelector<HTMLElement>('.settings-actions-remove');
-    if (removeRow === null) throw new Error('`.settings-actions-remove` nicht gefunden');
+    if (removeRow === null) throw new Error('`.settings-actions-remove` not found');
     const removeBtns = Array.from(removeRow.querySelectorAll<HTMLButtonElement>('button'));
     expect(removeBtns.map((b) => b.textContent?.trim())).toEqual(['Bibliothek entfernen']);
     // „Bibliothek ansehen…", „Zip…", „Archiv importieren…",
@@ -2128,7 +2128,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(labels).not.toContain('Bibliothek exportieren…');
   });
 
-  it('Escape schließt das Settings-Fenster (vor Info und Menü); Menü bleibt offen', async () => {
+  it('Escape closes the settings window (before info and menu); menu stays open', async () => {
     const p = await page();
     await flush();
     // Open settings.
@@ -2152,7 +2152,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(menuPanelOf(p, 'view').hidden).toBe(true);
   });
 
-  it('„Schließen“ (Settings-Footer) schließt das Settings-Fenster', async () => {
+  it('"Close" (settings footer) closes the settings window', async () => {
     const p = await page();
     await flush();
     menuTitleOf(p, 'file').click();
@@ -2165,7 +2165,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(settingsOf(p).hidden).toBe(true);
   });
 
-  it('Backdrop-Klick (Settings-Overlay) schließt das Fenster nicht, schließt aber offene Menüs', async () => {
+  it('backdrop click (settings overlay) does not close the window, but closes open menus', async () => {
     const p = await page();
     await flush();
     // Open settings.
@@ -2186,7 +2186,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(menuPanelOf(p, 'view').hidden).toBe(true);
   });
 
-  it('„Verzeichnis…“ öffnet den Wizard auf Schritt 2 mit Quelle (Task 36); „Fertig“ schließt nur den Wizard, Settings bleibt offen (Status mit Datum)', async () => {
+  it('"Directory…" opens the wizard at step 2 with source (Task 36); "Done" closes only the wizard, settings stays open (status with date)', async () => {
     currentPicker = dirHandle('mylib', [fileHandle('diode.asy', 'DIODE')]);
     const p = await page();
     await flush();
@@ -2245,7 +2245,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(load.symbols.map((s) => s.name)).toEqual(['diode']);
   });
 
-  it('„Datei importieren…“ klickt das versteckte Datei-Import-Input (Settings bleibt offen)', async () => {
+  it('"Import file…" clicks the hidden file import input (settings stays open)', async () => {
     const p = await page();
     await flush();
     menuTitleOf(p, 'file').click();
@@ -2264,7 +2264,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(settingsOf(p).hidden).toBe(false);
   });
 
-  it('„Datei importieren…“ mit `.zip` → Zip-Import (Settings schließt; Status `Bibliothek: mylib.zip · 1 Symbole`; IDB besetzt)', async () => {
+  it('"Import file…" with `.zip` → zip import (settings closes; status `Bibliothek: mylib.zip · 1 Symbole`; IDB populated)', async () => {
     const zipBytes = buildZip([{ name: 'diode.asy', data: ASCII('DIODE'), method: 0 }]);
     const p = await page();
     await flush();
@@ -2291,7 +2291,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     );
   });
 
-  it('„Datei importieren…“ mit fremder Endung (`.txt`) → ignoriert (kein Import, kein Fehler; Settings bleibt offen)', async () => {
+  it('"Import file…" with a foreign extension (`.txt`) → ignored (no import, no error; settings stays open)', async () => {
     const p = await page();
     await flush();
     menuTitleOf(p, 'file').click();
@@ -2315,7 +2315,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(load.symbols).toEqual([]);
   });
 
-  it('„Bibliothek entfernen“ leert die IDB; Settings-Status `keine Symbol-Bibliothek`; Haupt-Status `Bibliothek entfernt`', async () => {
+  it('"Remove library" empties the IDB; settings status `keine Symbol-Bibliothek`; main status `Bibliothek entfernt`', async () => {
     // Preloaded library.
     await mergeLibrary(
       [storedEntry('diode', 'korpus', 1)],
@@ -2350,7 +2350,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(settingsOf(p).hidden).toBe(false);
   });
 
-  it('Help → „Info“ öffnet das Info-Fenster (Projektext) und schließt das Help-Menü', async () => {
+  it('Help → "Info" opens the info window (project text) and closes the help menu', async () => {
     const p = await page();
     await flush();
     menuTitleOf(p, 'help').click();
@@ -2366,7 +2366,7 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
     expect(infoOf(p).querySelector('.info-text')?.textContent).toMatch(/webspice/);
   });
 
-  it('„Schließen“ (Info-Fenster) schließt das Fenster; Escape ebenfalls (Settings geschlossen)', async () => {
+  it('"Close" (info window) closes the window; Escape too (settings closed)', async () => {
     const p = await page();
     await flush();
     // Open info and close via button.
@@ -2406,49 +2406,49 @@ describe('<schematic-viewer> Task 22: Menüleiste + Settings-Fenster', () => {
 /** Library window overlay (Task 27, `[data-library]`). */
 function libWindowOf(p: SpecPage): HTMLElement {
   const el = shadowOf(p).querySelector<HTMLElement>('[data-library]');
-  if (el === null) throw new Error('Bibliotheks-Fenster (`[data-library]`) nicht gefunden');
+  if (el === null) throw new Error('library window (`[data-library]`) not found');
   return el;
 }
 
 /** Library window card (`.library-window`; not `.library`). */
 function libCardOf(p: SpecPage): HTMLElement {
   const el = libWindowOf(p).querySelector<HTMLElement>('.library-window');
-  if (el === null) throw new Error('`.library-window` nicht gefunden');
+  if (el === null) throw new Error('`.library-window` not found');
   return el;
 }
 
 /** Status line of the library window (Task 27, `[data-library-status]`). */
 function libStatusOf(p: SpecPage): HTMLElement {
   const el = shadowOf(p).querySelector<HTMLElement>('[data-library-status]');
-  if (el === null) throw new Error('Bibliotheks-Statuszeile nicht gefunden');
+  if (el === null) throw new Error('library status line not found');
   return el;
 }
 
 /** Search field of the library window (Task 27, `[data-library-search]`). */
 function libSearchOf(p: SpecPage): HTMLInputElement {
   const el = shadowOf(p).querySelector<HTMLInputElement>('input[data-library-search]');
-  if (el === null) throw new Error('Suchfeld (`[data-library-search]`) nicht gefunden');
+  if (el === null) throw new Error('search field (`[data-library-search]`) not found');
   return el;
 }
 
 /** Symbol list of the library window (Task 27, `[data-library-list]`). */
 function libListOf(p: SpecPage): HTMLElement {
   const el = shadowOf(p).querySelector<HTMLElement>('[data-library-list]');
-  if (el === null) throw new Error('Symbol-Liste (`[data-library-list]`) nicht gefunden');
+  if (el === null) throw new Error('symbol list (`[data-library-list]`) not found');
   return el;
 }
 
 /** Preview SVG of the library window (Task 27, `[data-library-preview]`). */
 function libPreviewOf(p: SpecPage): SVGSVGElement {
   const el = shadowOf(p).querySelector<SVGSVGElement>('svg[data-library-preview]');
-  if (el === null) throw new Error('Vorschau-SVG (`[data-library-preview]`) nicht gefunden');
+  if (el === null) throw new Error('preview SVG (`[data-library-preview]`) not found');
   return el;
 }
 
 /** „Export…" (Task 27, renamed in Task 29, `[data-library-export]`, Settings). */
 function libExportBtnOf(p: SpecPage): HTMLButtonElement {
   const el = shadowOf(p).querySelector<HTMLButtonElement>('[data-library-export]');
-  if (el === null) throw new Error('Export-Button (`[data-library-export]`) nicht gefunden');
+  if (el === null) throw new Error('export button (`[data-library-export]`) not found');
   return el;
 }
 
@@ -2513,7 +2513,7 @@ function archiveJsonV2(
   });
 }
 
-describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibliotheks-Export', () => {
+describe('<schematic-viewer> Task 27: library browser + merge import + library export', () => {
   const win = window as Window & {
     showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
   };
@@ -2572,7 +2572,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     spies.length = 0;
   });
 
-  it('File-Menü „Bibliothek…" öffnet das Fenster (A11y-Muster, Titel, Status, Platzhalter, „Schließen")', async () => {
+  it('File menu "Library…" opens the window (A11y pattern, title, status, placeholder, "Close")', async () => {
     const p = await page();
     await flush();
     expect(libWindowOf(p).hidden).toBe(true);
@@ -2593,13 +2593,13 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(libStatusOf(p).textContent).toBe('keine Symbol-Bibliothek');
     expect(libListOf(p).querySelector('li.library-row-empty')?.textContent).toBe('keine Symbole');
     expect(libPreviewOf(p).getAttribute('viewBox')).toBe('0 0 100 100');
-    // „Schließen" closes the window.
+    // "Close" closes the window.
     buttonIn(libWindowOf(p), 'Schließen').click();
     await flush();
     expect(libWindowOf(p).hidden).toBe(true);
   });
 
-  it('leere Bibliothek → Platzhalter-Zeile „keine Symbole" (ohne `data-library-row`)', async () => {
+  it('empty library → placeholder line „keine Symbole" (no `data-library-row`)', async () => {
     const p = await page();
     await flush();
     menuTitleOf(p, 'file').click();
@@ -2614,7 +2614,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(empty?.hasAttribute('data-library-row')).toBe(false);
   });
 
-  it('Zeilen: `data-name`/`data-source`/`data-imported`, sortiert aufsteigend, Anzahl; Datum de-DE', async () => {
+  it('rows: `data-name`/`data-source`/`data-imported`, sorted ascending, count; date de-DE', async () => {
     await mergeLibrary(
       [
         entryWith('zener', 'korpus', 100),
@@ -2648,7 +2648,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     );
   });
 
-  it('Suchfeld filtert live (case-insensitive Teilzeichenkette); Trefferlos → „keine Symbole"', async () => {
+  it('search field filters live (case-insensitive substring); no match → „keine Symbole"', async () => {
     await mergeLibrary(
       [
         entryWith('diode', 'korpus', 100),
@@ -2685,7 +2685,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(libListOf(p).querySelector('li.library-row-empty')?.textContent).toBe('keine Symbole');
   });
 
-  it('Zeilen-Klick → Vorschau (`renderSymbolPreview`: Geometrie ohne Rotierung, viewBox = BBox ± 10 px)', async () => {
+  it('row click → preview (`renderSymbolPreview`: geometry without rotation, viewBox = BBox ± 10 px)', async () => {
     await mergeLibrary(
       [
         entryWith('diode', 'korpus', 100),
@@ -2738,7 +2738,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     ).toBe(true);
   });
 
-  it('„Export…“: disabled bei leerer Bibliothek; öffnet das Export-Fenster (Kategorie-Zeilen, default angekreuzt); „Exportieren“ lädt `webspice-bibliothek-v2.json` (Task 36)', async () => {
+  it('"Export…": disabled with an empty library; opens the export window (category rows, checked by default); "Export" downloads `webspice-bibliothek-v2.json` (Task 36)', async () => {
     // Empty library → button disabled.
     let p = await page();
     await flush();
@@ -2826,7 +2826,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(parsed.models).toEqual([]);
   });
 
-  it('„Export…“: unzugeordnete Modelle in der „Modelle“-Zeile; „Exportieren“ exportiert sie (Task 36)', async () => {
+  it('"Export…": unassigned models in the "Models" row; "Export" exports them (Task 36)', async () => {
     await mergeLibrary(
       [entryWith('diode', 'korpus', 100)],
       [
@@ -2883,7 +2883,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(parsed.models.every((m) => m.source === 'korpus')).toBe(true);
   });
 
-  it('„Export…“: nur Modelle (0 Symbole) → Button enabled, „Modelle“-Zeile, Download, Modell-Zähler (Task 36)', async () => {
+  it('"Export…": models only (0 symbols) → button enabled, "Models" row, download, model counter (Task 36)', async () => {
     await mergeLibrary(
       [],
       [
@@ -2928,7 +2928,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(parsed.models).toHaveLength(2);
   });
 
-  it('„Verzeichnis…“ nur Modelle (0 Symbole) → Wizard-Import (Task 36) + Status/Export mit Modell-Zähler', async () => {
+  it('"Directory…" models only (0 symbols) → wizard import (Task 36) + status/export with model counter', async () => {
     currentPicker = dirHandle('mylib', [
       dirHandle('lib', [
         dirHandle('cmp', [fileHandle('STANDARD.DIO', '.model 1N4148 D (N=1)')]),
@@ -3000,7 +3000,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(parsed.models).toHaveLength(2);
   });
 
-  it('„Datei importieren…" mit `.json` → Merge (Status = Union; Liste enthält beide Quellen; `meta` = letzter Lauf)', async () => {
+  it('"Import file…" with `.json` → merge (status = union; list contains both sources; `meta` = last run)', async () => {
     await mergeLibrary(
       [entryWith('diode', 'korpus', 100)],
       [],
@@ -3050,7 +3050,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(rows.map((r) => r.getAttribute('data-source'))).toEqual(['korpus', 'mylib.zip']);
   });
 
-  it('`.json` (v2, mit Modell) → Merge (Task 32): Modell-Zähler in Erfolgs- und Statuszeile', async () => {
+  it('`.json` (v2, with model) → merge (Task 32): model counter in success and status line', async () => {
     await mergeLibrary(
       [entryWith('diode', 'korpus', 100)],
       [],
@@ -3102,7 +3102,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     );
   });
 
-  it('ungültiges Archiv (falsches `format`) → Fehler-Panel; IDB-Zustand unverändert', async () => {
+  it('invalid archive (wrong `format`) → error panel; IDB state unchanged', async () => {
     await mergeLibrary(
       [entryWith('diode', 'korpus', 100)],
       [],
@@ -3134,7 +3134,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(load.meta).toEqual(expect.objectContaining({ source: 'korpus', parsed: 1 }));
   });
 
-  it('Escape-Kette: erst Bibliothek, dann Settings (schließlich beide geschlossen; Zustand per DOM simuliert)', async () => {
+  it('Escape chain: first library, then settings (both closed eventually; state simulated via DOM)', async () => {
     const p = await page();
     await flush();
     // Task 29: „Bibliothek ansehen…" is removed (UI path gone) — the
@@ -3160,7 +3160,7 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
     expect(settingsOf(p).hidden).toBe(true);
   });
 
-  it('Drop `.json`: gültiges Archiv → Merge; Müll-JSON → Fehler-Panel, IDB-Zustand unverändert', async () => {
+  it('drop `.json`: valid archive → merge; junk JSON → error panel, IDB state unchanged', async () => {
     await mergeLibrary(
       [entryWith('diode', 'korpus', 100)],
       [],
@@ -3193,21 +3193,21 @@ describe('<schematic-viewer> Task 27: Bibliotheks-Browser + Merge-Import + Bibli
 /** Dialog header row (Task 28) inside an overlay. */
 function dialogHeaderOf(overlay: HTMLElement): HTMLElement {
   const header = overlay.querySelector<HTMLElement>('.dialog-header');
-  if (header === null) throw new Error('Dialog-Header (`.dialog-header`) nicht gefunden');
+  if (header === null) throw new Error('dialog header (`.dialog-header`) not found');
   return header;
 }
 
 /** ✕ button (Task 28) inside an overlay. */
 function closeXOf(overlay: HTMLElement): HTMLButtonElement {
   const btn = overlay.querySelector<HTMLButtonElement>('.dialog-close-x');
-  if (btn === null) throw new Error('✕-Button (`.dialog-close-x`) nicht gefunden');
+  if (btn === null) throw new Error('✕ button (`.dialog-close-x`) not found');
   return btn;
 }
 
 /** Dialog card (Task 28) = parent of the header row. */
 function dialogCardOf(overlay: HTMLElement): HTMLElement {
   const card = dialogHeaderOf(overlay).parentElement;
-  if (card === null) throw new Error('Dialog-Karte (Parent der Header-Row) nicht gefunden');
+  if (card === null) throw new Error('dialog card (parent of the header row) not found');
   return card;
 }
 
@@ -3250,7 +3250,7 @@ async function openInfoViaMenu(p: SpecPage): Promise<void> {
   await flush();
 }
 
-describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
+describe('<schematic-viewer> Task 28: dialog header (drag + ✕)', () => {
   const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
 
   beforeAll((): void => {
@@ -3265,7 +3265,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     idbFactory.reset();
   });
 
-  it('alle 4 Dialoge: Header-Row mit Titel + ✕ (`aria-label="Schließen"`); Footer-„Schließen“ bleibt', async () => {
+  it('all 4 dialogs: header row with title + ✕ (`aria-label="Schließen"`); footer "Close" stays', async () => {
     // Settings
     let p = await page();
     await flush();
@@ -3306,7 +3306,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     x.click();
     await flush();
     expect(overlay.hidden).toBe(true);
-    // Wizard (no footer „Schließen" — there are „Später"/„Weiter" & co.)
+    // Wizard (no footer "Close" — there are "Later"/"Continue" & co.)
     p = await page();
     await flush();
     setupBtnOf(p).click();
@@ -3321,7 +3321,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     expect(overlay.hidden).toBe(true);
   });
 
-  it('Footer-„Schließen" schließt weiterhin; Wizard-✕ schließt den Wizard, Splash bleibt offen', async () => {
+  it('footer "Close" still closes; wizard ✕ closes the wizard, splash stays open', async () => {
     // Settings: footer button.
     let p = await page();
     await flush();
@@ -3356,7 +3356,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     expect(splashOf(p).hidden).toBe(false);
   });
 
-  it('Drag: `pointerdown` (Button 0) auf der Header + `pointermove` → `translate3d` auf der Karte; zweiter Drag setzt fort', async () => {
+  it('drag: `pointerdown` (button 0) on the header + `pointermove` → `translate3d` on the card; second drag continues', async () => {
     const p = await page();
     await flush();
     await openSettingsViaMenu(p);
@@ -3379,7 +3379,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     expect(card.style.transform).toBe('translate3d(40px, -30px, 0)');
   });
 
-  it('Drag wird an die Overlay-Grenzen geklemmt (max. = halbe Overlay−Karten-Differenz)', async () => {
+  it('drag is clamped to the overlay bounds (max = half the overlay−card difference)', async () => {
     const p = await page();
     await flush();
     await openSettingsViaMenu(p);
@@ -3401,7 +3401,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     expect(card.style.transform).toBe('translate3d(-180px, -150px, 0)');
   });
 
-  it('`pointerdown` auf dem ✕-Button bzw. nicht-primärer Button (1) starten keinen Drag', async () => {
+  it('`pointerdown` on the ✕ button or a non-primary button (1) does not start a drag', async () => {
     const p = await page();
     await flush();
     await openSettingsViaMenu(p);
@@ -3422,7 +3422,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     expect(card.classList.contains('is-dragging')).toBe(false);
   });
 
-  it('`pointercancel` beendet den Drag (`.is-dragging` entfernt, Transform bleibt stabil)', async () => {
+  it('`pointercancel` ends the drag (`.is-dragging` removed, transform stays stable)', async () => {
     const p = await page();
     await flush();
     await openSettingsViaMenu(p);
@@ -3442,7 +3442,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     expect(card.style.transform).toBe(during);
   });
 
-  it('Offset-Reset beim Schließen (Footer-Button und ✕); Reopen → zentriert (kein Transform)', async () => {
+  it('offset reset on close (footer button and ✕); reopen → centered (no transform)', async () => {
     const p = await page();
     await flush();
     await openSettingsViaMenu(p);
@@ -3479,7 +3479,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
     expect(dialogCardOf(settingsOf(p)).style.transform).toBe('');
   });
 
-  it('Splash: keine Header-Row, kein ✕ (bleibt fix zentriert)', async () => {
+  it('splash: no header row, no ✕ (stays fixed centered)', async () => {
     const p = await page();
     await flush();
     const splash = splashOf(p);
@@ -3489,7 +3489,7 @@ describe('<schematic-viewer> Task 28: Dialog-Header (Drag + ✕)', () => {
   });
 });
 
-describe('<schematic-viewer> Ab Task 30: Plan-Grid deckt die gesamte Canvas-Fläche (Letterbox)', () => {
+describe('<schematic-viewer> since Task 30: plan grid covers the whole canvas area (letterbox)', () => {
   /**
    * Create a fresh viewport `<g>` + plan grid (the component
    * renders no `.asc` in the test; `viewportEl`/`gridRectEl` are set
@@ -3501,7 +3501,7 @@ describe('<schematic-viewer> Ab Task 30: Plan-Grid deckt die gesamte Canvas-Flä
     v.viewportEl = g;
     v.gridRectEl = null;
     v.installPlanGrid();
-    if (v.gridRectEl === null) throw new Error('Plan-Grid nicht installiert');
+    if (v.gridRectEl === null) throw new Error('plan grid not installed');
     return v.gridRectEl;
   }
 
@@ -3523,7 +3523,7 @@ describe('<schematic-viewer> Ab Task 30: Plan-Grid deckt die gesamte Canvas-Flä
     };
   }
 
-  it('Hochkant-Element (300×500, vb 100×100, k=1, t=0): Letterbox — h ≈ 250, y ≈ −75', async () => {
+  it('portrait element (300×500, vb 100×100, k=1, t=0): letterbox — h ≈ 250, y ≈ −75', async () => {
     const p = await page();
     const v = viewer(p);
     v.k = 1;
@@ -3541,7 +3541,7 @@ describe('<schematic-viewer> Ab Task 30: Plan-Grid deckt die gesamte Canvas-Flä
     expect(a.y).toBeCloseTo(-75);
   });
 
-  it('jsdom-0×0 (kein Layout): Fallback → viewBox-basiert 150×150 (altes Verhalten)', async () => {
+  it('jsdom 0×0 (no layout): fallback → viewBox-based 150×150 (old behaviour)', async () => {
     const p = await page();
     const v = viewer(p);
     v.k = 1;
@@ -3556,7 +3556,7 @@ describe('<schematic-viewer> Ab Task 30: Plan-Grid deckt die gesamte Canvas-Flä
     expect(a.h).toBeCloseTo(150);
   });
 
-  it('`window`-resize nach Größen-Stub-Wechsel (500×300): Rechteck aktualisiert (w ≈ 250, h ≈ 150)', async () => {
+  it('`window` resize after size-stub change (500×300): rect updated (w ≈ 250, h ≈ 150)', async () => {
     const p = await page();
     const v = viewer(p);
     v.k = 1;
@@ -3577,7 +3577,7 @@ describe('<schematic-viewer> Ab Task 30: Plan-Grid deckt die gesamte Canvas-Flä
   });
 });
 
-describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
+describe('<schematic-viewer> since Task 31: i18n (German + English)', () => {
   const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
   const prevStorage = (globalThis as unknown as { localStorage?: unknown }).localStorage;
 
@@ -3629,7 +3629,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     const sel = shadowOf(p).querySelector<HTMLSelectElement>(
       'select[data-language-select]'
     );
-    if (sel === null) throw new Error('Sprache-Select nicht gefunden');
+    if (sel === null) throw new Error('language select not found');
     return sel;
   }
 
@@ -3680,7 +3680,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     Reflect.deleteProperty(navigator, 'language');
   });
 
-  it('Auto-Detection: `navigator.language = "en-US"` + leeres localStorage → Englisch (Menü, Splash, Status)', async () => {
+  it('auto-detection: `navigator.language = "en-US"` + empty localStorage → English (menu, splash, status)', async () => {
     Object.defineProperty(navigator, 'language', {
       configurable: true,
       value: 'en-US',
@@ -3702,7 +3702,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     expect(statusOf(p).textContent).toBe('no symbol library');
   });
 
-  it('Auto-Detection: `navigator.language = "de-DE"` + leeres localStorage → Deutsch (Menü, Splash, Status)', async () => {
+  it('auto-detection: `navigator.language = "de-DE"` + empty localStorage → German (menu, splash, status)', async () => {
     const p = await page();
     await flush();
     const titles = Array.from(menubarOf(p).querySelectorAll('.menu-title')).map(
@@ -3720,7 +3720,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
   });
 
-  it('Persistenz: Select auf `en` → `localStorage` `webspice.language = "en"` (UI sofort Englisch)', async () => {
+  it('persistence: select to `en` → `localStorage` `webspice.language = "en"` (UI English immediately)', async () => {
     const p = await page();
     await flush();
     await clickFileMenuItem(p, 'Einstellungen…');
@@ -3729,7 +3729,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     expect(menuTitleOf(p, 'file').textContent?.trim()).toBe('File');
   });
 
-  it('Persistenz: gespeicherter `en` + `navigator.language = "de-DE"` → Englisch (gespeicherter Wert hat Vorrang)', async () => {
+  it('persistence: stored `en` + `navigator.language = "de-DE"` → English (stored value wins)', async () => {
     storageSet('webspice.language', 'en');
     const p = await page();
     await flush();
@@ -3737,7 +3737,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     expect(statusOf(p).textContent).toBe('no symbol library');
   });
 
-  it('Persistenz: gespeicherter `de` + `navigator.language = "en-US"` → Deutsch (gespeicherter Wert hat Vorrang)', async () => {
+  it('persistence: stored `de` + `navigator.language = "en-US"` → German (stored value wins)', async () => {
     storageSet('webspice.language', 'de');
     Object.defineProperty(navigator, 'language', {
       configurable: true,
@@ -3749,7 +3749,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
   });
 
-  it('Selector: `data-language-select` auf `en` → alle UI-Texte Englisch (Menü, Settings, Bibliotheks-Titel); zurück auf `de` → Deutsch; Select-Wert synchron', async () => {
+  it('selector: `data-language-select` to `en` → all UI text English (menu, settings, library title); back to `de` → German; select value in sync', async () => {
     await mergeLibrary(
       [storedEntry('diode', 'korpus', 100)],
       [],
@@ -3786,7 +3786,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     expect(libStatusOf(p).textContent).toBe('Bibliothek: korpus · 1 Symbole');
   });
 
-  it('Sprachwechsel behält bereits gerendertes SVG-Inhalt (kein Re-Render) erhalten', async () => {
+  it('language switch keeps already-rendered SVG content (no re-render)', async () => {
     const p = await page();
     await flush();
     const svg = svgOf(p);
@@ -3803,7 +3803,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     expect(menuTitleOf(p, 'file').textContent?.trim()).toBe('File');
   });
 
-  it('Plural (en): 1 Symbol → `1 symbol` (Bibliotheks-Status)', async () => {
+  it('plural (en): 1 symbol → `1 symbol` (library status)', async () => {
     Object.defineProperty(navigator, 'language', {
       configurable: true,
       value: 'en-US',
@@ -3820,7 +3820,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     expect(libStatusOf(p).textContent).toBe('Library: korpus · 1 symbol');
   });
 
-  it('Plural (en): 2 Symbole → `2 symbols` (Bibliotheks-Status)', async () => {
+  it('plural (en): 2 symbols → `2 symbols` (library status)', async () => {
     Object.defineProperty(navigator, 'language', {
       configurable: true,
       value: 'en-US',
@@ -3835,7 +3835,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     expect(statusOf(p).textContent).toBe('Library: korpus · 2 symbols');
   });
 
-  it('Plural (de): 1 Symbol → `1 Symbole` (Bibliotheks-Status)', async () => {
+  it('plural (de): 1 symbol → `1 Symbole` (library status)', async () => {
     await mergeLibrary(
       [storedEntry('diode', 'korpus', 100)],
       [],
@@ -3846,7 +3846,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     expect(statusOf(p).textContent).toBe('Bibliothek: korpus · 1 Symbole');
   });
 
-  it('Plural (de): 2 Symbole → `2 Symbole` (Bibliotheks-Status)', async () => {
+  it('plural (de): 2 symbols → `2 Symbole` (library status)', async () => {
     await mergeLibrary(
       [storedEntry('diode', 'korpus', 100), storedEntry('cap', 'korpus', 200)],
       [],
@@ -3857,7 +3857,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     expect(statusOf(p).textContent).toBe('Bibliothek: korpus · 2 Symbole');
   });
 
-  it('Datumsformat (de): Settings-Status `importiert: <de-DE>` + Bibliotheks-Liste de-DE', async () => {
+  it('date format (de): settings status `importiert: <de-DE>` + library list de-DE', async () => {
     await mergeLibrary(
       [storedEntry('diode', 'korpus', 200)],
       [],
@@ -3879,7 +3879,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     );
   });
 
-  it('Datumsformat (en): Settings-Status `imported: <en-US>` + Bibliotheks-Liste en-US', async () => {
+  it('date format (en): settings status `imported: <en-US>` + library list en-US', async () => {
     Object.defineProperty(navigator, 'language', {
       configurable: true,
       value: 'en-US',
@@ -3905,7 +3905,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     );
   });
 
-  it('Modell-Zähler (de): 1 Symbol + 1 Modell → `Bibliothek: korpus · 1 Symbole · 1 Modelle` (Statuszeile + Bibliotheks-Fenster) (Task 32)', async () => {
+  it('model counter (de): 1 symbol + 1 model → `Bibliothek: korpus · 1 Symbole · 1 Modelle` (status line + library window) (Task 32)', async () => {
     await mergeLibrary(
       [storedEntry('diode', 'korpus', 100)],
       [
@@ -3925,7 +3925,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     expect(libStatusOf(p).textContent).toBe('Bibliothek: korpus · 1 Symbole · 1 Modelle');
   });
 
-  it('Modell-Zähler (de): 2 Modelle → `2 Modelle`; Settings-Status vor dem `importiert:`-Datum (Task 32)', async () => {
+  it('model counter (de): 2 models → `2 Modelle`; settings status before the `importiert:` date (Task 32)', async () => {
     await mergeLibrary(
       [storedEntry('diode', 'korpus', 100), storedEntry('cap', 'korpus', 200)],
       [
@@ -3953,7 +3953,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     );
   });
 
-  it('Plural (en): 1 Modell → `1 model` (Bibliotheks-Status) (Task 32)', async () => {
+  it('plural (en): 1 model → `1 model` (library status) (Task 32)', async () => {
     Object.defineProperty(navigator, 'language', {
       configurable: true,
       value: 'en-US',
@@ -3977,7 +3977,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
     expect(libStatusOf(p).textContent).toBe('Library: korpus · 1 symbol · 1 model');
   });
 
-  it('Plural (en): 2 Modelle → `2 models` (Bibliotheks-Status) (Task 32)', async () => {
+  it('plural (en): 2 models → `2 models` (library status) (Task 32)', async () => {
     Object.defineProperty(navigator, 'language', {
       configurable: true,
       value: 'en-US',
@@ -4010,7 +4010,7 @@ describe('<schematic-viewer> Ab Task 31: i18n (Deutsch + Englisch)', () => {
  * Task 33: Simulation (`.op` analysis via `rgspice`, WASM `simulateOp`)
  * ------------------------------------------------------------------ */
 
-describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)', () => {
+describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice)', () => {
   const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
 
   /** Library entry with pins + optional `SpiceLine` (keys lowercased). */
@@ -4092,28 +4092,28 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
   /** Simulation window (Task 33, `data-sim`). */
   function simOverlayOf(p: SpecPage): HTMLElement {
     const overlay = shadowOf(p).querySelector<HTMLElement>('[data-sim]');
-    if (overlay === null) throw new Error('Simulations-Fenster (`data-sim`) nicht gefunden');
+    if (overlay === null) throw new Error('simulation window (`data-sim`) not found');
     return overlay;
   }
 
   /** Simulation menu entry (the only `button.menu-item` in the panel). */
   function simEntryOf(p: SpecPage): HTMLButtonElement {
     const btn = menuPanelOf(p, 'simulate').querySelector<HTMLButtonElement>('button.menu-item');
-    if (btn === null) throw Error('Simulation-Menü-Eintrag nicht gefunden');
+    if (btn === null) throw Error('simulation menu entry not found');
     return btn;
   }
 
   /** DATAFLAG label texts of `[data-sim-labels]` (2026-12-06). */
   function simLabelTextsOf(p: SpecPage): string[] {
     const group = shadowOf(p).querySelector('[data-sim-labels]');
-    if (group === null) throw new Error('Label-Layer (`[data-sim-labels]`) nicht gefunden');
+    if (group === null) throw new Error('label layer (`[data-sim-labels]`) not found');
     return Array.from(group.querySelectorAll('text')).map((t) => t.textContent ?? '');
   }
 
   /** Hover hint (`[data-sim-hint]`, 2026-12-06). */
   function simHintOf(p: SpecPage): HTMLElement {
     const hint = shadowOf(p).querySelector<HTMLElement>('[data-sim-hint]');
-    if (hint === null) throw new Error('Hover-Hint (`[data-sim-hint]`) nicht gefunden');
+    if (hint === null) throw new Error('hover hint (`[data-sim-hint]`) not found');
     return hint;
   }
 
@@ -4135,7 +4135,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
   /** „OK" footer button of the dialog (`[data-sim-ok]`, 2026-12-07). */
   function simOkOf(p: SpecPage): HTMLButtonElement {
     const btn = shadowOf(p).querySelector<HTMLButtonElement>('[data-sim-ok]');
-    if (btn === null) throw new Error('„OK"-Button (`[data-sim-ok]`) nicht gefunden');
+    if (btn === null) throw new Error('"OK" button (`[data-sim-ok]`) not found');
     return btn;
   }
 
@@ -4144,7 +4144,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     const target = shadowOf(p)
       .querySelector('[data-sim-hits]')!
       .querySelectorAll('line, circle')[index];
-    if (target === undefined) throw new Error(`Hit-Target ${index} nicht gefunden`);
+    if (target === undefined) throw new Error(`hit target ${index} not found`);
     target.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 20, clientY: 20 }));
   }
 
@@ -4177,7 +4177,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     Reflect.deleteProperty(navigator, 'language');
   });
 
-  it('Menü: Titel „Simulation" zwischen „Anzeige" und „Hilfe"; Eintrag „`.op`-Analyse starten"', async () => {
+  it('menu: title "Simulation" between "View" and "Help"; entry "Run .op analysis"', async () => {
     const p = await page();
     await flush();
     const titles = Array.from(menubarOf(p).querySelectorAll('.menu-title')).map(
@@ -4187,7 +4187,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simEntryOf(p).textContent?.trim()).toBe('`.op`-Analyse starten');
   });
 
-  it('Menü-Eintrag initial `disabled` (kein Schematic); nach `.asc`-Laden aktiv', async () => {
+  it('menu entry initially `disabled` (no schematic); active after `.asc` load', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4196,7 +4196,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simEntryOf(p).disabled).toBe(false);
   });
 
-  it('Referenz-Ergebnis (seit 2026-12-07 offener Dialog): kein `[data-sim-table]`, Dauer-Zeile + „OK" sichtbar; Netlist `V1 1 0 5\nR1 1 0 1k\n.op` an rgspice', async () => {
+  it('reference result (open dialog since 2026-12-07): no `[data-sim-table]`, duration line + "OK" visible; netlist `V1 1 0 5\nR1 1 0 1k\n.op` to rgspice', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4214,7 +4214,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simState.calls).toEqual(['V1 1 0 5\nR1 1 0 1k\n.op']);
   });
 
-  it('Erfolg: Operating-Point-Report `[data-sim-report]` im Dialog — V/I-Zeilen aus dem Ergebnis, Überschrift „Operating Point", nicht rot (User-Request 2026-12-07)', async () => {
+  it('success: operating-point report `[data-sim-report]` in the dialog — V/I lines from the result, heading "Operating Point", not red (user request 2026-12-07)', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4244,7 +4244,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(pre?.classList.contains('sim-error')).toBe(false);
   });
 
-  it('DATAFLAG-Plan-Labels (2026-12-06): `???` vor dem Lauf, Wert mit ` V`-Suffix danach; Anker nach Wire-Richtung', async () => {
+  it('DATAFLAG plan labels (2026-12-06): `???` before the run, value with ` V` suffix after; anchor per wire direction', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4264,12 +4264,12 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simOverlayOf(p).hidden).toBe(false);
   });
 
-  it('DATAFLAG mitten auf einem Wire (Bugfix 2026-12-07): Label erhält das Segment-Netz → Wert nach dem Lauf', async () => {
+  it('DATAFLAG in the middle of a wire (bugfix 2026-12-07): label gets the segment net → value after the run', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
-    // (100, 130) liegt mitten auf dem Wire (100,100)–(100,150), auf
-    // keinem FLAG-Punkt (vor dem Bugfix: isolierter Auto-Name → `???`).
+    // (100, 130) lies in the middle of the wire (100,100)–(100,150), on
+    // no FLAG point (before the bugfix: isolated auto-name → `???`).
     simState.ast = {
       ...REFERENCE_AST,
       extras: ['DATAFLAG 100 130 "round($*10)/10"'],
@@ -4281,7 +4281,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simLabelTextsOf(p)).toEqual(['5 V']);
   });
 
-  it('AST ohne `extras` (`?? []`-Guard): leeres Label-Layer, Lauf ohne Exception', async () => {
+  it('AST without `extras` (`?? []` guard): empty label layer, run without exception', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4295,7 +4295,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simOverlayOf(p).hidden).toBe(false);
   });
 
-  it('Sim-Dialog Running-Zustand (2026-12-07): Busy-Text + Live-Timer + Balken während des Laufs; Ende → Dauer + „OK", Running-Zustand weg', async () => {
+  it('sim dialog running state (2026-12-07): busy text + live timer + bar while running; end → duration + "OK", running state gone', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4322,7 +4322,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simOverlayOf(p).hidden).toBe(false);
   });
 
-  it('Timer tick (2026-12-07): während eines Laufs (Mock `hold` ~300 ms) zählt `[data-sim-timer]` über `0,0 s` hinaus', async () => {
+  it('timer tick (2026-12-07): during a run (mock `hold` ~300 ms) `[data-sim-timer]` counts past `0,0 s`', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4351,7 +4351,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simDurationOf(p)?.textContent).toMatch(/^Dauer: \d+,\d s$/);
   });
 
-  it('Schließen während des Laufs (2026-12-07): ✕ → der Dialog bleibt am Ende zu; ein neuer Lauf öffnet ihn wieder', async () => {
+  it('close during the run (2026-12-07): ✕ → the dialog stays closed at the end; a new run opens it again', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4381,7 +4381,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simDurationOf(p)).not.toBeNull();
   });
 
-  it('Hover-Hints (2026-12-06): Hit-Layer mit `data-net`; ohne Ergebnis kein Hint, danach `v(1) = 5.001 V`', async () => {
+  it('hover hints (2026-12-06): hit layer with `data-net`; no result → no hint, then `v(1) = 5.001 V`', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4408,7 +4408,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simHintOf(p).hidden).toBe(true);
   });
 
-  it('Synthese (Task 34): `res` ohne SpiceLine (InstName + Value-Attribut) → Netlist `V1 1 0 5` + `R1 1 0 2k` an rgspice', async () => {
+  it('synthesis (Task 34): `res` without SpiceLine (InstName + Value attribute) → netlist `V1 1 0 5` + `R1 1 0 2k` to rgspice', async () => {
     await mergeLibrary(
       [
         refSymbol('res', undefined, [
@@ -4447,7 +4447,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simOverlayOf(p).hidden).toBe(false);
   });
 
-  it('Warnungen (2026-12-06): Sektion „Warnungen" im (offenen) Dialog — eine Zeile je Eintrag, keine Tabelle, Dauer darüber', async () => {
+  it('warnings (2026-12-06): section "Warnings" in the (open) dialog — one line per entry, no table, duration above', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4475,7 +4475,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     ).toBe(true);
   });
 
-  it('Generator-Fehler (fehlendes InstName bei Synthese) → Fehler-Block „Netlist-Fehler (1)" mit Fehler-Liste im Fenster, keine Exception', async () => {
+  it('generator error (missing InstName in synthesis) → error block "Netlist errors (1)" with error list in the window, no exception', async () => {
     await setupGeneratorError();
     const p = await page();
     await flush();
@@ -4493,7 +4493,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simState.calls).toHaveLength(0); // no WASM call on generator error
   });
 
-  it('rgspice-Fehler: Nicht-Array-Wurf (Einzel-String) bleibt Einzel-Block verbatim (beginnt mit `simulation: …`)', async () => {
+  it('rgspice error: non-array throw (single string) stays a single block verbatim (starts with `simulation: …`)', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4509,7 +4509,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(overlay.querySelector('[data-sim-table]')).toBeNull();
   });
 
-  it('rgspice-Fehler (Task 40): Array-Wurf (2 Einträge) → „Simulations-Fehler (2)" mit Liste im Fenster, Reihenfolge wie im Array', async () => {
+  it('rgspice error (Task 40): array throw (2 entries) → "Simulation errors (2)" with list in the window, order as in the array', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4534,18 +4534,18 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simState.calls).toHaveLength(1); // netlist went to the WASM call
   });
 
-  it('Hygiene (2026-12-07): nach fehlgeschlagenem Lauf räumt ein erfolgreicher Lauf den Dialog-Body auf (kein veralteter `[data-sim-error]`; nur Dauer-Zeile)', async () => {
+  it('hygiene (2026-12-07): after a failed run a successful run cleans up the dialog body (no stale `[data-sim-error]`; only duration line)', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
     await loadAst(p);
-    // 1. Lauf: rgspice-Fehler → Fehler-Block im (offenen) Dialog.
+    // 1st run: rgspice error → error block in the (open) dialog.
     simState.error = ['simulation: erster Fehler'];
     await runSimulation(p);
     expect(simOverlayOf(p).hidden).toBe(false);
     expect(simOverlayOf(p).querySelector('[data-sim-error]')).not.toBeNull();
-    // 2. Lauf: Erfolg ohne Warnungen → Dialog bleibt offen, Body nur
-    //    aus der Dauer-Zeile (kein Fehler-Block, kein Running-Zustand).
+    // 2nd run: success without warnings → dialog stays open, body only
+    //    from the duration line (no error block, no running state).
     simState.error = undefined;
     await runSimulation(p);
     expect(simOverlayOf(p).hidden).toBe(false);
@@ -4554,8 +4554,8 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simDurationOf(p)).not.toBeNull();
   });
 
-  it('Generator-Fehler (Task 39): alle Fehler als Liste (Überschrift „Netlist-Fehler (2)", eine Zeile je Fehler, AST-Reihenfolge)', async () => {
-    // Library: `res` ohne `SpiceLine` (Synthese-Pfad), `volt` mit SpiceLine.
+  it('generator error (Task 39): all errors as a list (heading "Netlist errors (2)", one line per error, AST order)', async () => {
+    // Library: `res` without `SpiceLine` (synthesis path), `volt` with SpiceLine.
     await mergeLibrary(
       [
         refSymbol('res', undefined, [
@@ -4573,7 +4573,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     simState.ast = {
       ...REFERENCE_AST,
       symbols: [
-        REFERENCE_AST.symbols[0], // volt V1 (gültig)
+        REFERENCE_AST.symbols[0], // volt V1 (valid)
         { name: 'res', x: 100, y: 100, orientation: 'R0', attributes: {}, windows: [] },
         { name: 'foo', x: 200, y: 100, orientation: 'R0', attributes: { InstName: 'F1' }, windows: [] },
       ],
@@ -4597,7 +4597,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simState.calls).toHaveLength(0); // no WASM call on generator error
   });
 
-  it('i18n (en, Task 39): Überschrift „Netlist errors (2)" mit allen Fehlerzeilen', async () => {
+  it('i18n (en, Task 39): heading "Netlist errors (2)" with all error lines', async () => {
     Object.defineProperty(navigator, 'language', {
       configurable: true,
       value: 'en-US',
@@ -4619,7 +4619,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     simState.ast = {
       ...REFERENCE_AST,
       symbols: [
-        REFERENCE_AST.symbols[0], // volt V1 (gültig)
+        REFERENCE_AST.symbols[0], // volt V1 (valid)
         { name: 'res', x: 100, y: 100, orientation: 'R0', attributes: {}, windows: [] },
         { name: 'foo', x: 200, y: 100, orientation: 'R0', attributes: { InstName: 'F1' }, windows: [] },
       ],
@@ -4641,7 +4641,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(simState.calls).toHaveLength(0);
   });
 
-  it('Schließen per ✕, per Footer „OK" und per Escape (Escape-Kette: oberstes Fenster = Simulations-Dialog)', async () => {
+  it('close via ✕, via footer "OK" and via Escape (Escape chain: topmost window = simulation dialog)', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4652,7 +4652,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     closeXOf(simOverlayOf(p)).click();
     await flush();
     expect(simOverlayOf(p).hidden).toBe(true);
-    // Footer „OK" (2026-12-07: ersetzt „Schließen")
+    // Footer "OK" (2026-12-07: replaces "Close")
     await runSimulation(p);
     buttonIn(simOverlayOf(p), 'OK').click();
     await flush();
@@ -4670,7 +4670,7 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
     expect(libWindowOf(p).hidden).toBe(true);
   });
 
-  it('i18n (en): Titel „Simulate"/„Run .op analysis", Fenstertitel „.op analysis", „OK", „Warnings", „Netlist errors (N)", „Duration: X.X s"', async () => {
+  it('i18n (en): title "Simulate"/"Run .op analysis", window title ".op analysis", "OK", "Warnings", "Netlist errors (N)", "Duration: X.X s"', async () => {
     Object.defineProperty(navigator, 'language', {
       configurable: true,
       value: 'en-US',
@@ -4729,35 +4729,35 @@ describe('<schematic-viewer> Ab Task 33: Simulation (.op-Analyse über rgspice)'
 /** Export window overlay (Task 36, `[data-export]`). */
 function exportOf(p: SpecPage): HTMLElement {
   const el = shadowOf(p).querySelector<HTMLElement>('[data-export]');
-  if (el === null) throw new Error('Export-Fenster (`[data-export]`) nicht gefunden');
+  if (el === null) throw new Error('export window (`[data-export]`) not found');
   return el;
 }
 
 /** Export category list (Task 36, `[data-export-list]`). */
 function exportListOf(p: SpecPage): HTMLElement {
   const el = shadowOf(p).querySelector<HTMLElement>('[data-export-list]');
-  if (el === null) throw new Error('Export-Liste (`[data-export-list]`) nicht gefunden');
+  if (el === null) throw new Error('export list (`[data-export-list]`) not found');
   return el;
 }
 
 /** „Exportieren" (Task 36, `[data-export-run]`). */
 function exportRunBtnOf(p: SpecPage): HTMLButtonElement {
   const el = shadowOf(p).querySelector<HTMLButtonElement>('[data-export-run]');
-  if (el === null) throw new Error('„Exportieren"-Button (`[data-export-run]`) nicht gefunden');
+  if (el === null) throw new Error('"Export" button (`[data-export-run]`) not found');
   return el;
 }
 
 /** Checkbox of the export group `key` (Task 36, `[data-export-check]`). */
 function exportCheckOf(p: SpecPage, key: string): HTMLInputElement {
   const el = exportListOf(p).querySelector<HTMLInputElement>(`[data-export-check="${key}"]`);
-  if (el === null) throw new Error(`Export-Checkbox der Gruppe „${key}" nicht gefunden`);
+  if (el === null) throw new Error(`export checkbox of group "${key}" not found`);
   return el;
 }
 
 /** Wizard progress bar (Task 36, `[data-wizard-progress]`). */
 function wizardProgressBarOf(p: SpecPage): HTMLElement {
   const el = wizardOf(p).querySelector<HTMLElement>('[data-wizard-progress]');
-  if (el === null) throw new Error('Fortschrittsbalken (`[data-wizard-progress]`) nicht gefunden');
+  if (el === null) throw new Error('progress bar (`[data-wizard-progress]`) not found');
   return el;
 }
 
@@ -4799,7 +4799,7 @@ async function openSettings(p: SpecPage): Promise<void> {
   await flush();
 }
 
-describe('<schematic-viewer> Ab Task 36: Import/Export UX (Fortschritt + Export-Fenster)', () => {
+describe('<schematic-viewer> since Task 36: import/export UX (progress + export window)', () => {
   const win = window as Window & {
     showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
   };
@@ -4858,7 +4858,7 @@ describe('<schematic-viewer> Ab Task 36: Import/Export UX (Fortschritt + Export-
     spies.length = 0;
   });
 
-  it('Settings „Verzeichnis…" → Wizard auf Schritt 2 (Quelle vorausgewählt) **über** Settings; `AbortError` → Wizard bleibt in Schritt 1, kein Fehler', async () => {
+  it('settings "Directory…" → wizard at step 2 (source preselected) **above** settings; `AbortError` → wizard stays at step 1, no error', async () => {
     // Path 1: chosen directory → wizard step 2 with source.
     currentPicker = dirHandle('mylib', [fileHandle('diode.asy', 'DIODE')]);
     const p = await page();
@@ -4900,10 +4900,10 @@ describe('<schematic-viewer> Ab Task 36: Import/Export UX (Fortschritt + Export-
     expect(errorPanelOf(p2).hidden).toBe(true);
   });
 
-  it('Wizard-Abschluss aus Settings schließt nur den Wizard („Fertig" nach Erfolg, „Später" nach „Zurück"); Settings bleibt offen, Start-Erlebnis endet nicht', async () => {
+  it('wizard finish from settings closes only the wizard ("Done" after success, "Later" after "Back"); settings stays open, start experience does not end', async () => {
     currentPicker = dirHandle('mylib', [fileHandle('diode.asy', 'DIODE')]);
 
-    // „Später" (after „Zurück" to step 1): closes **only** the
+    // "Later" (after "Back" to step 1): closes **only** the
     // wizard — Settings **and** the splash (start experience) stay open;
     // no import ran (IDB empty).
     const p2 = await page();
@@ -4947,7 +4947,7 @@ describe('<schematic-viewer> Ab Task 36: Import/Export UX (Fortschritt + Export-
     );
   });
 
-  it('„Export…" öffnet das Export-Fenster (Kategorie-Zeilen, default angekreuzt, Zähler); Escape schließt erst Export, dann Settings (Ketten-Reihenfolge)', async () => {
+  it('"Export…" opens the export window (category rows, checked by default, counters); Escape closes export first, then settings (chain order)', async () => {
     await mergeLibrary(
       [entryWith('diode', 'korpus', 100), entryWith('res', 'mylib.zip', 200)],
       [],
@@ -4992,7 +4992,7 @@ describe('<schematic-viewer> Ab Task 36: Import/Export UX (Fortschritt + Export-
     expect(settingsOf(p).hidden).toBe(true);
   });
 
-  it('„Exportieren" lädt nur die ausgewählten Kategorien (Symbol-/Modell-Mengen im Download-JSON); deaktiviert, wenn keine Kategorie angekreuzt ist', async () => {
+  it('"Export" downloads only the selected categories (symbol/model counts in the download JSON); disabled when no category is checked', async () => {
     await mergeLibrary(
       [entryWith('diode', 'korpus', 100), entryWith('res', 'mylib.zip', 200)],
       [{ name: 'standard.dio', raw: '.model 1N4148 D (N=1)', source: 'korpus', importedAt: 100 }],
@@ -5038,7 +5038,7 @@ describe('<schematic-viewer> Ab Task 36: Import/Export UX (Fortschritt + Export-
     expect(run.disabled).toBe(true);
   });
 
-  it('Fortschrittsbalken während des Verzeichnis-Imports: synchron hidden (kein Callback), nach erster Datei `1/2 (50 %)` + `width:50%`; nach Release Erfolg + Balken hidden (Throbber durchgängig inaktiv)', async () => {
+  it('progress bar during the directory import: hidden synchronously (no callback), after the first file `1/2 (50 %)` + `width:50%`; after release success + bar hidden (throbber inactive throughout)', async () => {
     const gated = gatedFileHandle('res.asy', 'RES');
     currentPicker = dirHandle('mylib', [fileHandle('diode.asy', 'DIODE'), gated.handle]);
     const p = await page();
@@ -5084,11 +5084,11 @@ describe('<schematic-viewer> Ab Task 36: Import/Export UX (Fortschritt + Export-
 });
 
 /* ==================================================================== *
- * Bugfix 2026-12-04: Auflösungsstatus zählt Pfad-SYMBOL-Namen
+ * Bugfix 2026-12-04: resolution status counts path SYMBOL names
  * (docs „Required test cases" → „Ab Bugfix 2026-12-04")
  * ==================================================================== */
 
-describe('Bugfix 2026-12-04: Auflösungsstatus (Pfad-SYMBOL-Namen)', () => {
+describe('Bugfix 2026-12-04: resolution status (path SYMBOL names)', () => {
   const triodeAsy: AsySymbol = {
     version: '4',
     symbolType: 'CELL',
@@ -5114,7 +5114,7 @@ describe('Bugfix 2026-12-04: Auflösungsstatus (Pfad-SYMBOL-Namen)', () => {
     };
   }
 
-  it('`Misc\\triode` zählt gegen Bibliotheks-Basename `triode` als aufgelöst', async () => {
+  it('`Misc\\triode` counts against the library basename `triode` as resolved', async () => {
     const p = await page();
     const v = viewer(p);
     v.ast = astWithSymbol('Misc\\\\triode');
@@ -5122,7 +5122,7 @@ describe('Bugfix 2026-12-04: Auflösungsstatus (Pfad-SYMBOL-Namen)', () => {
     expect(v.resolution()).toEqual({ resolved: 1, total: 1 });
   });
 
-  it('unbekannter Pfad-Name → nicht aufgelöst', async () => {
+  it('unknown path name → unresolved', async () => {
     const p = await page();
     const v = viewer(p);
     v.ast = astWithSymbol('Misc\\\\foo');

@@ -25,13 +25,13 @@ import {
   zoomTarget,
 } from './viewport';
 
-describe('viewport-Mathematik (Task 17)', () => {
-  it('MIN_K/MAX_K bleiben 0.1 … 50', () => {
+describe('viewport math (Task 17)', () => {
+  it('MIN_K/MAX_K stay at 0.1 … 50', () => {
     expect(MIN_K).toBe(0.1);
     expect(MAX_K).toBe(50);
   });
 
-  it('clampK klemmt auf [MIN_K, MAX_K] und normalisiert nicht-finite Werte', () => {
+  it('clampK clamps to [MIN_K, MAX_K] and normalizes non-finite values', () => {
     expect(clampK(0.05)).toBe(MIN_K);
     expect(clampK(0.1)).toBe(MIN_K);
     expect(clampK(50)).toBe(MAX_K);
@@ -41,7 +41,7 @@ describe('viewport-Mathematik (Task 17)', () => {
     expect(clampK(Infinity)).toBe(1);
   });
 
-  it('panDelta: Δt = Δclient/S — unabhängig vom Zoom-Faktor (1:1)', () => {
+  it('panDelta: Δt = Δclient/S — independent of the zoom factor (1:1)', () => {
     /**
      * Pan regression (Task 17): 100 px mouse movement at CTM scale 2
      * ⇒ Δt = 50 viewBox units ⇒ screen distances S·Δt = 100 px,
@@ -58,7 +58,7 @@ describe('viewport-Mathematik (Task 17)', () => {
     expect(panDelta(10, -10, 0)).toEqual({ x: 10, y: -10 });
   });
 
-  it('zoomTarget: Anker-Invariante (r−t)/k über Zoom-Schritte', () => {
+  it('zoomTarget: anchor invariant (r−t)/k across zoom steps', () => {
     const t0 = { x: 3, y: -4 };
     const r = { x: 50, y: 20 };
 
@@ -79,7 +79,7 @@ describe('viewport-Mathematik (Task 17)', () => {
     expect(t2.x).toBeCloseTo(r.x - 0.5 * (r.x - t0.x));
   });
 
-  it('centerContent: Content-Mittelpunkt → viewBox-Mittelpunkt', () => {
+  it('centerContent: content center → viewBox center', () => {
     const vbCx = 100;
     const vbCy = 80;
     const ccx = 60;
@@ -93,7 +93,7 @@ describe('viewport-Mathematik (Task 17)', () => {
     expect(3 * ccy + t3.y).toBe(vbCy);
   });
 
-  it('fitZoom: min(vb.w/cw, vb.h/ch), keine NaN bei degenerater Box', () => {
+  it('fitZoom: min(vb.w/cw, vb.h/ch), no NaN for a degenerate box', () => {
     const vb = { x: 0, y: 0, w: 200, h: 100 };
     expect(fitZoom(vb, { w: 50, h: 50 })).toBe(2);
     expect(fitZoom(vb, { w: 400, h: 100 })).toBe(0.5);
@@ -106,7 +106,7 @@ describe('viewport-Mathematik (Task 17)', () => {
 });
 
 describe('pinchStep (Task 21)', () => {
-  it('(a) Anker-Invariante: mid === prevMid hält den Mittelpunkt fix', () => {
+  it('(a) anchor invariant: mid === prevMid keeps the midpoint fixed', () => {
     const t0 = { x: 5, y: -3 };
     const mid = { x: 40, y: 30 };
     const t1 = pinchStep(t0, 2, mid, mid, 5);
@@ -118,7 +118,7 @@ describe('pinchStep (Task 21)', () => {
     expect(t1.y).toBeCloseTo(-52.5, 10);
   });
 
-  it('(b) k1 = k0 → reine Translation um die Mittelpunkts-Differenz', () => {
+  it('(b) k1 = k0 → pure translation by the midpoint difference', () => {
     const t0 = { x: 0, y: 0 };
     const prevMid = { x: 10, y: 5 };
     const mid = { x: 12, y: 8 };
@@ -127,7 +127,7 @@ describe('pinchStep (Task 21)', () => {
     expect(t1.y).toBeCloseTo(3, 10);
   });
 
-  it('(c) kombiniert: Zoom UND Mittelpunkts-Verschiebung', () => {
+  it('(c) combined: zoom AND midpoint shift', () => {
     const t0 = { x: 6, y: -2 };
     const prevMid = { x: 20, y: 10 };
     const mid = { x: 23, y: 11 };
@@ -141,7 +141,7 @@ describe('pinchStep (Task 21)', () => {
     expect((mid.y - t1.y) / 2).toBeCloseTo((prevMid.y - t0.y) / 1, 10);
   });
 
-  it('(d) Klemm-Grenzen: Anker gilt für den tatsächlichen k-Verhältniswert', () => {
+  it('(d) clamped limits: anchor holds for the actual k-ratio value', () => {
     // k1 = 1000 → clampK → MAX_K: ratio = 50/1 (not 1000).
     const prevMid = { x: 10, y: 0 };
     const t0 = { x: 0, y: 0 };
@@ -155,7 +155,7 @@ describe('pinchStep (Task 21)', () => {
     expect((prevMid.x - t2.x) / MIN_K).toBeCloseTo((prevMid.x - 0) / 50, 10);
   });
 
-  it('(e) nicht-finite k-Werte → clampK normalisiert, kein NaN', () => {
+  it('(e) non-finite k values → clampK normalizes, no NaN', () => {
     const t0 = { x: 1, y: 2 };
     const mid = { x: 5, y: 6 };
     const t1 = pinchStep(t0, Number.NaN, mid, mid, Number.POSITIVE_INFINITY);
@@ -173,12 +173,12 @@ describe('pinchStep (Task 21)', () => {
   });
 });
 
-describe('gridRect (2026-11-29, User-Request: Grid wandert mit dem Plan)', () => {
-  it('GRID_MARGIN bleibt 25 %', () => {
+describe('gridRect (2026-11-29, user request: grid moves with the schematic)', () => {
+  it('GRID_MARGIN stays at 25 %', () => {
     expect(GRID_MARGIN).toBe(0.25);
   });
 
-  it('sichtbare Weltregion: (viewBox − t) / k', () => {
+  it('visible world region: (viewBox − t) / k', () => {
     const vb = { x: 0, y: 0, w: 100, h: 60 };
     const t = { x: 30, y: -10 };
     const k = 2;
@@ -192,7 +192,7 @@ describe('gridRect (2026-11-29, User-Request: Grid wandert mit dem Plan)', () =>
     expect(r.h).toBe(30 + 2 * my);
   });
 
-  it('k = 1, t = 0: viewBox plus je 25 % Rand an jeder Seite', () => {
+  it('k = 1, t = 0: viewBox plus a 25 % margin on each side', () => {
     const vb = { x: 0, y: 0, w: 100, h: 60 };
     const r = gridRect(vb, { x: 0, y: 0 }, 1);
     expect(r.x).toBe(-25);
@@ -201,7 +201,7 @@ describe('gridRect (2026-11-29, User-Request: Grid wandert mit dem Plan)', () =>
     expect(r.h).toBe(90);
   });
 
-  it('Zoom-Stufe: bei k=4, t=(20, 8) deckt das Grid die sichtbare Region plus Rand', () => {
+  it('zoom level: at k=4, t=(20, 8) the grid covers the visible region plus margin', () => {
     const vb = { x: 0, y: 0, w: 100, h: 100 };
     const t = { x: 20, y: 8 };
     const k = 4;
@@ -218,7 +218,7 @@ describe('gridRect (2026-11-29, User-Request: Grid wandert mit dem Plan)', () =>
     expect(r.y <= -2 && r.y + r.h >= 23).toBe(true);
   });
 
-  it('nicht-finite Eingaben → endliche Rechteckwerte (kein NaN)', () => {
+  it('non-finite inputs → finite rect values (no NaN)', () => {
     const vb = { x: NaN, y: 0, w: Infinity, h: 60 };
     const r = gridRect(vb, { x: NaN, y: -Infinity }, Number.POSITIVE_INFINITY);
     /** k=±Inf/NaN → 1; NaN/±Inf from vb/t → 0 (no NaN propagation). */
@@ -237,8 +237,8 @@ describe('gridRect (2026-11-29, User-Request: Grid wandert mit dem Plan)', () =>
   });
 });
 
-describe('visibleViewBox (Task 30, Letterbox-Fix: Grid deckt die ganze Fläche)', () => {
-  it('gleiches Element-/viewBox-Seitenverhältnis → vb unverändert', () => {
+describe('visibleViewBox (Task 30, letterbox fix: grid covers the whole area)', () => {
+  it('same element/viewBox aspect ratio → vb unchanged', () => {
     const vb = { x: 10, y: 20, w: 100, h: 60 };
     const r = visibleViewBox(vb, 200, 120); // 2× as large, 5:3 like vb
     expect(r.x).toBe(vb.x);
@@ -247,7 +247,7 @@ describe('visibleViewBox (Task 30, Letterbox-Fix: Grid deckt die ganze Fläche)'
     expect(r.h).toBe(vb.h);
   });
 
-  it('Hochkant-Element (100×90 über vb 100×60) → Höhe wächst, Breite gleich, zentriert', () => {
+  it('portrait element (100×90 over vb 100×60) → height grows, width stays, centered', () => {
     const vb = { x: 0, y: 0, w: 100, h: 60 };
     const r = visibleViewBox(vb, 100, 90);
     /** s = min(100/100, 90/60) = 1 → visible 100×90, y offset −15. */
@@ -257,7 +257,7 @@ describe('visibleViewBox (Task 30, Letterbox-Fix: Grid deckt die ganze Fläche)'
     expect(r.h).toBeCloseTo(90);
   });
 
-  it('Quer-Element (150×60 über vb 100×60) → Breite wächst, Höhe gleich, zentriert', () => {
+  it('landscape element (150×60 over vb 100×60) → width grows, height stays, centered', () => {
     const vb = { x: 0, y: 0, w: 100, h: 60 };
     const r = visibleViewBox(vb, 150, 60);
     /** s = min(150/100, 60/60) = 1 → visible 150×60, x offset −25. */
@@ -267,7 +267,7 @@ describe('visibleViewBox (Task 30, Letterbox-Fix: Grid deckt die ganze Fläche)'
     expect(r.h).toBeCloseTo(60);
   });
 
-  it('Hochkant-Element mit verschobener vb (x=−10, y=5, 80×50), Element 200×300', () => {
+  it('portrait element with shifted vb (x=−10, y=5, 80×50), element 200×300', () => {
     const vb = { x: -10, y: 5, w: 80, h: 50 };
     const r = visibleViewBox(vb, 200, 300);
     /** s = min(200/80, 300/50) = 2.5 → visible 80×120, y offset −35. */
@@ -277,7 +277,7 @@ describe('visibleViewBox (Task 30, Letterbox-Fix: Grid deckt die ganze Fläche)'
     expect(r.h).toBeCloseTo(120);
   });
 
-  it('0×0- bzw. nicht-finite Elementgröße → Fallback vb unverändert (kein NaN)', () => {
+  it('0×0 or non-finite element size → fallback vb unchanged (no NaN)', () => {
     const vb = { x: 0, y: 0, w: 100, h: 60 };
     for (const [ew, eh] of [
       [0, 0],
@@ -299,7 +299,7 @@ describe('visibleViewBox (Task 30, Letterbox-Fix: Grid deckt die ganze Fläche)'
     }
   });
 
-  it('nicht-finite vb-Werte + 0×0-Element → endliche Fallback-Werte (kein NaN)', () => {
+  it('non-finite vb values + 0×0 element → finite fallback values (no NaN)', () => {
     const vb = { x: NaN, y: 0, w: Infinity, h: 60 };
     const r = visibleViewBox(vb, 0, 0);
     /** finite() normalizes: x → 0, w → 0 (≤ 0 → fallback). */

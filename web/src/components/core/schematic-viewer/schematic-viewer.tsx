@@ -167,7 +167,7 @@ export class SchematicViewer {
   private splashEl: HTMLElement | null = null;
   /** Hero strip (Task 25): `hidden` on `<img>` failure (onerror). */
   private splashHeroEl: HTMLElement | null = null;
-  /** Primary splash CTA (Task 25, „Schematic öffnen"; A11y focus when shown). */
+  /** Primary splash CTA (Task 25, "Open schematic"; A11y focus when shown). */
   private splashCtaEl: HTMLButtonElement | null = null;
   /** „Bibliothek einrichten" (Task 25): visible when no library exists. */
   private setupBtnEl: HTMLButtonElement | null = null;
@@ -229,8 +229,8 @@ export class SchematicViewer {
   private wizardProgressTextEl: HTMLElement | null = null;
   /**
    * Task 36: wizard opened from Settings → „Verzeichnis…" — closing it
-   * („Fertig"/„Später"/✕) only closes the wizard, Settings stays open,
-   * and „Später" does **not** end the start experience.
+   * ("Done"/"Later"/✕) only closes the wizard, Settings stays open,
+   * and "Later" does **not** end the start experience.
    */
   private wizardFromSettings = false;
   /** „Import starten" button (wizard step 2; enabled with a chosen source). */
@@ -390,7 +390,7 @@ export class SchematicViewer {
    * wizard handlers), then the result here: success → success line +
    * „Fertig" footer (`data-wizard-foot-ok`; **no auto-close** — „Fertig"
    * only closes the wizard); error → red step-3 line, wizard stays open
-   * at step 3 („Zurück" → step 2, „Später" ends the experience).
+   * at step 3 ("Back" → step 2, "Later" ends the experience).
    */
   private async finalizeImport(
     importRun: () => Promise<LibraryMeta>,
@@ -442,7 +442,7 @@ export class SchematicViewer {
       this.setError(message);
       if (fromWizard) {
         // Wizard (Task 26) stays open at step 3: red error line
-        // + „Zurück"/„Später"; throbber inactive (result present),
+        // + "Back"/"Later"; throbber inactive (result present),
         // „Fertig" footer stays hidden (docs „Start-Erlebnis").
         this.wizardResult = { ok: false, text: message };
         this.renderWizard();
@@ -770,7 +770,7 @@ export class SchematicViewer {
     if (this.splashCtaEl !== null) this.splashCtaEl.focus();
   }
 
-  /** Hide the splash („Später", file success, import success). */
+  /** Hide the splash ("Later", file success, import success). */
   private hideSplash(): void {
     if (this.splashEl !== null) {
       this.splashEl.hidden = true;
@@ -866,7 +866,7 @@ export class SchematicViewer {
     }
     // Task 36: keep the progress bar (directory import) in sync.
     this.renderWizardProgress();
-    // Red error line + footer („Zurück"/„Später") **only** on error;
+    // Red error line + footer ("Back"/"Later") **only** on error;
     // success → „Fertig" footer (Task 26, no auto-close).
     const showError =
       this.wizardStep === 3 && result !== null && result.ok === false;
@@ -887,7 +887,7 @@ export class SchematicViewer {
 
   /**
    * A11y: focus on the primary CTA of the visible wizard step.
-   * Task 26: step 3 has **two** CTAs („Fertig"/„Später") — pick the
+   * Task 26: step 3 has **two** CTAs ("Done"/"Later") — pick the
    * first one that is not disabled and has no `[hidden]` ancestors
    * (otherwise e.g. the hidden „Fertig" would be focused).
    */
@@ -920,7 +920,7 @@ export class SchematicViewer {
   }
 
   /**
-   * End the start experience (Task 25, „Später" or file success):
+   * End the start experience (Task 25, "Later" or file success):
    * close splash + wizard; no-file watermark if no schematic is loaded
    * yet. Session-only — no IDB write.
    */
@@ -965,7 +965,7 @@ export class SchematicViewer {
   };
 
   /**
-   * „Schematic öffnen" (splash, Task 25): primary CTA; same path as
+   * "Open schematic" (splash, Task 25): primary CTA; same path as
    * File→„Open…" (`onFileOpen`) — hidden `.asc` `<input>` + `loadFile`.
    */
   private onSplashOpenSchematic = (): void => {
@@ -973,11 +973,11 @@ export class SchematicViewer {
   };
 
   /**
-   * „Später" (splash footer + wizard, Task 25): end the start
+   * "Later" (splash footer + wizard, Task 25): end the start
    * experience — close splash + wizard; watermark when `ast === null`.
    * Session-only — no IDB write access: the next app start shows it
    * again. Task 36: if the wizard was opened from Settings → „Verzeichnis…"
-   * (`wizardFromSettings`), „Später" closes **only the wizard** —
+   * (`wizardFromSettings`), "Later" closes **only the wizard** —
    * Settings stays open and the start experience (splash) is
    * not ended (docs „Start-Erlebnis (Task 25)" → Schließen/Reopen).
    */
@@ -995,7 +995,7 @@ export class SchematicViewer {
     this.renderWizard();
   };
 
-  /** „Zurück" (wizard): step 2 → 1; error step 3 → 2. */
+  /** "Back" (wizard): step 2 → 1; error step 3 → 2. */
   private onWizardBack = (): void => {
     this.wizardStep = this.wizardStep === 3 ? 2 : 1;
     this.wizardResult = null;
@@ -1003,7 +1003,7 @@ export class SchematicViewer {
   };
 
   /**
-   * „Verzeichnis wählen…" (wizard step 2, only `canPickDirectory`):
+   * "Choose directory…" (wizard step 2, only `canPickDirectory`):
    * File System Access API (like the Settings path); cancel → **silent**,
    * wizard stays at step 2, no error (docs „Start-Erlebnis").
    */
@@ -1027,7 +1027,7 @@ export class SchematicViewer {
   };
 
   /**
-   * „Zip-Datei wählen…" (wizard step 2): clicks the wizard's **own**
+   * "Choose zip file…" (wizard step 2): clicks the wizard's **own**
    * hidden Zip input (separate from the Settings Zip input).
    */
   private openWizardZipPicker = (): void => {
@@ -1564,7 +1564,7 @@ export class SchematicViewer {
     error.append(heading, list);
     body.append(error);
   }
-  /** „Schließen" (simulation dialog, ✕ + footer „OK"). */
+  /** "Close" (simulation dialog, ✕ + footer "OK"). */
   private onSimClose = (): void => {
     this.closeSim();
   };
@@ -1722,8 +1722,8 @@ export class SchematicViewer {
       return;
     }
     const voltage = this.simVoltageFor(net);
-    // Only with a result (docs: ohne Ergebnis → kein Hint). Ströme sind
-    // reserviert (rgspice-Follow-up) — bewusst nur die Spannung.
+    // Only with a result (docs: no result → no hint). Currents are
+    // reserved (rgspice follow-up) — deliberately only the voltage.
     if (voltage === null) {
       this.hideSimHint();
       return;
@@ -1779,7 +1779,7 @@ export class SchematicViewer {
     this.resetDialogOffset(overlay.querySelector('.settings'));
   }
 
-  /** „Schließen" (Settings window). */
+  /** "Close" (Settings window). */
   private onSettingsClose = (): void => {
     this.closeSettings();
   }
@@ -1798,7 +1798,7 @@ export class SchematicViewer {
     this.resetDialogOffset(overlay.querySelector('.info'));
   }
 
-  /** „Schließen" (Info window). */
+  /** "Close" (Info window). */
   private onInfoClose = (): void => {
     this.closeInfo();
   }
@@ -1879,7 +1879,7 @@ export class SchematicViewer {
     card.classList.remove('is-dragging');
   }
 
-  /** Task 28: „✕" in the wizard header — same close path as „Später"/„Fertig". */
+  /** Task 28: "✕" in the wizard header — same close path as "Later"/"Done". */
   private onWizardCloseX = (): void => {
     this.closeWizard();
   };
@@ -1940,7 +1940,7 @@ export class SchematicViewer {
     this.resetDialogOffset(overlay.querySelector('.library-window'));
   }
 
-  /** „Schließen" (library window). */
+  /** "Close" (library window). */
   private onLibraryClose = (): void => {
     this.closeLibrary();
   };
@@ -2076,12 +2076,12 @@ export class SchematicViewer {
     this.resetDialogOffset(overlay.querySelector('.export-window'));
   }
 
-  /** „Schließen" (export window). */
+  /** "Close" (export window). */
   private onExportClose = (): void => {
     this.closeExport();
   };
 
-  /** „✕" (export window header) — same close path as „Schließen". */
+  /** "✕" (export window header) — same close path as "Close". */
   private onExportCloseX = (): void => {
     this.closeExport();
   };
@@ -2523,7 +2523,7 @@ export class SchematicViewer {
     let resolved = 0;
     for (const s of ast.symbols) {
       // Basename-Lookup (Bugfix 2026-12-04): Pfad-qualifizierte Namen
-      // (`Misc\\triode`) zählen gegen den Bibliotheks-Basename.
+      // (`Misc\\triode`) count against the library basename.
       if (this.symbols.has(symbolLookupKey(s.name).toLowerCase())) {
         resolved += 1;
       }
@@ -3070,7 +3070,7 @@ export class SchematicViewer {
             aria-modal="true"
             aria-labelledby="wizard-title"
           >
-            {/* Task 28: header row = drag handle + ✕ (closes like „Später"). */}
+            {/* Task 28: header row = drag handle + ✕ (closes like "Later"). */}
             <div
               class="dialog-header"
               onPointerDown={this.onDialogHeaderPointerDown}
@@ -3226,7 +3226,7 @@ export class SchematicViewer {
         </div>
         {/* Settings window (Task 22, docs „Settings-Fenster (Task 22)"):
             modal, toggled imperatively via `hidden` (no @State);
-            „Schließen" button + Escape close, backdrop click
+            "Close" button + Escape close, backdrop click
             does **not** close (Task-20 decision). */}
         <div class="settings-overlay" data-settings hidden>
           <div
@@ -3338,7 +3338,7 @@ export class SchematicViewer {
         {/* Library window (Task 27, File → „Bibliothek…"):
             title + status line, search field, list
             (rows `[data-library-row]`) and preview SVG; toggled imperatively
-            via `hidden` (no @State). Close via Escape + „Schließen";
+            via `hidden` (no @State). Close via Escape + "Close";
             backdrop click does not close (Task-20 decision). */}
         <div class="library-overlay" data-library hidden>
           <div
@@ -3490,7 +3490,7 @@ export class SchematicViewer {
           </div>
         </div>
         {/* Info window (Task 22, Help → „Info"): small window with
-            project info; „Schließen" button + Escape close. */}
+            project info; "Close" button + Escape close. */}
         <div class="info-overlay" data-info hidden>
           <div class="info" role="dialog" aria-modal="true" aria-labelledby="info-title">
             {/* Task 28: header row = drag handle + ✕ (closes like the footer button). */}

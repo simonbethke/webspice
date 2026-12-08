@@ -27,7 +27,7 @@ function absoluteResourceRefs(html: string): string[] {
 }
 
 describe('deploy/index.html relative paths (GitHub Pages)', () => {
-  test('keine absoluten src="/…", href="/…" oder url(/…)-Referenzen', () => {
+  test('no absolute src="/…", href="/…" or url(/…) references', () => {
     const html = fs.readFileSync(INDEX_HTML, 'utf8');
     expect(absoluteResourceRefs(html)).toEqual([]);
   });

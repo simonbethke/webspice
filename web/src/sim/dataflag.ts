@@ -53,7 +53,7 @@ export function parseDataFlags(extras: readonly string[]): DataFlag[] {
 }
 
 // ---------------------------------------------------------------------------
-// Label placement (2026-12-06, User-Request: Ausrichtung nach Wire-Richtung)
+// Label placement (2026-12-06, user request: alignment by wire direction)
 // ---------------------------------------------------------------------------
 
 /** Wire segment shape used by `dataFlagTextAnchor` (subset of `Wire`). */

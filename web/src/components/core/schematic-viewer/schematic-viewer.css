@@ -249,7 +249,7 @@ svg.panning {
   font-size: 14px;
 }
 
-/* Primary CTA "Schematic öffnen" (Task 25);
+/* Primary CTA "Open schematic" (Task 25);
    Task 26: copper accent instead of green. */
 .splash-actions button.splash-primary {
   background: #E18D1A;
@@ -347,7 +347,7 @@ svg.panning {
   color: #A29888;
 }
 
-/* Secondary action buttons („Verzeichnis wählen…", „Zip-Datei wählen…");
+/* Secondary action buttons ("Choose directory…", "Choose zip file…");
    `display:flex` overrides the UA `[hidden]` rule — explicitly: */
 .wizard-actions {
   display: flex;
@@ -496,8 +496,8 @@ svg.panning {
   font-size: 14px;
 }
 
-/* Primary (green, like `.splash-primary`): „Weiter", „Import starten",
-   step-3 „Später". */
+/* Primary (green, like `.splash-primary`): "Continue", "Start import",
+   step-3 "Later". */
 .wizard button.wizard-primary {
   background: #E18D1A;
   border-color: #B97413;
@@ -510,15 +510,15 @@ svg.panning {
   color: #A29888;
 }
 
-/* Secondary („Zurück" step 2/3 — user request 2026-11-29: no more
-   UA button white surface; „Später" is now `.wizard-skip`): */
+/* Secondary ("Back" step 2/3 — user request 2026-11-29: no more
+   UA button white surface; "Later" is now `.wizard-skip`): */
 .wizard button.wizard-quiet {
   background: #1E1B17;
   border-color: #332E27;
   color: #ECE5DA;
 }
 
-/* „Später" in the wizard: just a link like in the splash (user
+/* "Later" in the wizard: just a link like in the splash (user
    request 2026-11-29) — no button surface, muted, underlined.
    Specificity beats the flat button base below. */
 .splash button.splash-skip,
@@ -880,9 +880,9 @@ svg.panning {
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   width: min(420px, 100%);
-  /* User-Request 2026-12-07: max. 75 % der Viewport-Höhe — viele
-     Fehlermeldungen bleiben durch `overflow-y: auto` im Dialog
-     scrollbar (docs „Verhalten <schematic-viewer>" →
+  /* User request 2026-12-07: max. 75 % of the viewport height — many
+     error messages stay scrollable inside the dialog via
+     `overflow-y: auto` (docs „Verhalten <schematic-viewer>" →
      „Simulations-Dialog"). */
   max-height: min(75vh, 100%);
   overflow-y: auto;
@@ -912,10 +912,10 @@ svg.panning {
    results now go onto the plan (docs „Ergebnis-Darstellung auf dem
    Plan"); the window only carries the warnings section. */
 
-/* Sim run state inside the dialog (2026-12-07, User-Request: Timer +
-   Dauer + OK — der separate Progress-Spinner `[data-sim-busy]` von
-   2026-12-06 entfällt; der Dialog zeigt während des Laufs Busy-Text +
-   Live-Timer + indeterminate Balken, am Ende die Dauer-Zeile). */
+/* Sim run state inside the dialog (2026-12-07, user request: timer +
+   duration + OK — the separate progress spinner `[data-sim-busy]` from
+   2026-12-06 is gone; the dialog shows busy text + live timer +
+   indeterminate bar while running, and the duration line at the end). */
 .sim-run {
   display: flex;
   flex-direction: column;
@@ -1190,7 +1190,7 @@ svg.panning {
   color: #A29888;
 }
 
-/* Secondary (dark surface + border, like `.sim-close`): „Schließen". */
+/* Secondary (dark surface + border, like `.sim-close`): "Close". */
 .export-close {
   background: #1E1B17;
   border-color: #332E27;

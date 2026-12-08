@@ -178,7 +178,7 @@ function dedupeSubckts(directives: readonly string[]): string[] {
  * unterminated quote protects the rest of the line.
  *
  * Shared with `block-extract.ts` (docs „Hierarchie (Block-Symbole)"
- * → „Körper": `;`-Stripping wie im Generator).
+ * → „Körper": `;` stripping as in the generator).
  */
 export function stripSpiceComment(line: string): string {
   let inQuotes = false;
@@ -215,7 +215,7 @@ function definesSubckt(content: string, name: string): boolean {
  * non-numeric) → fallback to the order of the pin array.
  *
  * Shared with `block-extract.ts` (docs „Hierarchie (Block-Symbole)"
- * → „Ports": dieselbe Reihenfolge wie die Synthese).
+ * → „Ports": same order as the synthesis).
  */
 export function pinOrder(pins: AsyPin[]): number[] {
   const orders = pins.map((p) => {
@@ -365,7 +365,7 @@ export type ComponentLinesResult =
  * „Netlist-Generator": `SpiceLine` attribute → `.asy` fallback, first
  * `?` → InstName, parameter-only lines, synthesis). Shared by
  * `generateNetlist` and `block-extract.ts` (docs „Hierarchie
- * (Block-Symbole)" → „Körper": dieselben Regeln wie „Netlist-Generator").
+ * (Block-Symbole)" → „Körper": same rules as „Netlist-Generator").
  * `referenced` collects the subckt names of block-symbol X lines.
  * Errors (Task 39): collected instead of fail-fast — the affected
  * instance line is skipped (no partial line), the loop continues with

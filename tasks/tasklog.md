@@ -10,6 +10,25 @@ und die Task-Datei löschen. Danach beginnt der nächste Task.
 Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Pending
+- **42 — Button-Component** (`tasks/42-button-component.md`):
+  `asc-button` mit `variant: 'primary' | 'secondary'`; ersetzt 43 rohe
+  `<button>`-Elemente im Viewer.
+- **43 — Dialog-Component** (`tasks/43-dialog-component.md`):
+  generisches `asc-dialog` (Header/✕/Drag/Footer) für die 7 Overlays;
+  Escape-Kette bleibt beim Viewer. Erster Zerlegungsschritt (am
+  isoliertesten).
+- **44 — Toolbar-Component** (`tasks/44-toolbar-component.md`):
+  `asc-toolbar` (Menüleiste + Panels, `menu-action`-Events); nutzt
+  `asc-button`.
+- **45 — Canvas-Component** (`tasks/45-canvas-component.md`):
+  `asc-canvas` (SVG-Host + Viewport/Pan/Zoom); `render.ts` bleibt pure,
+  nur Host-Referenz wandert; `viewport.spec.ts` migriert mit.
+- **46 — Application-Root** (`tasks/46-application-root.md`):
+  `app-root` orchestriert Toolbar + Canvas + Dialoge, rendert Statusbar,
+  stellt die Engine (`ensureWasm`) bereit; `schematic-viewer` entfällt.
+  Reihenfolge 43→44→45→46 bewusst: isoliert zuerst, Monolith-Kern
+  (Canvas) vor der Orchestrierung.
+
 ## Backlog
 - GitHub Action Build+Deploy bei Push (ultimativ) (`tasks/backlog-github-action.md`)
   Unnummerierter Backlog-Punkt (User, 2026-11-14: „irgendwann später, nicht
@@ -17,6 +36,35 @@ Reihenfolge: strikt aufsteigend nach Nummer.
   freien Nummer in „Pending" aufnehmen.
 
 ## Completed
+
+### 41 — Code-Sprache komplett auf Englisch
+2026-12-08 17:30 — Code-Sprache komplett auf Englisch (Task 41): alle
+deutschen Kommentare und `it()`/`describe()`-Beschreibungen in `web/`
+sowie deutsche Test-Meldungen in Rust übersetzt. Keine Logik-,
+Assert- oder Namensänderungen; alle Tests unverändert grün.
+- **Web**: `schematic-viewer.spec.ts` (größte Datei: Beschreibungen,
+  Helper-Throws, Kommentare), `schematic-viewer.tsx`/`.css` (Kommentare;
+  UI-Button-Labels in Kommentaren → englische Bedeutung),
+  `viewport.spec.ts`, `deploy.spec.ts`, `render.spec.ts`,
+  `netlist.spec.ts`/`netlist.ts`, `dataflag.ts`, `block-extract.spec.ts`,
+  `symbol-library.spec.ts`, `archive.spec.ts`, `export.spec.ts`,
+  `pin-direction.spec.ts`. Bewusst deutsch geblieben: `i18n.ts`
+  (UI-Übersetzungen, unberührt), Assert-Strings mit echter deutscher
+  UI-Ausgabe, deutsche Fehlermeldungen in `zip.ts`/`archive.ts` (werden
+  von Specs geprüft), Status-Literale (`keine Symbol-Bibliothek`,
+  `Import läuft…`, `Noch keine Quelle gewählt`, `Erfolgreich: …`),
+  `aria-label="Schließen"`, Testdaten/Fixtures und Doku-
+  Abschnittsnamen in Anführungszeichen.
+- **Rust**: deutsche Test-/Panic-Meldungen in `src/parser.rs`,
+  `tests/corpus_asy.rs`, `tests/integration.rs` übersetzt; Umlaut-Test-
+  daten (`"R_ü"`, `"Begrüßung schön"`, `"; Anmerkung hier"`) bleiben.
+- **Verifikation**: `npm run test` 443/443 grün (12 Suites),
+  `cargo clippy --all-targets --message-format=short -q -- -D warnings`,
+  `cargo test -q` (92+1+20+1 grün), `cargo fmt --all` sauber.
+- **Docs**: Changelog-Eintrag (2026-12-08) + Sprachkonvention im Intro
+  von „Web-Frontend (MVP)" (Code Englisch, Doku Deutsch) inkl.
+  Ausnahme-Liste.
+- Task-Datei `41-code-sprache-englisch.md` mit Abschluss gelöscht.
 
 ### 40 — `simulate_op_collect`: rgspice-R10-Mehrfehler bis ins UI
 2026-12-06 14:55 - das Simulations-Ergebnisfenster listet jetzt
