@@ -4097,12 +4097,12 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     const p = await page();
     await flush();
     await loadAst(p);
-    simState.error = "simulation: no analysis specified — stage S1 supports only '.op'";
+    simState.error = "simulation: no analysis specified — only '.op' is supported";
     await runSimulation(p);
     const overlay = simOverlayOf(p);
     expect(overlay.open).toBe(true);
     expect(overlay.querySelector('[data-sim-error]')?.textContent).toBe(
-      "simulation: no analysis specified — stage S1 supports only '.op'"
+      "simulation: no analysis specified — only '.op' is supported"
     );
     expect(overlay.querySelector('[data-sim-errors]')).toBeNull();
     expect(overlay.querySelector('[data-sim-table]')).toBeNull();

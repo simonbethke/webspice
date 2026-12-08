@@ -170,9 +170,9 @@ Keyword = first token of the line, written in uppercase, case-sensitive:
 | `Simulation(String)` | Task 33: `rgspice` simulation error, message verbatim (stable English sentences, possibly incl. ` (line N)`); no dedicated line field |
 
 `Simulation` example: rgspice `Error { message: "no analysis specified —
-stage S1 supports only '.op'", line: None }`
-→ `Error::Simulation("no analysis specified — stage S1 supports only '.op'".into())`
-→ Display: `simulation: no analysis specified — stage S1 supports only '.op'`
+only '.op' is supported", line: None }`
+→ `Error::Simulation("no analysis specified — only '.op' is supported".into())`
+→ Display: `simulation: no analysis specified — only '.op' is supported`
 
 Example: `Error::InvalidNumber { line: 3, field: "y1", found: "abc" }`
 → `line 3: invalid number "abc" for field "y1"`
@@ -3358,7 +3358,7 @@ integration parts — ✕/footer close paths per dialog, splash without header):
   waves in rgspice order: `v(1)` = 5, `v(0)` = 0, then
   `i(R1)` ≈ +5e-3, `i(V1)` ≈ −5e-3 (1 sample each); error pass-through:
   rgspice message verbatim in `Error::Simulation`
-  (e.g. `no analysis specified — stage S1 supports only '.op'`),
+  (e.g. `no analysis specified — only '.op' is supported`),
   `Display` = `simulation: <message>`; rgspice `line` info stays
   contained in the message (`… (line N)`).
 - `netlist.spec.ts` (pure, synthetic ASTs + `AsySymbol`s):
@@ -3885,6 +3885,12 @@ max. 75 % Höhe"):**
   into the element from `canvas.getViewportElement()` and survive a refresh.
 
 ### Changelog
+- 2026-12-08 - `rgspice` Git-Dependency refreshed (`cargo update -p
+    rgspice-sim`, `ec215e03` → `915aba28`): rgspice changed its
+    no-analysis error message to `no analysis specified — only '.op' is
+    supported` (was `… — stage S1 supports only '.op'`). Verbatim
+    pass-through expectations updated (Rust tests in `src/lib.rs`,
+    mock string in `app-root.spec.ts`, doc examples); no contract change.
 - 2026-12-08 - Task 46 (`app-root` Application-Root): the monolith
     `<schematic-viewer>` **becomes the application itself**: the component
     moves from `web/src/components/core/schematic-viewer/` to

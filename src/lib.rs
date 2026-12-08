@@ -613,13 +613,13 @@ mod tests {
         let err = simulate_op("R1 1 0 1k\n").unwrap_err();
         match &err {
             Error::Simulation(msg) => {
-                assert_eq!(msg, "no analysis specified — stage S1 supports only '.op'")
+                assert_eq!(msg, "no analysis specified — only '.op' is supported")
             }
             other => panic!("expected Simulation, got {other:?}"),
         }
         assert_eq!(
             err.to_string(),
-            "simulation: no analysis specified — stage S1 supports only '.op'"
+            "simulation: no analysis specified — only '.op' is supported"
         );
     }
 
@@ -683,7 +683,7 @@ mod tests {
         assert_eq!(errs.len(), 1, "got: {errs:?}");
         match &errs[0] {
             Error::Simulation(msg) => {
-                assert_eq!(msg, "no analysis specified — stage S1 supports only '.op'")
+                assert_eq!(msg, "no analysis specified — only '.op' is supported")
             }
             other => panic!("expected Simulation, got {other:?}"),
         }
