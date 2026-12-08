@@ -85,6 +85,18 @@ function pickDirectory(): Promise<FileSystemDirectoryHandle> | null {
 type ButtonRef = HTMLElement & { disabled?: boolean };
 
 /**
+ * Task 43: `<ws-dialog>` host — the Stencil props the viewer uses.
+ * `open` replaces the old `hidden` toggling; `escapeClose` is the
+ * viewer's Escape-chain gate (docs „Dialog component (Task 43)").
+ */
+type DialogEl = HTMLElement & {
+  open: boolean;
+  dialogTitle?: string;
+  escapeClose: boolean;
+  closeLabel?: string;
+};
+
+/**
  * Schematic viewer: load a `.asc` file (picker/drag & drop), parse via WASM,
  * render as SVG. `.asy` symbol files (picker/drag & drop) replace the
  * library entry with the same base name (higher priority) and thus
@@ -171,16 +183,16 @@ export class SchematicViewer {
   private ascInputEl: HTMLInputElement | null = null;
   /** Hidden file input for „Open Symbol…" in the File menu (`.asy`, Task 22). */
   private asyInputEl: HTMLInputElement | null = null;
-  /** Splash card (Task 25, `data-splash`), toggled imperatively via `hidden`. */
-  private splashEl: HTMLElement | null = null;
+  /** Splash card (Task 25, `data-splash`), toggled imperatively via `open` (Task 43). */
+  private splashEl: DialogEl | null = null;
   /** Hero strip (Task 25): `hidden` on `<img>` failure (onerror). */
   private splashHeroEl: HTMLElement | null = null;
   /** Primary splash CTA (Task 25, "Open schematic"; A11y focus when shown). */
   private splashCtaEl: HTMLElement | null = null;
   /** „Bibliothek einrichten" (Task 25): visible when no library exists. */
   private setupBtnEl: HTMLElement | null = null;
-  /** Setup wizard over the splash (Task 25, `data-wizard`), imperatively via `hidden`. */
-  private wizardEl: HTMLElement | null = null;
+  /** Setup wizard over the splash (Task 25, `data-wizard`), imperatively via `open` (Task 43). */
+  private wizardEl: DialogEl | null = null;
   /** Current wizard step (1 = welcome, 2 = source, 3 = progress/result). */
   private wizardStep = 1;
   /** Import source chosen in step 2 (directory path); zip starts immediately. */
@@ -249,28 +261,14 @@ export class SchematicViewer {
   private noFileEl: HTMLElement | null = null;
   /** Menubar (Task 22, `.menubar`): carrier of the 4 menu panels. */
   private menubarEl: HTMLElement | null = null;
-  /** Settings window (Task 22, `data-settings`), imperative via `hidden`. */
-  private settingsEl: HTMLElement | null = null;
+  /** Settings window (Task 22, `data-settings`), imperative via `open` (Task 43). */
+  private settingsEl: DialogEl | null = null;
   /** Status line of the „Bibliothek" section (Task 22, `data-settings-status`). */
   private settingsStatusEl: HTMLElement | null = null;
-  /** Info window (Task 22, Help → „Info", `data-info`), imperative via `hidden`. */
-  private infoEl: HTMLElement | null = null;
-  /** Library window (Task 27, `data-library`), imperative via `hidden`. */
-  private libraryEl: HTMLElement | null = null;
-  /**
-   * Task 28: drag offset of the dialog cards (per card; reset on close
-   * — see „Verhalten" → „Dialog-Header").
-   */
-  private dialogOffsets = new Map<Element, { x: number; y: number }>();
-  /** Task 28: ongoing header drag (`pointerdown` → window `pointerup`/cancel). */
-  private dialogDrag: {
-    card: HTMLElement;
-    overlay: HTMLElement;
-    startX: number;
-    startY: number;
-    baseX: number;
-    baseY: number;
-  } | null = null;
+  /** Info window (Task 22, Help → „Info", `data-info`), imperative via `open` (Task 43). */
+  private infoEl: DialogEl | null = null;
+  /** Library window (Task 27, `data-library`), imperative via `open` (Task 43). */
+  private libraryEl: DialogEl | null = null;
   /** Status line of the library window (Task 27, `data-library-status`). */
   private libraryStatusEl: HTMLElement | null = null;
   /** Search field of the library window (Task 27, `data-library-search`). */
@@ -300,8 +298,8 @@ export class SchematicViewer {
   private lastFile: { name: string; bytes: number; ms: number } | null = null;
   /** Settings language select (Task 31, `data-language-select`). */
   private languageSelectEl: HTMLSelectElement | null = null;
-  /** Simulation dialog (Task 33, `data-sim`), imperative via `hidden`. */
-  private simEl: HTMLElement | null = null;
+  /** Simulation dialog (Task 33, `data-sim`), imperative via `open` (Task 43). */
+  private simEl: DialogEl | null = null;
   /** Body of the simulation dialog (Task 33, `[data-sim-body]`). */
   private simBodyEl: HTMLElement | null = null;
   /**
@@ -335,8 +333,8 @@ export class SchematicViewer {
   private simResult: SimulationResult | null = null;
   /** „`.op`-Analyse starten" (Task 33): `disabled` until a schematic is loaded. */
   private simMenuBtnEl: HTMLButtonElement | null = null;
-  /** Export window (Task 36, `data-export`), imperative via `hidden`. */
-  private exportEl: HTMLElement | null = null;
+  /** Export window (Task 36, `data-export`), imperative via `open` (Task 43). */
+  private exportEl: DialogEl | null = null;
   /** Category list of the export window (Task 36, `[data-export-list]`). */
   private exportListEl: HTMLElement | null = null;
   /** „Exportieren" (Task 36, `[data-export-run]`); `disabled` without a selection. */
@@ -552,6 +550,17 @@ export class SchematicViewer {
     }
   }
 
+  componentWillLoad(): void {
+    // Task 43 (docs „Dialog component (Task 43)" → Escape): the keydown
+    // listener must be registered **before** the `<ws-dialog>` hosts
+    // connect (each dialog listens for Escape on `document` itself).
+    // Same-target dispatch runs listeners in registration order, so the
+    // chain check below must see the dialogs still open — otherwise the
+    // dialog would close first and the menu would react to the same
+    // Escape.
+    document.addEventListener('keydown', this.onDocKeydown);
+  }
+
   componentDidLoad(): void {
     const root = this.el.shadowRoot;
     if (root === null) return;
@@ -560,11 +569,11 @@ export class SchematicViewer {
     this.statusEl = root.querySelector('.status');
     this.errorEl = root.querySelector('.error-panel');
     // Start experience (Task 25): splash + setup wizard + no-file watermark.
-    this.splashEl = root.querySelector('[data-splash]');
+    this.splashEl = root.querySelector('[data-splash]') as DialogEl | null;
     this.splashHeroEl = root.querySelector('.splash-hero');
     this.splashCtaEl = root.querySelector('[data-splash] .splash-primary') as HTMLElement | null;
     this.setupBtnEl = root.querySelector('[data-splash-setup]') as HTMLElement | null;
-    this.wizardEl = root.querySelector('[data-wizard]');
+    this.wizardEl = root.querySelector('[data-wizard]') as DialogEl | null;
     this.wizardStatusEl = root.querySelector('[data-wizard-status]');
     this.wizardErrorEl = root.querySelector('[data-wizard-error]');
     this.wizardFoot3El = root.querySelector('[data-wizard-foot3]');
@@ -578,14 +587,14 @@ export class SchematicViewer {
     this.wizardZipInputEl = root.querySelector('input[data-wizard-zip]') as HTMLInputElement | null;
     this.noFileEl = root.querySelector('.no-file');
     this.menubarEl = root.querySelector('.menubar');
-    this.settingsEl = root.querySelector('[data-settings]');
+    this.settingsEl = root.querySelector('[data-settings]') as DialogEl | null;
     this.settingsStatusEl = root.querySelector('[data-settings-status]');
     this.languageSelectEl = root.querySelector(
       'select[data-language-select]'
     ) as HTMLSelectElement | null;
-    this.infoEl = root.querySelector('[data-info]');
+    this.infoEl = root.querySelector('[data-info]') as DialogEl | null;
     // Task 27: library window (imperative, like Settings).
-    this.libraryEl = root.querySelector('[data-library]');
+    this.libraryEl = root.querySelector('[data-library]') as DialogEl | null;
     this.libraryStatusEl = root.querySelector('[data-library-status]');
     this.librarySearchEl = root.querySelector('[data-library-search]') as
       | HTMLInputElement
@@ -596,23 +605,23 @@ export class SchematicViewer {
       | ButtonRef
       | null;
     // Task 33: simulation dialog (imperative, like Settings).
-    this.simEl = root.querySelector('[data-sim]');
+    this.simEl = root.querySelector('[data-sim]') as DialogEl | null;
     this.simBodyEl = root.querySelector('[data-sim-body]');
     // 2026-12-07: „OK" footer button; hover hint + canvas positioning ref.
     this.simOkEl = root.querySelector('[data-sim-ok]') as HTMLElement | null;
     this.simHintEl = root.querySelector('[data-sim-hint]');
     this.canvasEl = root.querySelector('.canvas');
     // Task 36: export window (imperative, like Settings).
-    this.exportEl = root.querySelector('[data-export]');
+    this.exportEl = root.querySelector('[data-export]') as DialogEl | null;
     this.exportListEl = root.querySelector('[data-export-list]');
     this.exportRunBtnEl = root.querySelector('[data-export-run]') as
       | ButtonRef
       | null;
     this.syncSimMenu();
-    // Task 22 (docs „Menüleiste"): click outside + Escape close —
-    // document listener, removed again on detach.
+    // Task 22 (docs „Menüleiste"): click outside close — document
+    // listener, removed again on detach. (The keydown listener is
+    // registered earlier — see `componentWillLoad`.)
     document.addEventListener('click', this.onDocClick);
-    document.addEventListener('keydown', this.onDocKeydown);
     // Task 30: reset grid bounds on window resize/rotation.
     window.addEventListener('resize', this.onWindowResize);
     // Task 31: apply the resolved language (select sync + dynamic texts).
@@ -626,8 +635,6 @@ export class SchematicViewer {
     window.removeEventListener('resize', this.onWindowResize);
     // 2026-12-07: stop the simulation live-timer interval.
     this.stopSimTimer();
-    // Task 28: end ongoing dialog drag (detach window listeners).
-    if (this.dialogDrag !== null) this.onDialogDragEnd();
   }
 
   private setStatus(text: string): void {
@@ -730,9 +737,12 @@ export class SchematicViewer {
     this.renderLibraryStatus();
     this.renderLibraryList();
     this.renderWizard();
+    // Task 43: dialog titles + ✕ labels (the dialog hosts carry no
+    // `data-i18n` — that would destroy their slotted content).
+    this.syncDialogTexts();
     // Task 36: re-render the open export window (labels/counters) in the
     // new language — existing checkbox selection is preserved.
-    if (this.exportEl !== null && !this.exportEl.hidden) {
+    if (this.exportEl !== null && this.exportEl.open) {
       this.renderExport(true);
     }
     // Sync the language select.
@@ -755,6 +765,53 @@ export class SchematicViewer {
     }
   };
 
+  /**
+   * Task 43 (docs „Dialog component (Task 43)"): set the `title` /
+   * `closeLabel` props of all dialog hosts imperatively (the viewer does
+   * not re-render; the hosts carry no `data-i18n`). The splash has no
+   * header (no title, no ✕).
+   */
+  private syncDialogTexts(): void {
+    const titled: Array<[DialogEl | null, keyof Translations]> = [
+      [this.wizardEl, 'wizardTitle'],
+      [this.settingsEl, 'settingsTitle'],
+      [this.libraryEl, 'libraryTitle'],
+      [this.exportEl, 'exportTitle'],
+      [this.simEl, 'simTitle'],
+      [this.infoEl, 'infoTitle'],
+    ];
+    for (const [el, key] of titled) {
+      if (el !== null) {
+        el.dialogTitle = this.tr(key);
+        el.closeLabel = this.tr('closeAria');
+      }
+    }
+  }
+
+  /**
+   * Task 43: sync the `escapeClose` gate — exactly the **topmost** open
+   * dialog of the Escape chain (Simulation → Export → Bibliothek →
+   * Settings → Info) reports a consumed Escape (`dialog-close`); the
+   * splash and the wizard never participate. Called after every
+   * open/close of a chain dialog.
+   */
+  private syncEscapeTargets(): void {
+    const chain: DialogEl[] = [];
+    for (const el of [
+      this.simEl,
+      this.exportEl,
+      this.libraryEl,
+      this.settingsEl,
+      this.infoEl,
+    ]) {
+      if (el !== null) chain.push(el);
+    }
+    const topmost = chain.find((el) => el.open) ?? null;
+    for (const el of chain) {
+      el.escapeClose = el === topmost;
+    }
+  }
+
   /* ------------------------------------------------------------------ *
    * Start experience: splash + setup wizard + no-file (Task 25)
    * ------------------------------------------------------------------ */
@@ -771,7 +828,7 @@ export class SchematicViewer {
    */
   private showSplash(): void {
     if (this.splashEl !== null) {
-      this.splashEl.hidden = false;
+      this.splashEl.open = true;
     }
     // While splash/wizard are visible the watermark stays away.
     this.showNoFile();
@@ -781,7 +838,7 @@ export class SchematicViewer {
   /** Hide the splash ("Later", file success, import success). */
   private hideSplash(): void {
     if (this.splashEl !== null) {
-      this.splashEl.hidden = true;
+      this.splashEl.open = false;
     }
   }
 
@@ -803,18 +860,20 @@ export class SchematicViewer {
     this.wizardResult = null;
     this.wizardProgress = null;
     this.wizardFromSettings = fromSettings;
-    if (this.wizardEl !== null) this.wizardEl.hidden = false;
+    if (this.wizardEl !== null) this.wizardEl.open = true;
     this.renderWizard();
     this.focusWizardCta();
   }
 
-  /** Close the setup wizard and reset to step 1 (fresh start). */
-  private closeWizard(): void {
+  /**
+   * Close the setup wizard and reset to step 1 (fresh start). Arrow
+   * property so the `on-dialog-close` binding keeps `this` (like the
+   * other dialog close handlers).
+   */
+  private closeWizard = (): void => {
     const overlay = this.wizardEl;
     if (overlay !== null) {
-      overlay.hidden = true;
-      // Task 28: reset the card drag offset (next opening centered).
-      this.resetDialogOffset(overlay.querySelector('.wizard'));
+      overlay.open = false;
     }
     this.wizardStep = 1;
     this.wizardSource = null;
@@ -953,8 +1012,8 @@ export class SchematicViewer {
     if (el === null) return;
     const visible =
       this.ast === null &&
-      (this.splashEl === null || this.splashEl.hidden) &&
-      (this.wizardEl === null || this.wizardEl.hidden);
+      (this.splashEl === null || !this.splashEl.open) &&
+      (this.wizardEl === null || !this.wizardEl.open);
     el.hidden = !visible;
   }
 
@@ -1196,32 +1255,24 @@ export class SchematicViewer {
   };
 
   /**
-   * Escape (Task 22, Task 27, Task 33, Task 36): simulation → export →
-   * library → Settings → Info → menu — in this priority (the export
-   * and library windows can sit above an open Settings).
+   * Escape (Task 22, Task 27, Task 33, Task 36, Task 43): simulation →
+   * export → library → Settings → Info → menu — in this priority (the
+   * export and library windows can sit above an open Settings). The
+   * dialog itself reports a consumed Escape via `dialog-close` (gated by
+   * `escapeClose`, synced by `syncEscapeTargets()`); this handler (registered
+   * before the dialog hosts — see `componentWillLoad`) only keeps the menu
+   * from reacting to the same Escape.
    */
   private onDocKeydown = (ev: Event): void => {
     if ((ev as Event & { key?: string }).key !== 'Escape') return;
-    if (this.simEl !== null && !this.simEl.hidden) {
-      this.closeSim();
-      return;
-    }
-    if (this.exportEl !== null && !this.exportEl.hidden) {
-      this.closeExport();
-      return;
-    }
-    if (this.libraryEl !== null && !this.libraryEl.hidden) {
-      this.closeLibrary();
-      return;
-    }
-    if (this.settingsEl !== null && !this.settingsEl.hidden) {
-      this.closeSettings();
-      return;
-    }
-    if (this.infoEl !== null && !this.infoEl.hidden) {
-      this.closeInfo();
-      return;
-    }
+    const chainOpen = [
+      this.simEl,
+      this.exportEl,
+      this.libraryEl,
+      this.settingsEl,
+      this.infoEl,
+    ].some((el) => el !== null && el.open);
+    if (chainOpen) return;
     this.closeMenus();
   };
 
@@ -1367,9 +1418,9 @@ export class SchematicViewer {
   /**
    * Opens the simulation dialog in its running state (2026-12-07):
    * busy text (`simBusy`) + live timer (`[data-sim-timer]`, updated
-   * every 100 ms) + indeterminate bar; „OK" hidden. Also resets the
-   * Task-28 drag offset (opening is centered, like the other dialogs)
-   * and starts the timer interval.
+   * every 100 ms) + indeterminate bar; „OK" hidden. Starts the timer
+   * interval (the drag offset resets inside `<ws-dialog>` on close —
+   * Task 43).
    */
   private openSimRun(): void {
     const overlay = this.simEl;
@@ -1399,8 +1450,8 @@ export class SchematicViewer {
     run.append(line, bar);
     body.append(run);
     if (this.simOkEl !== null) this.simOkEl.hidden = true;
-    this.resetDialogOffset(overlay.querySelector('.sim-window'));
-    overlay.hidden = false;
+    overlay.open = true;
+    this.syncEscapeTargets();
     this.startSimTimer();
   }
 
@@ -1586,9 +1637,8 @@ export class SchematicViewer {
     const overlay = this.simEl;
     if (overlay === null) return;
     if (this.simRunStartedAt !== null) this.simDialogDismissed = true;
-    overlay.hidden = true;
-    // Task 28: reset the card drag offset (next opening centered).
-    this.resetDialogOffset(overlay.querySelector('.sim-window'));
+    overlay.open = false;
+    this.syncEscapeTargets();
   }
 
   /* ------------------------------------------------------------------ *
@@ -1775,16 +1825,16 @@ export class SchematicViewer {
   /** Open the Settings window; update the „Bibliothek" status line first. */
   private openSettings(): void {
     this.updateSettingsStatus();
-    if (this.settingsEl !== null) this.settingsEl.hidden = false;
+    if (this.settingsEl !== null) this.settingsEl.open = true;
+    this.syncEscapeTargets();
   }
 
-  /** Close the Settings window (button or Escape — backdrop click does not close). */
+  /** Close the Settings window (button, ✕ or Escape — backdrop click does not close). */
   private closeSettings(): void {
     const overlay = this.settingsEl;
     if (overlay === null) return;
-    overlay.hidden = true;
-    // Task 28: reset the card drag offset (next opening centered).
-    this.resetDialogOffset(overlay.querySelector('.settings'));
+    overlay.open = false;
+    this.syncEscapeTargets();
   }
 
   /** "Close" (Settings window). */
@@ -1794,103 +1844,22 @@ export class SchematicViewer {
 
   /** Open the Info window (Help → „Info"). */
   private openInfo(): void {
-    if (this.infoEl !== null) this.infoEl.hidden = false;
+    if (this.infoEl !== null) this.infoEl.open = true;
+    this.syncEscapeTargets();
   }
 
   /** Close the Info window. */
   private closeInfo(): void {
     const overlay = this.infoEl;
     if (overlay === null) return;
-    overlay.hidden = true;
-    // Task 28: reset the card drag offset (next opening centered).
-    this.resetDialogOffset(overlay.querySelector('.info'));
+    overlay.open = false;
+    this.syncEscapeTargets();
   }
 
   /** "Close" (Info window). */
   private onInfoClose = (): void => {
     this.closeInfo();
   }
-
-  /**
-  /* ------------------------------------------------------------------ *
-   * Task 28: dialog header (drag + ✕)
-   * ------------------------------------------------------------------ */
-
-  /**
-   * Task 28 (docs „Verhalten" → „Dialog-Header"): `pointerdown` in the
-   * `.dialog-header` starts the drag of the dialog card — primary button,
-   * **not** on the ✕ button. Window-level `pointermove`/`pointerup`/
-   * `pointercancel` carry/end the drag (no `setPointerCapture` —
-   * testable in jsdom too).
-   */
-  private onDialogHeaderPointerDown = (ev: Event): void => {
-    const target = ev.target as Element | null;
-    if (target === null || target.closest('button') !== null) return;
-    const header = target.closest('.dialog-header');
-    if (header === null) return;
-    const pe = ev as PointerEvent;
-    if (pe.button !== 0) return;
-    const card = header.parentElement;
-    const overlay = card !== null ? card.parentElement : null;
-    if (card === null || overlay === null) return;
-    const base = this.dialogOffsets.get(card) ?? { x: 0, y: 0 };
-    this.dialogDrag = {
-      card,
-      overlay,
-      startX: pe.clientX ?? 0,
-      startY: pe.clientY ?? 0,
-      baseX: base.x,
-      baseY: base.y,
-    };
-    card.classList.add('is-dragging');
-    window.addEventListener('pointermove', this.onDialogDragMove);
-    window.addEventListener('pointerup', this.onDialogDragEnd);
-    window.addEventListener('pointercancel', this.onDialogDragEnd);
-  };
-
-  /**
-   * Task 28: drag movement — new offset = base offset + pointer delta,
-   * clamped to the overlay bounds (max offset = half of the
-   * overlay−card difference per axis); `transform: translate3d(…)`.
-   */
-  private onDialogDragMove = (ev: Event): void => {
-    const drag = this.dialogDrag;
-    if (drag === null) return;
-    const pe = ev as PointerEvent;
-    const dx = (pe.clientX ?? 0) - drag.startX;
-    const dy = (pe.clientY ?? 0) - drag.startY;
-    const maxX = Math.max(0, (drag.overlay.clientWidth - drag.card.clientWidth) / 2);
-    const maxY = Math.max(0, (drag.overlay.clientHeight - drag.card.clientHeight) / 2);
-    const x = Math.min(maxX, Math.max(-maxX, drag.baseX + dx));
-    const y = Math.min(maxY, Math.max(-maxY, drag.baseY + dy));
-    this.dialogOffsets.set(drag.card, { x, y });
-    drag.card.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-  };
-
-  /** Task 28: end drag (`pointerup`/`pointercancel`); offset stays. */
-  private onDialogDragEnd = (): void => {
-    const drag = this.dialogDrag;
-    if (drag !== null) {
-      drag.card.classList.remove('is-dragging');
-      this.dialogDrag = null;
-    }
-    window.removeEventListener('pointermove', this.onDialogDragMove);
-    window.removeEventListener('pointerup', this.onDialogDragEnd);
-    window.removeEventListener('pointercancel', this.onDialogDragEnd);
-  };
-
-  /** Task 28: reset the drag offset of a dialog card (on close). */
-  private resetDialogOffset(card: Element | null): void {
-    if (!(card instanceof HTMLElement)) return;
-    this.dialogOffsets.delete(card);
-    card.style.removeProperty('transform');
-    card.classList.remove('is-dragging');
-  }
-
-  /** Task 28: "✕" in the wizard header — same close path as "Later"/"Done". */
-  private onWizardCloseX = (): void => {
-    this.closeWizard();
-  };
 
   /**
    * Status line of the Settings section „Bibliothek" (Task 22, docs
@@ -1936,16 +1905,16 @@ export class SchematicViewer {
     this.renderLibraryStatus();
     this.renderLibraryList();
     this.renderLibraryPreview();
-    if (this.libraryEl !== null) this.libraryEl.hidden = false;
+    if (this.libraryEl !== null) this.libraryEl.open = true;
+    this.syncEscapeTargets();
   }
 
-  /** Close the library window (button or Escape — backdrop click does not close). */
+  /** Close the library window (button, ✕ or Escape — backdrop click does not close). */
   private closeLibrary(): void {
     const overlay = this.libraryEl;
     if (overlay === null) return;
-    overlay.hidden = true;
-    // Task 28: reset the card drag offset (next opening centered).
-    this.resetDialogOffset(overlay.querySelector('.library-window'));
+    overlay.open = false;
+    this.syncEscapeTargets();
   }
 
   /** "Close" (library window). */
@@ -2072,25 +2041,20 @@ export class SchematicViewer {
       this.libraryModels
     );
     this.renderExport(true);
-    if (this.exportEl !== null) this.exportEl.hidden = false;
+    if (this.exportEl !== null) this.exportEl.open = true;
+    this.syncEscapeTargets();
   }
 
   /** Close the export window (button, ✕ or Escape — backdrop click does not close). */
   private closeExport(): void {
     const overlay = this.exportEl;
     if (overlay === null) return;
-    overlay.hidden = true;
-    // Task 28: reset the card drag offset (next opening centered).
-    this.resetDialogOffset(overlay.querySelector('.export-window'));
+    overlay.open = false;
+    this.syncEscapeTargets();
   }
 
   /** "Close" (export window). */
   private onExportClose = (): void => {
-    this.closeExport();
-  };
-
-  /** "✕" (export window header) — same close path as "Close". */
-  private onExportCloseX = (): void => {
     this.closeExport();
   };
 
@@ -3002,14 +2966,15 @@ export class SchematicViewer {
         {/* Start experience (Task 25): splash card with hero strip — always
             at app start, toggled imperatively via the `data-splash` ref
             (no @State); the setup wizard lies above it; docs
-            „Start-Erlebnis (Task 25)". */}
-        <div class="splash-overlay" data-splash hidden>
-          <div
-            class="splash"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="splash-title"
-          >
+            „Start-Erlebnis (Task 25)". Task 43: `<ws-dialog>` (no header,
+            no ✕, no drag — fixed centered); the card is labelled by the
+            internal hero heading (`labelledby`). */}
+        <ws-dialog
+          class="splash-overlay"
+          data-splash
+          data-variant="splash"
+          labelledby="splash-title"
+        >
             <div class="splash-hero">
               <img
                 class="splash-hero-img"
@@ -3064,37 +3029,21 @@ export class SchematicViewer {
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-        {/* Setup wizard (Task 25): 3 steps above the splash (`z-index:20`),
-            toggled imperatively via `hidden` + `renderWizard()` (no @State);
-            no Escape-/backdrop close. Step-2 source: directory (only
-            `canPickDirectory`) or zip (own input). */}
-        <div class="wizard-overlay" data-wizard hidden>
-          <div
-            class="wizard"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="wizard-title"
-          >
-            {/* Task 28: header row = drag handle + ✕ (closes like "Later"). */}
-            <div
-              class="dialog-header"
-              onPointerDown={this.onDialogHeaderPointerDown}
-            >
-              <h2 class="wizard-title" id="wizard-title" data-i18n="wizardTitle">
-                {this.tr('wizardTitle')}
-              </h2>
-              <button
-                type="button"
-                class="dialog-close-x"
-                aria-label={this.tr('closeAria')}
-                data-i18n-aria="closeAria"
-                onClick={this.onWizardCloseX}
-              >
-                ✕
-              </button>
-            </div>
+        </ws-dialog>
+        {/* Setup wizard (Task 25): 3 steps above the splash (`z-index:40`,
+            Task 36), toggled imperatively via `open` + `renderWizard()`
+            (no @State); no Escape-/backdrop close. Step-2 source:
+            directory (only `canPickDirectory`) or zip (own input).
+            Task 43: `<ws-dialog>` — the header (✕ closes like
+            „Später"/„Fertig") lives in the component. */}
+        <ws-dialog
+          class="wizard-overlay"
+          data-wizard
+          data-variant="wizard"
+          dialogTitle={this.tr('wizardTitle')}
+          closable
+          on-dialog-close={this.closeWizard}
+        >
             <div class="wizard-step" data-wizard-step="1">
               <p class="wizard-text" data-i18n="wizardStep1Text">
                 {this.tr('wizardStep1Text')}
@@ -3225,37 +3174,21 @@ export class SchematicViewer {
                 </button>
               </div>
             </div>
-          </div>
-        </div>
+        </ws-dialog>
         {/* Settings window (Task 22, docs „Settings-Fenster (Task 22)"):
-            modal, toggled imperatively via `hidden` (no @State);
+            modal, toggled imperatively via `open` (no @State);
             "Close" button + Escape close, backdrop click
-            does **not** close (Task-20 decision). */}
-        <div class="settings-overlay" data-settings hidden>
-          <div
-            class="settings"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="settings-title"
-          >
-            {/* Task 28: header row = drag handle + ✕ (closes like the footer button). */}
-            <div
-              class="dialog-header"
-              onPointerDown={this.onDialogHeaderPointerDown}
-            >
-              <h2 class="settings-title" id="settings-title" data-i18n="settingsTitle">
-                {this.tr('settingsTitle')}
-              </h2>
-              <button
-                type="button"
-                class="dialog-close-x"
-                aria-label={this.tr('closeAria')}
-                data-i18n-aria="closeAria"
-                onClick={this.onSettingsClose}
-              >
-                ✕
-              </button>
-            </div>
+            does **not** close (Task-20 decision). Task 43: `<ws-dialog>`
+            — header (✕) + footer slot live in the component. */}
+        <ws-dialog
+          class="settings-overlay"
+          data-settings
+          data-variant="settings"
+          dialogTitle={this.tr('settingsTitle')}
+          closable
+          footer
+          on-dialog-close={this.onSettingsClose}
+        >
             <section class="settings-section">
               <h3 class="settings-section-title" data-i18n="settingsSection">
                 {this.tr('settingsSection')}
@@ -3324,7 +3257,7 @@ export class SchematicViewer {
                 <option value="en">{this.tr('languageEn')}</option>
               </select>
             </section>
-            <div class="settings-footer">
+            <div class="settings-footer" slot="footer">
               <ws-button
                 class="settings-close"
                 data-i18n="settingsClose"
@@ -3333,38 +3266,22 @@ export class SchematicViewer {
                 {this.tr('settingsClose')}
               </ws-button>
             </div>
-          </div>
-        </div>
+        </ws-dialog>
         {/* Library window (Task 27, File → „Bibliothek…"):
             title + status line, search field, list
             (rows `[data-library-row]`) and preview SVG; toggled imperatively
-            via `hidden` (no @State). Close via Escape + "Close";
-            backdrop click does not close (Task-20 decision). */}
-        <div class="library-overlay" data-library hidden>
-          <div
-            class="library-window"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="library-title"
-          >
-            {/* Task 28: header row = drag handle + ✕ (closes like the footer button). */}
-            <div
-              class="dialog-header"
-              onPointerDown={this.onDialogHeaderPointerDown}
-            >
-              <h2 class="library-title" id="library-title" data-i18n="libraryTitle">
-                {this.tr('libraryTitle')}
-              </h2>
-              <button
-                type="button"
-                class="dialog-close-x"
-                aria-label={this.tr('closeAria')}
-                data-i18n-aria="closeAria"
-                onClick={this.onLibraryClose}
-              >
-                ✕
-              </button>
-            </div>
+            via `open` (no @State). Close via Escape + "Close";
+            backdrop click does not close (Task-20 decision). Task 43:
+            `<ws-dialog>` — header (✕) lives in the component; the footer
+            stays in the default slot (grid item of the library card). */}
+        <ws-dialog
+          class="library-overlay"
+          data-library
+          data-variant="library"
+          dialogTitle={this.tr('libraryTitle')}
+          closable
+          on-dialog-close={this.onLibraryClose}
+        >
             <p class="library-status" data-library-status></p>
             <input
               type="text"
@@ -3388,39 +3305,24 @@ export class SchematicViewer {
                 {this.tr('libraryClose')}
               </ws-button>
             </div>
-          </div>
-        </div>
+        </ws-dialog>
         {/* Export window (Task 36, Settings „Export…"): category
             rows (checkbox checked by default + label + counter) are
             built imperatively into `[data-export-list]`; Task-28
-            conventions (`.dialog-header` + drag + ✕, footer, Escape;
-            backdrop click does not close); lies above Settings (`z-40`). */}
-        <div class="export-overlay" data-export hidden>
-          <div
-            class="export-window"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="export-title"
-          >
-            <div
-              class="dialog-header"
-              onPointerDown={this.onDialogHeaderPointerDown}
-            >
-              <h2 class="export-title" id="export-title" data-i18n="exportTitle">
-                {this.tr('exportTitle')}
-              </h2>
-              <button
-                type="button"
-                class="dialog-close-x"
-                aria-label={this.tr('closeAria')}
-                data-i18n-aria="closeAria"
-                onClick={this.onExportCloseX}
-              >
-                ✕
-              </button>
-            </div>
+            conventions (header + drag + ✕, footer, Escape;
+            backdrop click does not close); lies above Settings (`z-40`).
+            Task 43: `<ws-dialog>` — header (✕) + footer slot. */}
+        <ws-dialog
+          class="export-overlay"
+          data-export
+          data-variant="export"
+          dialogTitle={this.tr('exportTitle')}
+          closable
+          footer
+          on-dialog-close={this.onExportClose}
+        >
             <ul class="export-list" data-export-list></ul>
-            <div class="export-footer">
+            <div class="export-footer" slot="footer">
               <ws-button
                 class="export-close"
                 data-i18n="exportClose"
@@ -3439,41 +3341,26 @@ export class SchematicViewer {
                 {this.tr('exportButton')}
               </ws-button>
             </div>
-          </div>
-        </div>
+        </ws-dialog>
         {/* Simulation dialog (Task 33, docs „Verhalten
             <schematic-viewer>" → „Simulations-Dialog"): opens with the
             run (running state: timer + bar), stays open at the end with
             the duration line + „OK" (2026-12-07, User-Request). Task-28
-            conventions (`.dialog-header` + drag + ✕, footer, Escape;
+            conventions (header + drag + ✕, footer, Escape;
             backdrop does not close). Content (warnings/errors) is built
-            imperatively into `[data-sim-body]`. */}
-        <div class="sim-overlay" data-sim hidden>
-          <div
-            class="sim-window"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="sim-title"
-          >
-            <div
-              class="dialog-header"
-              onPointerDown={this.onDialogHeaderPointerDown}
-            >
-              <h2 class="sim-title" id="sim-title" data-i18n="simTitle">
-                {this.tr('simTitle')}
-              </h2>
-              <button
-                type="button"
-                class="dialog-close-x"
-                aria-label={this.tr('closeAria')}
-                data-i18n-aria="closeAria"
-                onClick={this.onSimClose}
-              >
-                ✕
-              </button>
-            </div>
+            imperatively into `[data-sim-body]`. Task 43: `<ws-dialog>` —
+            header (✕) + footer slot. */}
+        <ws-dialog
+          class="sim-overlay"
+          data-sim
+          data-variant="sim"
+          dialogTitle={this.tr('simTitle')}
+          closable
+          footer
+          on-dialog-close={this.onSimClose}
+        >
             <div class="sim-body" data-sim-body></div>
-            <div class="sim-footer">
+            <div class="sim-footer" slot="footer">
               <ws-button
                 class="sim-close"
                 data-sim-ok
@@ -3484,34 +3371,23 @@ export class SchematicViewer {
                 {this.tr('simOk')}
               </ws-button>
             </div>
-          </div>
-        </div>
+        </ws-dialog>
         {/* Info window (Task 22, Help → „Info"): small window with
-            project info; "Close" button + Escape close. */}
-        <div class="info-overlay" data-info hidden>
-          <div class="info" role="dialog" aria-modal="true" aria-labelledby="info-title">
-            {/* Task 28: header row = drag handle + ✕ (closes like the footer button). */}
-            <div
-              class="dialog-header"
-              onPointerDown={this.onDialogHeaderPointerDown}
-            >
-              <h2 class="info-title" id="info-title" data-i18n="infoTitle">
-                {this.tr('infoTitle')}
-              </h2>
-              <button
-                type="button"
-                class="dialog-close-x"
-                aria-label={this.tr('closeAria')}
-                data-i18n-aria="closeAria"
-                onClick={this.onInfoClose}
-              >
-                ✕
-              </button>
-            </div>
+            project info; "Close" button + Escape close. Task 43:
+            `<ws-dialog>` — header (✕) + footer slot. */}
+        <ws-dialog
+          class="info-overlay"
+          data-info
+          data-variant="info"
+          dialogTitle={this.tr('infoTitle')}
+          closable
+          footer
+          on-dialog-close={this.onInfoClose}
+        >
             <p class="info-text" data-i18n="infoText">
               {this.tr('infoText')}
             </p>
-            <div class="info-footer">
+            <div class="info-footer" slot="footer">
               <ws-button
                 class="info-close"
                 data-i18n="infoClose"
@@ -3520,8 +3396,7 @@ export class SchematicViewer {
                 {this.tr('infoClose')}
               </ws-button>
             </div>
-          </div>
-        </div>
+        </ws-dialog>
       </div>
     );
   }

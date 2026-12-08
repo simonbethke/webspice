@@ -60,6 +60,53 @@ export namespace Components {
          */
         "variant": 'primary' | 'secondary';
     }
+    /**
+     * Task 43 (docs „Dialog component (Task 43)"): reusable dialog — the
+     * presentation and interaction of the viewer dialogs (card, header, ✕,
+     * drag, footer). The consumer (the viewer) keeps the state: which dialog
+     * is open, the Escape chain, and the close handlers. The host element is
+     * the overlay (absolute, centered, backdrop); the card lives in the
+     * shadow root.
+     */
+    interface WsDialog {
+        /**
+          * Render the ✕ close button; clicking it fires `dialog-close`.
+          * @default false
+         */
+        "closable": boolean;
+        /**
+          * aria-label of the ✕ button, resolved by the consumer (i18n `closeAria`: „Schließen"/„Close").
+         */
+        "closeLabel"?: string;
+        /**
+          * Header title, already resolved by the consumer (set imperatively on language change; the host carries no `data-i18n`). Named `dialogTitle` (attribute `dialog-title`, not `title`) on purpose: a native `HTMLElement.prototype.title` collision would break imperative prop updates.
+         */
+        "dialogTitle"?: string;
+        /**
+          * Header drag enabled (Task 28).
+          * @default true
+         */
+        "draggable": boolean;
+        /**
+          * Consumer permission gate for the Escape key: while `open && escapeClose` an Escape keydown fires `dialog-close`. The viewer syncs this flag to the topmost dialog of the Escape chain; dialogs outside the chain (splash, wizard) never set it.
+          * @default false
+         */
+        "escapeClose": boolean;
+        /**
+          * Render the footer container and show the `footer` slot.
+          * @default false
+         */
+        "footer": boolean;
+        /**
+          * Sets `aria-labelledby` on the card directly instead of the internal header id (splash: the label is the hero heading in the default slot).
+         */
+        "labelledby"?: string;
+        /**
+          * Dialog visible — reflected as the host attribute `open`; the host is `display:none` while closed (replaces the old `overlay.hidden`).
+          * @default false
+         */
+        "open": boolean;
+    }
 }
 declare global {
     /**
@@ -109,10 +156,25 @@ declare global {
         prototype: HTMLWsButtonElement;
         new (): HTMLWsButtonElement;
     };
+    /**
+     * Task 43 (docs „Dialog component (Task 43)"): reusable dialog — the
+     * presentation and interaction of the viewer dialogs (card, header, ✕,
+     * drag, footer). The consumer (the viewer) keeps the state: which dialog
+     * is open, the Escape chain, and the close handlers. The host element is
+     * the overlay (absolute, centered, backdrop); the card lives in the
+     * shadow root.
+     */
+    interface HTMLWsDialogElement extends Components.WsDialog, HTMLStencilElement {
+    }
+    var HTMLWsDialogElement: {
+        prototype: HTMLWsDialogElement;
+        new (): HTMLWsDialogElement;
+    };
     interface HTMLElementTagNameMap {
         "app-root": HTMLAppRootElement;
         "schematic-viewer": HTMLSchematicViewerElement;
         "ws-button": HTMLWsButtonElement;
+        "ws-dialog": HTMLWsDialogElement;
     }
 }
 declare namespace LocalJSX {
@@ -166,6 +228,53 @@ declare namespace LocalJSX {
          */
         "variant"?: 'primary' | 'secondary';
     }
+    /**
+     * Task 43 (docs „Dialog component (Task 43)"): reusable dialog — the
+     * presentation and interaction of the viewer dialogs (card, header, ✕,
+     * drag, footer). The consumer (the viewer) keeps the state: which dialog
+     * is open, the Escape chain, and the close handlers. The host element is
+     * the overlay (absolute, centered, backdrop); the card lives in the
+     * shadow root.
+     */
+    interface WsDialog {
+        /**
+          * Render the ✕ close button; clicking it fires `dialog-close`.
+          * @default false
+         */
+        "closable"?: boolean;
+        /**
+          * aria-label of the ✕ button, resolved by the consumer (i18n `closeAria`: „Schließen"/„Close").
+         */
+        "closeLabel"?: string;
+        /**
+          * Header title, already resolved by the consumer (set imperatively on language change; the host carries no `data-i18n`). Named `dialogTitle` (attribute `dialog-title`, not `title`) on purpose: a native `HTMLElement.prototype.title` collision would break imperative prop updates.
+         */
+        "dialogTitle"?: string;
+        /**
+          * Header drag enabled (Task 28).
+          * @default true
+         */
+        "draggable"?: boolean;
+        /**
+          * Consumer permission gate for the Escape key: while `open && escapeClose` an Escape keydown fires `dialog-close`. The viewer syncs this flag to the topmost dialog of the Escape chain; dialogs outside the chain (splash, wizard) never set it.
+          * @default false
+         */
+        "escapeClose"?: boolean;
+        /**
+          * Render the footer container and show the `footer` slot.
+          * @default false
+         */
+        "footer"?: boolean;
+        /**
+          * Sets `aria-labelledby` on the card directly instead of the internal header id (splash: the label is the hero heading in the default slot).
+         */
+        "labelledby"?: string;
+        /**
+          * Dialog visible — reflected as the host attribute `open`; the host is `display:none` while closed (replaces the old `overlay.hidden`).
+          * @default false
+         */
+        "open"?: boolean;
+    }
 
     interface WsButtonAttributes {
         "variant": 'primary' | 'secondary';
@@ -173,11 +282,22 @@ declare namespace LocalJSX {
         "title": string;
         "type": 'button' | 'submit';
     }
+    interface WsDialogAttributes {
+        "open": boolean;
+        "dialogTitle": string;
+        "draggable": boolean;
+        "closable": boolean;
+        "escapeClose": boolean;
+        "footer": boolean;
+        "closeLabel": string;
+        "labelledby": string;
+    }
 
     interface IntrinsicElements {
         "app-root": AppRoot;
         "schematic-viewer": SchematicViewer;
         "ws-button": Omit<WsButton, keyof WsButtonAttributes> & { [K in keyof WsButton & keyof WsButtonAttributes]?: WsButton[K] } & { [K in keyof WsButton & keyof WsButtonAttributes as `attr:${K}`]?: WsButtonAttributes[K] } & { [K in keyof WsButton & keyof WsButtonAttributes as `prop:${K}`]?: WsButton[K] };
+        "ws-dialog": Omit<WsDialog, keyof WsDialogAttributes> & { [K in keyof WsDialog & keyof WsDialogAttributes]?: WsDialog[K] } & { [K in keyof WsDialog & keyof WsDialogAttributes as `attr:${K}`]?: WsDialogAttributes[K] } & { [K in keyof WsDialog & keyof WsDialogAttributes as `prop:${K}`]?: WsDialog[K] };
     }
 }
 export { LocalJSX as JSX };
@@ -212,6 +332,15 @@ declare module "@stencil/core" {
              * (deduplicated from the viewer CSS).
              */
             "ws-button": LocalJSX.IntrinsicElements["ws-button"] & JSXBase.HTMLAttributes<HTMLWsButtonElement>;
+            /**
+             * Task 43 (docs „Dialog component (Task 43)"): reusable dialog — the
+             * presentation and interaction of the viewer dialogs (card, header, ✕,
+             * drag, footer). The consumer (the viewer) keeps the state: which dialog
+             * is open, the Escape chain, and the close handlers. The host element is
+             * the overlay (absolute, centered, backdrop); the card lives in the
+             * shadow root.
+             */
+            "ws-dialog": LocalJSX.IntrinsicElements["ws-dialog"] & JSXBase.HTMLAttributes<HTMLWsDialogElement>;
         }
     }
 }

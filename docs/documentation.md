@@ -1126,6 +1126,10 @@ web/
         │   ├── ws-button.tsx          # <ws-button>: shadow-DOM button — variants primary/secondary, label via slot, props disabled/title/type, focus() forwarding, programmatic-click guard while disabled
         │   ├── ws-button.css          # base + variant styles (deduplicated from the viewer CSS)
         │   └── ws-button.spec.ts      # unit tests (variant classes, disabled, title, slot text, click guard, focus)
+        ├── ws-dialog/                  # Task 43: reusable dialog component (section "Dialog component (Task 43)")
+        │   ├── ws-dialog.tsx          # <ws-dialog>: shadow-DOM dialog — card/header/✕/drag/footer, props open/dialogTitle/draggable/closable/escapeClose/footer/closeLabel/labelledby, event dialog-close
+        │   ├── ws-dialog.css          # shared card/header/✕ styles (deduplicated from the viewer CSS)
+        │   └── ws-dialog.spec.ts      # unit tests (open/close, ✕, escape gate, drag start/clamp/reset, slots)
         └── schematic-viewer/
             ├── schematic-viewer.tsx   # Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar File/Edit/View/Simulation/Help + simulation dialog (Task 33) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel, pan/zoom (free drag, Task 19; 2-finger pinch, Task 21)
             ├── schematic-viewer.css
@@ -1166,14 +1170,88 @@ that replaces the standard-look `<button>` elements of `<schematic-viewer>`.
   (clicks on a disabled inner button never dispatch anyway).
 - **Events**: clicks bubble from the inner button to the host (retargeted);
   all handlers stay in the viewer.
-- **Exceptions — 24 raw `<button>` remain** (documented, see task log):
+- **Exceptions — 18 raw `<button>` remain** (documented, see task log):
   the 5 menu titles + 10 menu items (custom menu styling: full-width rows,
-  hover highlight, `font-family: inherit`), the 3 skip links („Später" —
-  link look: no surface, underlined), and the 6 `.dialog-close-x` ✕ buttons
-  (24×24 icon button; `onDialogHeaderPointerDown` uses
-  `target.closest('button')` to keep ✕ clicks out of the dialog drag).
-  v1 has only the primary/secondary variants; the dialog/menu reworks
-  (Tasks 43/44) will revisit them.
+  hover highlight, `font-family: inherit`) and the 3 skip links („Später" —
+  link look: no surface, underlined). The 6 `.dialog-close-x` ✕ buttons were
+  replaced by `<ws-dialog closable>` (Task 43).
+  v1 has only the primary/secondary variants; the menu rework
+  (Task 44) will revisit the menu buttons.
+
+### Dialog component (Task 43): `<ws-dialog>`
+Reusable Stencil dialog component (`web/src/components/core/ws-dialog/`,
+`shadow: true`) — presentation and interaction of the viewer dialogs (card,
+header, ✕, drag, footer). The viewer keeps the state: which dialog is open,
+the Escape chain, and the close handlers.
+
+- **Props**:
+  - `open: boolean` (default `false`, reflected as the host attribute `open`) —
+    the host is `display:none` while closed (replaces the old
+    `overlay.hidden` toggling).
+  - `dialogTitle?: string` (attribute `dialog-title`) — header title, already
+    resolved by the viewer (`applyLanguage()` sets the prop imperatively; the
+    dialog host carries no `data-i18n`, which would destroy the slotted
+    content). Named `dialogTitle` on purpose: a prop called `title` would
+    collide with the native `HTMLElement.prototype.title`.
+  - `draggable?: boolean` (default `true`) — header drag enabled.
+  - `closable?: boolean` (default `false`) — render the ✕ close button;
+    clicking it fires `dialog-close`.
+  - `escapeClose?: boolean` — viewer permission gate for the Escape key: while
+    `open && escapeClose`, an Escape keydown fires `dialog-close`. The viewer
+    syncs this flag to the topmost open dialog of the Escape chain
+    (Simulation → Export → Bibliothek → Settings → Info); dialogs outside the
+    chain (splash, wizard) never set it.
+  - `footer?: boolean` (default `false`) — render the footer container and show
+    the `footer` slot.
+  - `closeLabel?: string` — aria-label of the ✕ button, resolved by the viewer
+    (i18n `closeAria`: „Schließen"/„Close").
+  - `labelledby?: string` — sets `aria-labelledby` on the card directly instead
+    of the internal header id (used by the splash, whose label is the hero
+    heading inside the default slot).
+- **Slots**: default slot = dialog body (projected children become direct
+  grid/flex items of the card via `display: contents` — the library grid spans
+  and the wizard step layout keep working); `footer` slot = action row (used
+  together with `footer`).
+- **Event**: `dialog-close` (bubbles, composed) — fired by the ✕ button and by
+  a consumed Escape keydown; the viewer maps it to the dialog's close handler.
+  Backdrop clicks never close a dialog (Task 20).
+- **Header (Task 28, moved here)**: `dialogTitle` renders in `.dialog-header`
+  (plain div, as before); the card is `role="dialog" aria-modal="true"` and
+  labelled by the header via an internal id (`aria-labelledby`).
+- **Drag (Task 28, moved here)**: pointerdown on the header (primary button,
+  not on a button inside the header) starts the drag; window-level
+  `pointermove` offsets the card (`transform: translate3d(x, y, 0)`,
+  `.is-dragging` — cursor `grabbing`, ✕ `pointer-events:none`);
+  `pointerup`/`pointercancel` ends it (offset preserved; a second drag
+  continues from it). Clamped to the overlay:
+  `max(0, (host.clientWidth − card.clientWidth) / 2)` (analogous for height).
+  The drag state lives in the component (one offset per instance);
+  `@Watch('open')` resets the offset when the dialog closes, so every close
+  path (✕, footer button, Escape chain) re-centres. Pointer events are handled
+  on window (no pointer capture needed; jsdom-testable).
+- **Escape chain (stays in the viewer)**: the viewer registers its document
+  keydown listener in `componentWillLoad()` — before the dialog hosts exist —
+  so its handler runs before the dialog listeners on the same dispatch. If a
+  chain dialog is open it leaves the menus alone (the topmost open dialog has
+  `escapeClose = true` and fires `dialog-close`); otherwise it closes the
+  menus. Menus and dialogs never react to the same Escape.
+- **Per-dialog styling**: the component ships the shared card/header/✕ styles
+  (`ws-dialog.css`: card background `#1E1B17`, border `#332E27`, radius 8px,
+  shadow, padding `16px 20px 12px`) plus the per-dialog card variants keyed
+  by the host attribute `data-variant` (`settings` 440, `info` 380,
+  `library` 720 + grid, `export`/`sim` 420, `wizard` 480 + 3:2 aspect,
+  `splash` 720 + radius 12 + padding 0 + overflow hidden — the card lives in
+  the component shadow root, so the viewer cannot style it directly).
+  Host-level styles (z-index: splash 10, settings/info 30, others 40; the
+  opaque splash background `#141210`) stay in `schematic-viewer.css` and
+  target the host via its classes (`ws-dialog.splash-overlay { … }` —
+  element+class specificity beats the component's `:host` rules).
+- **Splash**: the splash overlay is a `ws-dialog` without header, ✕, and footer
+  (only `open`); its ARIA contract (Task 26: `role="dialog"` +
+  `aria-labelledby` pointing at the internal hero heading) is kept by the
+  viewer via the `labelledby` prop.
+- The component is presentation-only: no state, no i18n, no schematic logic.
+  Used by `<schematic-viewer>` only.
 
 ### Behavior of `<schematic-viewer>`
 - **Menu bar (Task 22, Task 33)** instead of a toolbar:
@@ -1230,25 +1308,15 @@ that replaces the standard-look `<button>` elements of `<schematic-viewer>`.
     current state (schematic loaded → full parse status from
     stored `lastFile`, otherwise `libraryTail() + resolutionTail()`);
     on language change it is re-formed.
-- **Dialog header (Task 28, shared)**: the settings, library,
-  info, and wizard windows carry a common header row
-  (`.dialog-header`): title on the left, ✕ button
-  (`<button class="dialog-close-x" aria-label="Schließen">`) on the right — the
-  ✕ closes via the same path as the „Schließen" button in the footer
-  (which remains). The header row is the **drag handle**
-  (`cursor:grab`, `touch-action:none`): `pointerdown` (primary button,
-  **not** on the ✕ button) starts the drag; window-level
-  `pointermove` moves the card via `transform: translate3d(x, y, 0)`
-  (offset per card, imperative, no `@State`; while dragging
-  `.is-dragging` — cursor `grabbing`, ✕ `pointer-events:none`),
-  `pointerup`/`pointercancel` ends the drag (the offset is preserved;
-  a second drag continues from it). The card is clamped to the overlay:
-  maximum offset =
-  `max(0, (overlay.clientWidth − card.clientWidth) / 2)` (analogous for height).
-  On close (all paths) the offset is reset → the next
-  opening is centered. The **splash** (Task 25) remains **fixed and centered** —
-  no `.dialog-header`, no ✕, no drag.
-- **Settings window (Task 22, Task 27, Task 28, Task 29)**: modal overlay (`.settings-overlay`)
+- **Dialog header / drag (Task 28, Task 43)**: header row, ✕ button and drag
+  now live in `<ws-dialog>` (see "Dialog component (Task 43)"). The viewer only
+  sets `open` (replaces `overlay.hidden`), passes `dialogTitle`/`closeLabel` via
+  `applyLanguage()`, syncs `escapeClose` to the topmost chain dialog
+  (`syncEscapeTargets()`, after every open/close), and handles `dialog-close`
+  with the dialog's close handler. The **splash** (Task 25) remains **fixed and
+  centered** — no header, no ✕, no drag.
+- **Settings window (Task 22, Task 27, Task 28, Task 29)**: modal dialog
+  (`<ws-dialog class="settings-overlay">`, Task 43)
   with one section **„Bibliothek"** — status line
   (`Bibliothek: <source> · <n> Symbole` including the import date or
   `keine Symbol-Bibliothek` + import date, if available; Task 32:
@@ -1276,8 +1344,8 @@ that replaces the standard-look `<button>` elements of `<schematic-viewer>`.
   "Language / i18n (Task 31)"). Close via
   ✕ (header, Task 28), button, **or** Escape; **backdrop click does not close**
   (Task-20 decision).
-- **Library window (Task 27, `.library-overlay` /
-  `[data-library]`)**: modal window with the same conventions as the
+- **Library window (Task 27, `<ws-dialog class="library-overlay">` /
+  `[data-library]`, Task 43)**: modal window with the same conventions as the
   settings window (Task 22): close via Escape,
    ✕ (header, Task 28) + „Schließen" button; **backdrop click does not close** (Task-20
    decision); A11y `role="dialog"` pattern as for settings; theme per
@@ -1304,10 +1372,10 @@ that replaces the standard-look `<button>` elements of `<schematic-viewer>`.
    adds the simulation dialog as the topmost window,
    Task 36 adds the export window above settings):
    Simulation → Export → Bibliothek → Settings → Info → menus.
-- **Simulation dialog (Task 33, `.sim-overlay` /
-  `data-sim`; since 2026-12-07 with timer + duration, user request)**:
+- **Simulation dialog (Task 33, `<ws-dialog class="sim-overlay">` /
+  `data-sim`, Task 43; since 2026-12-07 with timer + duration, user request)**:
   modal dialog window per the Task-28 conventions
-  (`.dialog-header` + drag + ✕, footer, Escape, theme Task 26;
+  (header + drag + ✕, footer, Escape, theme Task 26 —
   `role="dialog"`, A11y pattern like settings; **backdrop click
   does not close**). The simulation menu item starts the `.op` run
   and opens the dialog in the **running state** (busy text +
@@ -1454,8 +1522,8 @@ that replaces the standard-look `<button>` elements of `<schematic-viewer>`.
 - **Splash card** (≈ 5:4, width `min(720px,100%)` — 720 px on a wide
   viewport, 100 % in narrow views, Task 26), centered over the
   **entire** `.viewer` (including menu bar + status line),
-   **fixed** (Task 28: no `.dialog-header`, no ✕, no drag —
-   see "Behavior" → "Dialog header"),
+   **fixed** (Task 28: no header, no ✕, no drag —
+   see "Dialog component (Task 43)"),
    **dark theme** (Task 26, see "Theme" below):
   - **Upper image strip** ("hero", `aspect-ratio: 2/1` ≈ the upper
     60–70%): `splash/splash.png` (1600×800 px, 2:1), `object-fit:cover`,
@@ -1486,9 +1554,9 @@ that replaces the standard-look `<button>` elements of `<schematic-viewer>`.
   `min(480px, 100%)`, `min-height: 320px`, footer at the card bottom;
   buttons **flat** — 1 px normal border, `border-radius: 6px`,
   no UA-3D look; user request 2026-11-29; Task 28:
-   header row `.dialog-header` with ✕ button at top right — closes
+   header row with ✕ button at top right — closes
    via `closeWizard()` like „Später"/„Fertig" — and drag via the
-   header row, see "Behavior" → "Dialog header"):
+   header row (both in `<ws-dialog>`, Task 43, see "Dialog component"):
   - **Step 1 — welcome/explanation:** short description (which
     files: `.asy` catalog; directory or zip file; the import
     **adds to** the existing library (merge) — symbols and
@@ -1810,9 +1878,9 @@ uncaught exception.
 - **Export (Task 36: export window with categories)**:
   Settings button „Export…" (Task 27, renamed in Task 29; **disabled**
   only with 0 symbols **and** 0 models, Task 32) opens, instead of the
-  direct download, the **export window** `.export-overlay` /
-  `[data-export]` (Task-28 conventions: `.dialog-header` + ✕ +
-  drag, footer, Escape, theme; **backdrop click does not close**;
+  direct download, the **export window** (`<ws-dialog
+  class="export-overlay">` / `[data-export]`, Task 43; Task-28
+  conventions: header + ✕ + drag, footer, Escape, theme; **backdrop click does not close**;
   `role="dialog"` a11y pattern like settings; sits **above** the
   settings window, `z-index:40`; Escape chain see "Behavior of
   `<schematic-viewer>`" → library window). Content: one line per
@@ -2440,6 +2508,24 @@ Publishing the build output `web/www/` via GitHub Pages
    (rgspice order), „OK" button visible, no error block
    (DOM-verified). Note: screenshot not visually verifiable
    (no image input), verification via DOM state
+- `web/screenshots/task43-settings.png` — Task 43 (`<ws-dialog>`):
+    Settings dialog rendered by the new shared component (host overlay
+    + shadow card): DOM-verified in the browser — `open` reflected on
+    the host, header `.dialog-title` „Einstellungen", ✕
+    `.dialog-close-x` (`aria-label="Schließen"`), card `role="dialog"`
+    + `aria-labelledby="ws-dialog-title"`, footer slot with the five
+    `<ws-button>`s incl. „Schließen"; ✕ click closes the dialog
+    (`open` → false, browser-verified). Note: screenshot not visually
+    verifiable (no image input), verification via DOM state
+- `web/screenshots/task43-simulation.png` — Task 43: simulation dialog
+    after a successful `.op` run (minimal circuit `V1` 5 V + `.op`,
+    session symbol `voltage`): header „.op-Analyse" + ✕, duration
+    `0,0 s`, „Operating Point" section (`V(1): 5 voltage`,
+    `V(0): 0 voltage`, `I(V1): 0 device_current`), „OK" button;
+    Escape chain browser-verified: with the sim dialog open (topmost
+    of the chain), Escape fires `dialog-close` and closes it
+    (`open` → false). Note: screenshot not visually verifiable
+    (no image input), verification via DOM state
 
 ### Limitations
 - `.asy`: no `SYMKEY`-/parameter binding (window slots are all
@@ -2955,26 +3041,28 @@ tolerance + corpus coverage:
   `WL-SIRW.asy`: `InstName` `D` at (17, −44), `SpiceModel` **not**
   visible) with a minimal instancing `.asc`; screenshot(s) in
   `web/screenshots/`, see "Evidence (GUI acceptance)".
-**From Task 28 (dialog header: drag + ✕, `schematic-viewer.spec.ts`):**
+**From Task 28 (dialog header: drag + ✕; since Task 43 these tests live in
+`ws-dialog.spec.ts` at component level, `schematic-viewer.spec.ts` keeps the
+integration parts — ✕/footer close paths per dialog, splash without header):**
 - All 4 dialogs (settings, library, info, wizard) have a
   `.dialog-header` (title + `.dialog-close-x` with
-  `aria-label="Schließen"`); the footer „Schließen" button remains
-  present.
-- ✕ closes every window (same path as the footer button);
-  wizard ✕ → wizard hidden, **splash stays open** (Task-26
+  `aria-label` = `closeLabel`, „Schließen"); the footer „Schließen" button
+  remains present.
+- ✕ closes every window (fires `dialog-close` → same path as the footer
+  button); wizard ✕ → wizard hidden, **splash stays open** (Task-26
   semantics).
 - Drag: `pointerdown` (button 0) on the `.dialog-header` +
   `pointermove` on window → `transform: translate3d(…)` on the
   card (offset = pointer delta); clamp to the overlay bounds
-  (`max(0, (overlay − card) / 2)` per axis); `pointerup` ends
+  (`max(0, (host − card) / 2)` per axis); `pointerup` ends
   (offset remains); a second drag continues from the current offset.
 - `pointerdown` on the ✕ button or a non-primary button (1)
   start **no** drag.
 - `pointercancel` ends the drag (`.is-dragging` removed,
   transform stays stable).
-- Offset reset on close (all paths): reopen → no transform
-  (centered).
-- Splash: **no** `.dialog-header`, **no** `.dialog-close-x`
+- Offset reset on close (all paths, via `@Watch('open')`): reopen → no
+  transform (centered).
+- Splash: **no** header, **no** `.dialog-close-x`
   (fixed centered).
 
 **From Task 29 (settings „Bibliothek" section cleaned up,
@@ -3490,10 +3578,75 @@ max. 75 % Höhe"):**
   the host (`wizard-primary` class check, `[data-wizard-start]`,
   `[data-export-run]`, `[data-library-export]`, `[data-sim-ok]`,
   `[data-splash-setup]`, `[data-splash] .splash-primary`); the raw
-  exceptions (menu titles/items, skip links, `.dialog-close-x`) are
-  unaffected.
+  exceptions (menu titles/items, skip links) are unaffected.
+
+**From Task 43 (`ws-dialog`, `ws-dialog.spec.ts`):**
+- Open/close: `open` prop reflects as the host attribute; host `display:none`
+  while closed; card `role="dialog" aria-modal="true"`; `dialogTitle` renders in
+  `.dialog-header` and the card is labelled by it (`aria-labelledby`).
+- ✕: rendered only with `closable`; `aria-label` = `closeLabel`; click fires
+  `dialog-close`.
+- Escape: keydown fires `dialog-close` only while `open && escapeClose`;
+  otherwise nothing (viewer chain gate).
+- Drag: `pointerdown` on `.dialog-header` (button 0, not on a button) →
+  `pointermove` on window sets `transform: translate3d(…)` +
+  `.is-dragging`; clamp `max(0, (host − card) / 2)` per axis; `pointerup`
+  ends (offset kept); second drag continues; ✕/non-primary button start no
+  drag; `pointercancel` ends; closing (`open` → false) resets the offset
+  (reopen → no transform).
+- `draggable=false` → header pointerdown starts no drag.
+- Slots: default slot content and `footer` slot render inside the card
+  (`display: contents` on the slot wrappers).
+- Viewer spec (integration): all 7 overlays are `<ws-dialog>` hosts;
+  `dialog-close` maps to the right close handler per dialog; Escape chain
+  unchanged (Simulation → Export → Bibliothek → Settings → Info → menus;
+  wizard/splash never receive `escapeClose`); backdrop click closes nothing;
+  wizard ✕ leaves the splash open; `applyLanguage()` updates dialog
+  `dialogTitle`/`closeLabel` props. The language-switch test awaits
+  `page.waitForChanges()` after the select change (not the plain `flush()`):
+  the dialog titles live on the `ws-dialog` children and their re-render is
+  queued via `requestAnimationFrame`, which the jsdom `setTimeout` flush does
+  not drain.
 
 ### Changelog
+- 2026-12-08 - Task 43 (`ws-dialog`): new reusable Stencil dialog component
+    (`web/src/components/core/ws-dialog/`, `shadow: true`; presentation +
+    interaction only — the viewer keeps state: which dialog is open, Escape
+    chain, close handlers). Props: `open` (reflected host attribute; host
+    `display:none` while closed, replaces `overlay.hidden`), `dialogTitle`
+    (attribute `dialog-title`; named so, not `title`, to avoid the native
+    `HTMLElement.prototype.title` collision),
+    `draggable` (default true), `closable` (✕ button), `escapeClose` (viewer
+    gate: Escape fires `dialog-close` only while `open && escapeClose`),
+    `footer` (footer container + `footer` slot), `closeLabel` (✕ aria-label),
+    `labelledby` (splash ARIA pass-through). Event `dialog-close` (✕ +
+    consumed Escape). Header (`.dialog-header`), ✕ (`.dialog-close-x`) and
+    drag (Task 28) move from `<schematic-viewer>` into the component: one
+    offset per instance, window-level pointermove/up/cancel, clamp
+    `max(0, (host − card) / 2)`, `@Watch('open')` resets the offset on close
+    (all close paths re-center). Shared card/header/✕ styles + per-dialog
+    card variants (`data-variant` host attribute) move to `ws-dialog.css`;
+    host-level styles (z-index, opaque splash background) stay in
+    `schematic-viewer.css`. All 7 viewer overlays migrate
+    (settings, export, info, library, simulation, splash, wizard) to
+    `<ws-dialog>` hosts (classes/`data-*` kept); the viewer registers the
+    Escape-chain keydown listener in `componentWillLoad()` (before the dialog
+    hosts exist, so its handler runs first on the same dispatch) and syncs
+    `escapeClose` to the topmost chain dialog (`syncEscapeTargets()`);
+    `applyLanguage()` sets dialog `dialogTitle`/`closeLabel` imperatively (no
+    `data-i18n` on dialog hosts).
+    Removed from the viewer: drag code (`dialogOffsets`/`dialogDrag`,
+    `onDialogHeaderPointerDown` etc.), `onWizardCloseX`/`onExportCloseX`,
+    duplicated header/✕ markup. 18 raw `<button>` remain (menu titles/items,
+    skip links). Tests: new `ws-dialog.spec.ts` (open/close, ✕, escape gate,
+    drag start/clamp/reset, slots); Task-28 drag/✕ tests move there; viewer
+    spec keeps the integration parts (close paths, Escape chain, splash ARIA).
+    The viewer's language-switch test now awaits `page.waitForChanges()` after
+    the select change: dialog titles live on the `ws-dialog` children and
+    update reactively (re-render queued via `requestAnimationFrame`), which
+    the plain jsdom `setTimeout` flush does not drain.
+    GUI evidence: screenshots in `web/screenshots/` (see "Evidence (GUI
+    acceptance)").
 - 2026-12-08 - Task 42 (`ws-button`): new reusable Stencil button component
     (`web/src/components/core/ws-button/`, `shadow: true`; variants
     primary/secondary via `btn-primary`/`btn-secondary`, label via `<slot>`,

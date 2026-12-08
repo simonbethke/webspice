@@ -65,6 +65,7 @@ import {
 import * as wasmApi from '../../../wasm';
 import { SchematicViewer } from './schematic-viewer';
 import { WsButton } from '../ws-button/ws-button';
+import { WsDialog } from '../ws-dialog/ws-dialog';
 
 /** State + private handlers of <schematic-viewer> (Task 17/19/21). */
 interface Viewer {
@@ -90,6 +91,8 @@ interface Viewer {
   ast: Schematic | null;
   symbols: Map<string, AsySymbol>;
   resolution: () => { resolved: number; total: number };
+  /** Task 43: opens the library window (IDB reload + open + escape sync). */
+  openLibrary: () => Promise<void>;
 }
 
 /** Type `rootInstance` as the viewer state (no `any`). */
@@ -123,7 +126,7 @@ function pointer(opts: {
 
 async function page(): Promise<SpecPage> {
   return newSpecPage({
-    components: [SchematicViewer, WsButton],
+    components: [SchematicViewer, WsButton, WsDialog],
     html: `<schematic-viewer></schematic-viewer>`,
   });
 }
@@ -942,9 +945,13 @@ function shadowOf(p: SpecPage): ShadowRoot {
   return p.root.shadowRoot!;
 }
 
+/** Overlay host (`<ws-dialog>`): DOM element plus the `open` prop the
+ *  tests read (the component reflects its visibility onto `open`). */
+type OverlayEl = HTMLElement & { open: boolean };
+
 /** Splash screen overlay (Task 25, `data-splash`). */
-function splashOf(p: SpecPage): HTMLElement {
-  return shadowOf(p).querySelector<HTMLElement>('[data-splash]')!;
+function splashOf(p: SpecPage): OverlayEl {
+  return shadowOf(p).querySelector<OverlayEl>('[data-splash]')!;
 }
 
 /** „Bibliothek einrichten" (Splash, Task 25, `[data-splash-setup]`). */
@@ -957,8 +964,8 @@ function setupBtnOf(p: SpecPage): HTMLButtonElement {
 }
 
 /** Setup wizard overlay (Task 25, `[data-wizard]`). */
-function wizardOf(p: SpecPage): HTMLElement {
-  const el = shadowOf(p).querySelector<HTMLElement>('[data-wizard]');
+function wizardOf(p: SpecPage): OverlayEl {
+  const el = shadowOf(p).querySelector<OverlayEl>('[data-wizard]');
   if (el === null) throw new Error('wizard overlay (`data-wizard`) not found');
   return el;
 }
@@ -1137,10 +1144,12 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     const splash = splashOf(p);
     // `showSplash()`: overlay is no longer `hidden` (Task 25: splash
     // shows at app start **always**, even with a preloaded DB).
-    expect(splash.hidden).toBe(false);
+    expect(splash.open).toBe(true);
     // A11y (docs „Start-Erlebnis (Task 25)"): `role="dialog"` +
-    // `aria-modal` + `aria-labelledby` on the app headline.
-    const card = splash.querySelector<HTMLElement>('.splash');
+    // `aria-modal` + `aria-labelledby` on the app headline (the card
+    // lives in the `<ws-dialog>` shadow root; `labelledby` points at
+    // the slotted hero heading).
+    const card = splash.shadowRoot!.querySelector<HTMLElement>('.card');
     expect(card !== null).toBe(true);
     if (card !== null) {
       expect(card.getAttribute('role')).toBe('dialog');
@@ -1168,10 +1177,10 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     // Setup wizard lies above the splash (step 1, „Weiter" primary):
     // imperatively via `hidden` + `renderWizard()` (no `@State`).
     const wizard = wizardOf(p);
-    expect(wizard.hidden).toBe(false);
-    expect(wizard.querySelector('.wizard')?.getAttribute('role')).toBe('dialog');
-    expect(wizard.querySelector('.wizard')?.getAttribute('aria-labelledby')).toBe('wizard-title');
-    expect(wizard.querySelector('.wizard-title')?.textContent?.trim()).toBe('Bibliothek einrichten');
+    expect(wizard.open).toBe(true);
+    expect(wizard.shadowRoot!.querySelector('.card')?.getAttribute('role')).toBe('dialog');
+    expect(wizard.shadowRoot!.querySelector('.card')?.getAttribute('aria-labelledby')).toBe('ws-dialog-title');
+    expect(wizard.shadowRoot!.querySelector('.dialog-title')?.textContent?.trim()).toBe('Bibliothek einrichten');
     expect(wizardStepOf(p, 1).hidden).toBe(false);
     expect(wizardStepOf(p, 2).hidden).toBe(true);
     expect(wizardStepOf(p, 3).hidden).toBe(true);
@@ -1182,15 +1191,15 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
   it('"Later" (splash footer) → Splash **and** Wizard `hidden`; no-file watermark visible; no IDB write access (test (b))', async () => {
     const p = await page();
     await flush();
-    expect(splashOf(p).hidden).toBe(false);
-    expect(wizardOf(p).hidden).toBe(false);
+    expect(splashOf(p).open).toBe(true);
+    expect(wizardOf(p).open).toBe(true);
     buttonIn(splashOf(p), 'Später').click();
     await flush();
     // "Later" ends the start experience: splash **and** wizard
     // close together (docs „Start-Erlebnis (Task 25)"), and the
     // no-file watermark comes up (no schematic loaded).
-    expect(splashOf(p).hidden).toBe(true);
-    expect(wizardOf(p).hidden).toBe(true);
+    expect(splashOf(p).open).toBe(false);
+    expect(wizardOf(p).open).toBe(false);
     expect(noFileOf(p).hidden).toBe(false);
     expect(noFileOf(p).textContent?.trim()).toBe('keine Datei geladen');
     // Status line + toolbar stay unchanged (viewer keeps working
@@ -1230,7 +1239,7 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     await flush();
     expect(wizardStepOf(p, 1).hidden).toBe(false);
     expect(wizardStepOf(p, 2).hidden).toBe(true);
-    expect(wizardOf(p).hidden).toBe(false);
+    expect(wizardOf(p).open).toBe(true);
   });
 
   it('directory pick → "Start import" → pending (Task 36: throbber inactive, bar only from the callback) ' +
@@ -1297,16 +1306,16 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     // **No auto-close** (Task 26; Task-25 `setTimeout` 1.2 s removed):
     // after > 1.2 s, splash **and** wizard (step 3) are still visible.
     await flush(1500);
-    expect(splashOf(p).hidden).toBe(false);
-    expect(wizardOf(p).hidden).toBe(false);
+    expect(splashOf(p).open).toBe(true);
+    expect(wizardOf(p).open).toBe(true);
     expect(step3.hidden).toBe(false);
     // „Fertig" closes **only** the wizard (splash stays visible);
     // watermark stays away (splash still open); „Bibliothek einrichten"
     // is hidden (`syncSetupButton`, `libraryMeta !== null`).
     if (fertig !== null) fertig.click();
     await flush();
-    expect(wizardOf(p).hidden).toBe(true);
-    expect(splashOf(p).hidden).toBe(false);
+    expect(wizardOf(p).open).toBe(false);
+    expect(splashOf(p).open).toBe(true);
     expect(setupBtnOf(p).hidden).toBe(true);
     expect(noFileOf(p).hidden).toBe(true);
     expect(statusOf(p).textContent).toBe('Bibliothek: mylib · 2 Symbole');
@@ -1360,7 +1369,7 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     expect(fertig !== null).toBe(true);
     if (fertig !== null) fertig.click();
     await flush();
-    expect(wizardOf(p).hidden).toBe(true);
+    expect(wizardOf(p).open).toBe(false);
     expect(statusOf(p).textContent).toBe('Bibliothek: mylib · 1 Symbole · 1 Modelle');
     // IDB: symbol + model (key lowercased incl. extension, Raw verbatim).
     const load = await loadLibrary();
@@ -1420,8 +1429,8 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     expect(wizardFootOkOf(p).hidden).toBe(true);
     expect(errorPanelOf(p).hidden).toBe(false);
     expect(errorPanelOf(p).textContent).toMatch(/defekte Zip-Datei/);
-    expect(splashOf(p).hidden).toBe(false);
-    expect(wizardOf(p).hidden).toBe(false);
+    expect(splashOf(p).open).toBe(true);
+    expect(wizardOf(p).open).toBe(true);
     // The library stays in its initial state (no partial state).
     const load = await loadLibrary();
     expect(load.meta).toBeNull();
@@ -1497,13 +1506,13 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     // **No auto-close** (Task 26): after > 1.2 s, splash **and**
     // wizard (step 3) are still visible.
     await flush(1500);
-    expect(splashOf(p).hidden).toBe(false);
-    expect(wizardOf(p).hidden).toBe(false);
+    expect(splashOf(p).open).toBe(true);
+    expect(wizardOf(p).open).toBe(true);
     // „Fertig" closes **only** the wizard (splash stays visible).
     if (fertig !== null) fertig.click();
     await flush();
-    expect(wizardOf(p).hidden).toBe(true);
-    expect(splashOf(p).hidden).toBe(false);
+    expect(wizardOf(p).open).toBe(false);
+    expect(splashOf(p).open).toBe(true);
     expect(setupBtnOf(p).hidden).toBe(true);
     expect(noFileOf(p).hidden).toBe(true);
     expect(statusOf(p).textContent).toBe('Bibliothek: mylib.zip · 2 Symbole');
@@ -1530,9 +1539,9 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     const p = await page();
     await flush();
     // Task 25: The splash always shows on start — even with a library.
-    expect(splashOf(p).hidden).toBe(false);
+    expect(splashOf(p).open).toBe(true);
     // With library: no wizard, no setup button on the splash.
-    expect(wizardOf(p).hidden).toBe(true);
+    expect(wizardOf(p).open).toBe(false);
     expect(setupBtnOf(p).hidden).toBe(true);
     // Status shows the library; no errors; watermark off (no ast, but
     // start experience still open → showNoFile-Guard).
@@ -1565,8 +1574,8 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     expect(start!.disabled).toBe(true);
     expect(errorPanelOf(p).hidden).toBe(true);
     // Both overlays stay open; library unchanged.
-    expect(splashOf(p).hidden).toBe(false);
-    expect(wizardOf(p).hidden).toBe(false);
+    expect(splashOf(p).open).toBe(true);
+    expect(wizardOf(p).open).toBe(true);
     const load = await loadLibrary();
     expect(load.meta).toBeNull();
     expect(load.symbols).toEqual([]);
@@ -1575,7 +1584,7 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
   it('"Open schematic" (splash) clicks the hidden `.asc` input (File→"Open…" path) (test (h))', async () => {
     const p = await page();
     await flush();
-    expect(splashOf(p).hidden).toBe(false);
+    expect(splashOf(p).open).toBe(true);
     const input = ascInputOf(p);
     expect(ascInputRef(p)).toBe(input);
     // The splash button may drive the normal File→„Open…" path:
@@ -1586,7 +1595,7 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     expect(spy).toHaveBeenCalledTimes(1);
     spy.mockRestore();
     // The click opens no picker-shim effect (mocked); splash stays open.
-    expect(splashOf(p).hidden).toBe(false);
+    expect(splashOf(p).open).toBe(true);
     expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
     expect(errorPanelOf(p).hidden).toBe(true);
   });
@@ -1601,20 +1610,20 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     );
     const p = await page();
     await flush();
-    expect(splashOf(p).hidden).toBe(false);
-    expect(wizardOf(p).hidden).toBe(true);
+    expect(splashOf(p).open).toBe(true);
+    expect(wizardOf(p).open).toBe(false);
     expect(setupBtnOf(p).hidden).toBe(true);
     // "Later" closes the start experience; ast === null → watermark visible.
     buttonIn(splashOf(p), 'Später').click();
     await flush();
-    expect(splashOf(p).hidden).toBe(true);
+    expect(splashOf(p).open).toBe(false);
     expect(noFileOf(p).hidden).toBe(false);
     // Open settings and remove library.
     menuTitleOf(p, 'file').click();
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     buttonIn(settingsOf(p), 'Bibliothek entfernen').click();
     await flush();
     // IDB is empty, status `Bibliothek entfernt`, setup button visible again.
@@ -1625,8 +1634,8 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     expect(setupBtnOf(p).hidden).toBe(false);
     // No auto-reopen: although the DB is now empty, the splash stays off,
     // the wizard is absent, the watermark stays on, no errors.
-    expect(splashOf(p).hidden).toBe(true);
-    expect(wizardOf(p).hidden).toBe(true);
+    expect(splashOf(p).open).toBe(false);
+    expect(wizardOf(p).open).toBe(false);
     expect(noFileOf(p).hidden).toBe(false);
     expect(errorPanelOf(p).hidden).toBe(true);
   });
@@ -1655,7 +1664,7 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     await flush();
     buttonIn(wizardStepOf(p, 1), 'Später').click();
     await flush();
-    expect(wizardOf(p).hidden).toBe(true);
+    expect(wizardOf(p).open).toBe(false);
     // Reopen (splash „Bibliothek einrichten") → step 2 shows only
     // the placeholder again (openWizard resets the label).
     setupBtnOf(p).click();
@@ -1759,8 +1768,8 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     // „Fertig" closes the wizard (splash stays open).
     if (fertig !== null) fertig.click();
     await flush();
-    expect(wizardOf(p).hidden).toBe(true);
-    expect(splashOf(p).hidden).toBe(false);
+    expect(wizardOf(p).open).toBe(false);
+    expect(splashOf(p).open).toBe(true);
   });
 
   it('no auto-close (Task 26 (4)): wizard success stays visible > 1.2 s; ' +
@@ -1782,18 +1791,18 @@ describe('<schematic-viewer> Task 25: start experience (Splash + Setup Wizard + 
     await flush();
     // Success: wizard (step 3) **and** splash open …
     expect(wizardStepOf(p, 3).hidden).toBe(false);
-    expect(wizardOf(p).hidden).toBe(false);
-    expect(splashOf(p).hidden).toBe(false);
+    expect(wizardOf(p).open).toBe(true);
+    expect(splashOf(p).open).toBe(true);
     await flush(1500); // > Task-25 auto-close (1.2 s)
     // … also after > 1.2 s — the auto-close is removed.
-    expect(wizardOf(p).hidden).toBe(false);
-    expect(splashOf(p).hidden).toBe(false);
+    expect(wizardOf(p).open).toBe(true);
+    expect(splashOf(p).open).toBe(true);
     expect(wizardFootOkOf(p).hidden).toBe(false);
     // „Fertig" explicitly closes only the wizard.
     buttonIn(wizardFootOkOf(p), 'Fertig').click();
     await flush();
-    expect(wizardOf(p).hidden).toBe(true);
-    expect(splashOf(p).hidden).toBe(false);
+    expect(wizardOf(p).open).toBe(false);
+    expect(splashOf(p).open).toBe(true);
   });
 });
 
@@ -1827,8 +1836,8 @@ function menuTitleOf(p: SpecPage, name: string): HTMLButtonElement {
 }
 
 /** Settings dialog (Task 22, `data-settings`). */
-function settingsOf(p: SpecPage): HTMLElement {
-  const overlay = shadowOf(p).querySelector<HTMLElement>('[data-settings]');
+function settingsOf(p: SpecPage): OverlayEl {
+  const overlay = shadowOf(p).querySelector<OverlayEl>('[data-settings]');
   if (overlay === null) throw new Error('settings window not found');
   return overlay;
 }
@@ -1841,8 +1850,8 @@ function settingsStatusOf(p: SpecPage): HTMLElement {
 }
 
 /** Info dialog (Help → „Info", `data-info`). */
-function infoOf(p: SpecPage): HTMLElement {
-  const overlay = shadowOf(p).querySelector<HTMLElement>('[data-info]');
+function infoOf(p: SpecPage): OverlayEl {
+  const overlay = shadowOf(p).querySelector<OverlayEl>('[data-info]');
   if (overlay === null) throw new Error('info window not found');
   return overlay;
 }
@@ -2099,12 +2108,12 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
   it('"Settings…" opens the settings window (empty DB → „keine Symbol-Bibliothek"); menu closes', async () => {
     const p = await page();
     await flush();
-    expect(settingsOf(p).hidden).toBe(true);
+    expect(settingsOf(p).open).toBe(false);
     menuTitleOf(p, 'file').click();
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     expect(menuPanelOf(p, 'file').hidden).toBe(true);
     // Empty library: fixed status text (no date).
     expect(settingsStatusOf(p).textContent).toBe('keine Symbol-Bibliothek');
@@ -2146,7 +2155,7 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     // Additionally leave a menu open (View).
     menuTitleOf(p, 'view').click();
     await flush();
@@ -2154,7 +2163,7 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     // Escape closes settings first (priority); menu stays open.
     pressEscape();
     await flush();
-    expect(settingsOf(p).hidden).toBe(true);
+    expect(settingsOf(p).open).toBe(false);
     expect(menuPanelOf(p, 'view').hidden).toBe(false);
     // Second Escape closes the menu.
     pressEscape();
@@ -2169,10 +2178,10 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     buttonIn(settingsOf(p), 'Schließen').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(true);
+    expect(settingsOf(p).open).toBe(false);
   });
 
   it('backdrop click (settings overlay) does not close the window, but closes open menus', async () => {
@@ -2183,7 +2192,7 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     // Additionally leave a menu open (View).
     menuTitleOf(p, 'view').click();
     await flush();
@@ -2192,7 +2201,7 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     settingsOf(p).click();
     await flush();
     // Settings stays open (not modal via backdrop); menu closes.
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     expect(menuPanelOf(p, 'view').hidden).toBe(true);
   });
 
@@ -2204,13 +2213,13 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     buttonIn(settingsOf(p), 'Verzeichnis…').click();
     await flush();
     // Task 36: no more direct import — the wizard opens on
     // step 2 with the chosen source **above** the settings window.
-    expect(settingsOf(p).hidden).toBe(false);
-    expect(wizardOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
+    expect(wizardOf(p).open).toBe(true);
     expect(wizardStepOf(p, 1).hidden).toBe(true);
     expect(wizardStepOf(p, 2).hidden).toBe(false);
     expect(wizardStepOf(p, 3).hidden).toBe(true);
@@ -2234,8 +2243,8 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     expect(fertig !== null).toBe(true);
     if (fertig !== null) fertig.click();
     await flush();
-    expect(wizardOf(p).hidden).toBe(true);
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(wizardOf(p).open).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     // Status with date (LOCALE `de-DE`); main status without date (fixed format).
     expect(settingsStatusOf(p).textContent).toMatch(
       /^Bibliothek: mylib · 1 Symbole · importiert: .+$/
@@ -2262,7 +2271,7 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     const input = importFileInputOf(p);
     expect(input.getAttribute('accept')).toBe('.zip,.json');
     const spy = jest.spyOn(input, 'click').mockImplementation((): void => {});
@@ -2271,7 +2280,7 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     await flush();
     expect(spy).toHaveBeenCalledTimes(1);
     // Settings stays open (user picks a file; overlay stays).
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
   });
 
   it('"Import file…" with `.zip` → zip import (settings closes; status `Bibliothek: mylib.zip · 1 Symbole`; IDB populated)', async () => {
@@ -2282,7 +2291,7 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     const input = importFileInputOf(p);
     Object.defineProperty(input, 'files', {
       configurable: true,
@@ -2291,7 +2300,7 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     input.dispatchEvent(new Event('change'));
     await flush();
     // Success: settings closes (non-wizard import path).
-    expect(settingsOf(p).hidden).toBe(true);
+    expect(settingsOf(p).open).toBe(false);
     expect(statusOf(p).textContent).toBe('Bibliothek: mylib.zip · 1 Symbole');
     // IDB populated like the zip import.
     const load = await loadLibrary();
@@ -2308,7 +2317,7 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     const input = importFileInputOf(p);
     Object.defineProperty(input, 'files', {
       configurable: true,
@@ -2317,7 +2326,7 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     input.dispatchEvent(new Event('change'));
     await flush();
     // No import, no error: settings stays open, status unchanged.
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     expect(errorPanelOf(p).hidden).toBe(true);
     expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
     const load = await loadLibrary();
@@ -2340,7 +2349,7 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     // Initial status (with date).
     expect(settingsStatusOf(p).textContent).toMatch(
       /^Bibliothek: korpus · 1 Symbole · importiert: .+$/
@@ -2357,7 +2366,7 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     // Main status: `Bibliothek entfernt` (fixed text, no date).
     expect(statusOf(p).textContent).toBe('Bibliothek entfernt');
     // Settings stays open.
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
   });
 
   it('Help → "Info" opens the info window (project text) and closes the help menu', async () => {
@@ -2366,13 +2375,13 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     menuTitleOf(p, 'help').click();
     await flush();
     expect(menuPanelOf(p, 'help').hidden).toBe(false);
-    expect(infoOf(p).hidden).toBe(true);
+    expect(infoOf(p).open).toBe(false);
     buttonIn(menuPanelOf(p, 'help'), 'Info').click();
     await flush();
-    expect(infoOf(p).hidden).toBe(false);
+    expect(infoOf(p).open).toBe(true);
     expect(menuPanelOf(p, 'help').hidden).toBe(true);
     // Info content (static, no dynamic data).
-    expect(infoOf(p).querySelector('.info-title')?.textContent?.trim()).toBe('Info');
+    expect(infoOf(p).shadowRoot!.querySelector('.dialog-title')?.textContent?.trim()).toBe('Info');
     expect(infoOf(p).querySelector('.info-text')?.textContent).toMatch(/webspice/);
   });
 
@@ -2384,19 +2393,19 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
     await flush();
     buttonIn(menuPanelOf(p, 'help'), 'Info').click();
     await flush();
-    expect(infoOf(p).hidden).toBe(false);
+    expect(infoOf(p).open).toBe(true);
     buttonIn(infoOf(p), 'Schließen').click();
     await flush();
-    expect(infoOf(p).hidden).toBe(true);
+    expect(infoOf(p).open).toBe(false);
     // Open info again and close via Escape.
     menuTitleOf(p, 'help').click();
     await flush();
     buttonIn(menuPanelOf(p, 'help'), 'Info').click();
     await flush();
-    expect(infoOf(p).hidden).toBe(false);
+    expect(infoOf(p).open).toBe(true);
     pressEscape();
     await flush();
-    expect(infoOf(p).hidden).toBe(true);
+    expect(infoOf(p).open).toBe(false);
   });
 });
 
@@ -2414,16 +2423,16 @@ describe('<schematic-viewer> Task 22: menubar + settings window', () => {
  */
 
 /** Library window overlay (Task 27, `[data-library]`). */
-function libWindowOf(p: SpecPage): HTMLElement {
-  const el = shadowOf(p).querySelector<HTMLElement>('[data-library]');
+function libWindowOf(p: SpecPage): OverlayEl {
+  const el = shadowOf(p).querySelector<OverlayEl>('[data-library]');
   if (el === null) throw new Error('library window (`[data-library]`) not found');
   return el;
 }
 
-/** Library window card (`.library-window`; not `.library`). */
+/** Library window card (Task 43: the `.card` of the `<ws-dialog>` shadow root). */
 function libCardOf(p: SpecPage): HTMLElement {
-  const el = libWindowOf(p).querySelector<HTMLElement>('.library-window');
-  if (el === null) throw new Error('`.library-window` not found');
+  const el = libWindowOf(p).shadowRoot!.querySelector<HTMLElement>('.card');
+  if (el === null) throw new Error('`.card` not found');
   return el;
 }
 
@@ -2585,7 +2594,7 @@ describe('<schematic-viewer> Task 27: library browser + merge import + library e
   it('File menu "Library…" opens the window (A11y pattern, title, status, placeholder, "Close")', async () => {
     const p = await page();
     await flush();
-    expect(libWindowOf(p).hidden).toBe(true);
+    expect(libWindowOf(p).open).toBe(false);
     menuTitleOf(p, 'file').click();
     await flush();
     expect(menuPanelOf(p, 'file').hidden).toBe(false);
@@ -2593,12 +2602,13 @@ describe('<schematic-viewer> Task 27: library browser + merge import + library e
     await flush();
     // Menu closes, window opens.
     expect(menuPanelOf(p, 'file').hidden).toBe(true);
-    expect(libWindowOf(p).hidden).toBe(false);
-    // A11y pattern like settings (docs „Bibliotheks-Fenster (Task 27)").
+    expect(libWindowOf(p).open).toBe(true);
+    // A11y pattern like settings (docs „Bibliotheks-Fenster (Task 27)";
+    // Task 43: card + header in the `<ws-dialog>` shadow root).
     expect(libCardOf(p).getAttribute('role')).toBe('dialog');
     expect(libCardOf(p).getAttribute('aria-modal')).toBe('true');
-    expect(libCardOf(p).getAttribute('aria-labelledby')).toBe('library-title');
-    expect(libCardOf(p).querySelector('.library-title')?.textContent?.trim()).toBe('Bibliothek');
+    expect(libCardOf(p).getAttribute('aria-labelledby')).toBe('ws-dialog-title');
+    expect(libCardOf(p).querySelector('.dialog-title')?.textContent?.trim()).toBe('Bibliothek');
     // Empty library: status line + placeholder row; preview empty (100×100).
     expect(libStatusOf(p).textContent).toBe('keine Symbol-Bibliothek');
     expect(libListOf(p).querySelector('li.library-row-empty')?.textContent).toBe('keine Symbole');
@@ -2606,7 +2616,7 @@ describe('<schematic-viewer> Task 27: library browser + merge import + library e
     // "Close" closes the window.
     buttonIn(libWindowOf(p), 'Schließen').click();
     await flush();
-    expect(libWindowOf(p).hidden).toBe(true);
+    expect(libWindowOf(p).open).toBe(false);
   });
 
   it('empty library → placeholder line „keine Symbole" (no `data-library-row`)', async () => {
@@ -2756,7 +2766,7 @@ describe('<schematic-viewer> Task 27: library browser + merge import + library e
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     expect(libExportBtnOf(p).disabled).toBe(true);
     buttonIn(settingsOf(p), 'Schließen').click();
     await flush();
@@ -2780,10 +2790,10 @@ describe('<schematic-viewer> Task 27: library browser + merge import + library e
     // Task 36: no direct download — the export window opens
     // **above** the settings window (title + Task-28 conventions).
     const win = exportOf(p);
-    expect(win.hidden).toBe(false);
-    expect(settingsOf(p).hidden).toBe(false);
-    expect(win.querySelector('.export-title')?.textContent?.trim()).toBe('Bibliothek exportieren');
-    expect(win.querySelector('.export-window')?.getAttribute('role')).toBe('dialog');
+    expect(win.open).toBe(true);
+    expect(settingsOf(p).open).toBe(true);
+    expect(win.shadowRoot!.querySelector('.dialog-title')?.textContent?.trim()).toBe('Bibliothek exportieren');
+    expect(win.shadowRoot!.querySelector('.card')?.getAttribute('role')).toBe('dialog');
     expect(closeXOf(win)).toBeInstanceOf(HTMLButtonElement);
     // Category rows (first three letters, displayed uppercase), checked
     // by default, counter per group.
@@ -2951,11 +2961,11 @@ describe('<schematic-viewer> Task 27: library browser + merge import + library e
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     buttonIn(settingsOf(p), 'Verzeichnis…').click();
     await flush();
     // Task 36: import runs in the wizard (step 2 → 3); settings stays open.
-    expect(wizardOf(p).hidden).toBe(false);
+    expect(wizardOf(p).open).toBe(true);
     const start = wizardStepOf(p, 2).querySelector<HTMLButtonElement>('[data-wizard-start]');
     expect(start !== null).toBe(true);
     if (start !== null) expect(start.disabled).toBe(false);
@@ -2972,8 +2982,8 @@ describe('<schematic-viewer> Task 27: library browser + merge import + library e
     expect(fertig !== null).toBe(true);
     if (fertig !== null) fertig.click();
     await flush();
-    expect(wizardOf(p).hidden).toBe(true);
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(wizardOf(p).open).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     expect(statusOf(p).textContent).toBe('Bibliothek: mylib · 0 Symbole · 2 Modelle');
     const load = await loadLibrary();
     expect(load.symbols).toEqual([]);
@@ -2988,7 +2998,7 @@ describe('<schematic-viewer> Task 27: library browser + merge import + library e
     expect(btn.disabled).toBe(false);
     btn.click();
     await flush();
-    expect(exportOf(p).hidden).toBe(false);
+    expect(exportOf(p).open).toBe(true);
     const rows = Array.from(exportListOf(p).querySelectorAll<HTMLElement>('[data-export-row]'));
     expect(rows.map((r) => r.getAttribute('data-export-row'))).toEqual(['models']);
     let clickedAnchor: HTMLAnchorElement | null = null;
@@ -3022,7 +3032,7 @@ describe('<schematic-viewer> Task 27: library browser + merge import + library e
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     // Merge notice is shown in the Settings section (Task 27).
     expect(settingsOf(p).querySelector('.settings-note')?.textContent).toContain(
       'ergänzt die Bibliothek'
@@ -3041,7 +3051,7 @@ describe('<schematic-viewer> Task 27: library browser + merge import + library e
     );
     expect(errorPanelOf(p).hidden).toBe(true);
     // Settings closes itself (non-wizard import path).
-    expect(settingsOf(p).hidden).toBe(true);
+    expect(settingsOf(p).open).toBe(false);
     // IDB: both sources; entries keep their per-symbol labels.
     const load = await loadLibrary();
     expect(load.symbols.map((s) => s.name).sort()).toEqual(['diode', 'transistor']);
@@ -3144,30 +3154,30 @@ describe('<schematic-viewer> Task 27: library browser + merge import + library e
     expect(load.meta).toEqual(expect.objectContaining({ source: 'korpus', parsed: 1 }));
   });
 
-  it('Escape chain: first library, then settings (both closed eventually; state simulated via DOM)', async () => {
+  it('Escape chain: first library, then settings (both closed eventually)', async () => {
     const p = await page();
     await flush();
     // Task 29: „Bibliothek ansehen…" is removed (UI path gone) — the
-    // state „Bibliothek + Settings offen" is simulated via DOM:
-    // open Settings, then show the library window imperatively
+    // state „Bibliothek + Settings offen" is set up imperatively:
+    // open Settings, then the library window via `openLibrary()`
     // (as the old Settings button did).
     menuTitleOf(p, 'file').click();
     await flush();
     buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(false);
-    libWindowOf(p).hidden = false;
+    expect(settingsOf(p).open).toBe(true);
+    await viewer(p).openLibrary();
     await flush();
-    expect(libWindowOf(p).hidden).toBe(false);
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(libWindowOf(p).open).toBe(true);
+    expect(settingsOf(p).open).toBe(true);
     pressEscape();
     await flush();
     // Library first; Settings is still open.
-    expect(libWindowOf(p).hidden).toBe(true);
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(libWindowOf(p).open).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     pressEscape();
     await flush();
-    expect(settingsOf(p).hidden).toBe(true);
+    expect(settingsOf(p).open).toBe(false);
   });
 
   it('drop `.json`: valid archive → merge; junk JSON → error panel, IDB state unchanged', async () => {
@@ -3200,24 +3210,24 @@ describe('<schematic-viewer> Task 27: library browser + merge import + library e
  * Task 28: Dialog header (drag + ✕)
  * ------------------------------------------------------------------ */
 
-/** Dialog header row (Task 28) inside an overlay. */
+/** Dialog header row (Task 28, Task 43) inside the `<ws-dialog>` shadow root. */
 function dialogHeaderOf(overlay: HTMLElement): HTMLElement {
-  const header = overlay.querySelector<HTMLElement>('.dialog-header');
+  const header = overlay.shadowRoot!.querySelector<HTMLElement>('.dialog-header');
   if (header === null) throw new Error('dialog header (`.dialog-header`) not found');
   return header;
 }
 
-/** ✕ button (Task 28) inside an overlay. */
+/** ✕ button (Task 28, Task 43) inside the `<ws-dialog>` shadow root. */
 function closeXOf(overlay: HTMLElement): HTMLButtonElement {
-  const btn = overlay.querySelector<HTMLButtonElement>('.dialog-close-x');
+  const btn = overlay.shadowRoot!.querySelector<HTMLButtonElement>('.dialog-close-x');
   if (btn === null) throw new Error('✕ button (`.dialog-close-x`) not found');
   return btn;
 }
 
-/** Dialog card (Task 28) = parent of the header row. */
+/** Dialog card (Task 43): the `.card` of the `<ws-dialog>` shadow root. */
 function dialogCardOf(overlay: HTMLElement): HTMLElement {
-  const card = dialogHeaderOf(overlay).parentElement;
-  if (card === null) throw new Error('dialog card (parent of the header row) not found');
+  const card = overlay.shadowRoot!.querySelector<HTMLElement>('.card');
+  if (card === null) throw new Error('dialog card (`.card`) not found');
   return card;
 }
 
@@ -3289,7 +3299,7 @@ describe('<schematic-viewer> Task 28: dialog header (drag + ✕)', () => {
     expect(buttonIn(overlay, 'Schließen') !== x).toBe(true);
     x.click();
     await flush();
-    expect(overlay.hidden).toBe(true);
+    expect(overlay.open).toBe(false);
     // Library
     p = await page();
     await flush();
@@ -3302,7 +3312,7 @@ describe('<schematic-viewer> Task 28: dialog header (drag + ✕)', () => {
     expect(buttonIn(overlay, 'Schließen') !== x).toBe(true);
     x.click();
     await flush();
-    expect(overlay.hidden).toBe(true);
+    expect(overlay.open).toBe(false);
     // Info
     p = await page();
     await flush();
@@ -3315,7 +3325,7 @@ describe('<schematic-viewer> Task 28: dialog header (drag + ✕)', () => {
     expect(buttonIn(overlay, 'Schließen') !== x).toBe(true);
     x.click();
     await flush();
-    expect(overlay.hidden).toBe(true);
+    expect(overlay.open).toBe(false);
     // Wizard (no footer "Close" — there are "Later"/"Continue" & co.)
     p = await page();
     await flush();
@@ -3328,7 +3338,7 @@ describe('<schematic-viewer> Task 28: dialog header (drag + ✕)', () => {
     expect(x.getAttribute('aria-label')).toBe('Schließen');
     x.click();
     await flush();
-    expect(overlay.hidden).toBe(true);
+    expect(overlay.open).toBe(false);
   });
 
   it('footer "Close" still closes; wizard ✕ closes the wizard, splash stays open', async () => {
@@ -3338,32 +3348,32 @@ describe('<schematic-viewer> Task 28: dialog header (drag + ✕)', () => {
     await openSettingsViaMenu(p);
     buttonIn(settingsOf(p), 'Schließen').click();
     await flush();
-    expect(settingsOf(p).hidden).toBe(true);
+    expect(settingsOf(p).open).toBe(false);
     // Library: footer button.
     p = await page();
     await flush();
     await openLibraryViaMenu(p);
     buttonIn(libWindowOf(p), 'Schließen').click();
     await flush();
-    expect(libWindowOf(p).hidden).toBe(true);
+    expect(libWindowOf(p).open).toBe(false);
     // Info: footer button.
     p = await page();
     await flush();
     await openInfoViaMenu(p);
     buttonIn(infoOf(p), 'Schließen').click();
     await flush();
-    expect(infoOf(p).hidden).toBe(true);
+    expect(infoOf(p).open).toBe(false);
     // Wizard: ✕ closes only the wizard — the splash stays open (Task 26).
     p = await page();
     await flush();
-    expect(splashOf(p).hidden).toBe(false);
+    expect(splashOf(p).open).toBe(true);
     setupBtnOf(p).click();
     await flush();
-    expect(wizardOf(p).hidden).toBe(false);
+    expect(wizardOf(p).open).toBe(true);
     closeXOf(wizardOf(p)).click();
     await flush();
-    expect(wizardOf(p).hidden).toBe(true);
-    expect(splashOf(p).hidden).toBe(false);
+    expect(wizardOf(p).open).toBe(false);
+    expect(splashOf(p).open).toBe(true);
   });
 
   it('drag: `pointerdown` (button 0) on the header + `pointermove` → `translate3d` on the card; second drag continues', async () => {
@@ -3468,12 +3478,12 @@ describe('<schematic-viewer> Task 28: dialog header (drag + ✕)', () => {
     expect(card.style.transform).toBe('translate3d(30px, -20px, 0)');
     buttonIn(overlay, 'Schließen').click();
     await flush();
-    expect(overlay.hidden).toBe(true);
+    expect(overlay.open).toBe(false);
     // Reopen → no transform (centered).
     await openSettingsViaMenu(p);
     overlay = settingsOf(p);
     card = dialogCardOf(overlay);
-    expect(overlay.hidden).toBe(false);
+    expect(overlay.open).toBe(true);
     expect(card.style.transform).toBe('');
     // Second drag → offset (10, −10), then close via ✕.
     const header2 = dialogHeaderOf(overlay);
@@ -3483,7 +3493,7 @@ describe('<schematic-viewer> Task 28: dialog header (drag + ✕)', () => {
     expect(card.style.transform).toBe('translate3d(10px, -10px, 0)');
     closeXOf(overlay).click();
     await flush();
-    expect(overlay.hidden).toBe(true);
+    expect(overlay.open).toBe(false);
     // Reopen → centered again.
     await openSettingsViaMenu(p);
     expect(dialogCardOf(settingsOf(p)).style.transform).toBe('');
@@ -3493,9 +3503,9 @@ describe('<schematic-viewer> Task 28: dialog header (drag + ✕)', () => {
     const p = await page();
     await flush();
     const splash = splashOf(p);
-    expect(splash.hidden).toBe(false);
-    expect(splash.querySelector('.dialog-header')).toBeNull();
-    expect(splash.querySelector('.dialog-close-x')).toBeNull();
+    expect(splash.open).toBe(true);
+    expect(splash.shadowRoot!.querySelector('.dialog-header')).toBeNull();
+    expect(splash.shadowRoot!.querySelector('.dialog-close-x')).toBeNull();
   });
 });
 
@@ -3643,12 +3653,16 @@ describe('<schematic-viewer> since Task 31: i18n (German + English)', () => {
     return sel;
   }
 
-  /** Set the language via the select (`change` event, like a user click). */
+  /** Set the language via the select (`change` event, like a user click).
+   *  `waitForChanges()` (not the plain `flush()`): the dialog titles live
+   *  on the `ws-dialog` child components and update reactively — the
+   *  re-render is queued via `requestAnimationFrame`, which the jsdom
+   *  `setTimeout` flush does not drain; `waitForChanges()` does. */
   async function setLanguageViaSelect(p: SpecPage, lang: 'de' | 'en'): Promise<void> {
     const sel = languageSelectOf(p);
     sel.value = lang;
     sel.dispatchEvent(new Event('change'));
-    await flush();
+    await p.waitForChanges();
   }
 
   /** Open the File menu and click the button with `label` (language-independent). */
@@ -3769,30 +3783,30 @@ describe('<schematic-viewer> since Task 31: i18n (German + English)', () => {
     await flush();
     // Open Settings (German).
     await clickFileMenuItem(p, 'Einstellungen…');
-    expect(settingsOf(p).hidden).toBe(false);
-    expect(settingsOf(p).querySelector('h2')?.textContent?.trim()).toBe('Einstellungen');
+    expect(settingsOf(p).open).toBe(true);
+    expect(settingsOf(p).shadowRoot!.querySelector('.dialog-title')?.textContent?.trim()).toBe('Einstellungen');
     expect(languageSelectOf(p).value).toBe('de');
     // Switch to English.
     await setLanguageViaSelect(p, 'en');
     expect(menuTitleOf(p, 'file').textContent?.trim()).toBe('File');
-    expect(settingsOf(p).querySelector('h2')?.textContent?.trim()).toBe('Settings');
+    expect(settingsOf(p).shadowRoot!.querySelector('.dialog-title')?.textContent?.trim()).toBe('Settings');
     expect(languageSelectOf(p).value).toBe('en');
     expect(statusOf(p).textContent).toBe('Library: korpus · 1 symbol');
     // Library window (English label) → title + status.
     await clickFileMenuItem(p, 'Library…');
-    expect(libWindowOf(p).hidden).toBe(false);
-    expect(libWindowOf(p).querySelector('h2')?.textContent?.trim()).toBe('Library');
+    expect(libWindowOf(p).open).toBe(true);
+    expect(libWindowOf(p).shadowRoot!.querySelector('.dialog-title')?.textContent?.trim()).toBe('Library');
     expect(libStatusOf(p).textContent).toBe('Library: korpus · 1 symbol');
     // Back to German (menu is now labelled in English).
     await clickFileMenuItem(p, 'Settings…');
     await setLanguageViaSelect(p, 'de');
     expect(menuTitleOf(p, 'file').textContent?.trim()).toBe('Datei');
-    expect(settingsOf(p).querySelector('h2')?.textContent?.trim()).toBe('Einstellungen');
+    expect(settingsOf(p).shadowRoot!.querySelector('.dialog-title')?.textContent?.trim()).toBe('Einstellungen');
     expect(languageSelectOf(p).value).toBe('de');
     expect(statusOf(p).textContent).toBe('Bibliothek: korpus · 1 Symbole');
     // Library title follows the switch.
     await clickFileMenuItem(p, 'Bibliothek…');
-    expect(libWindowOf(p).querySelector('h2')?.textContent?.trim()).toBe('Bibliothek');
+    expect(libWindowOf(p).shadowRoot!.querySelector('.dialog-title')?.textContent?.trim()).toBe('Bibliothek');
     expect(libStatusOf(p).textContent).toBe('Bibliothek: korpus · 1 Symbole');
   });
 
@@ -4100,8 +4114,8 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
   }
 
   /** Simulation window (Task 33, `data-sim`). */
-  function simOverlayOf(p: SpecPage): HTMLElement {
-    const overlay = shadowOf(p).querySelector<HTMLElement>('[data-sim]');
+  function simOverlayOf(p: SpecPage): OverlayEl {
+    const overlay = shadowOf(p).querySelector<OverlayEl>('[data-sim]');
     if (overlay === null) throw new Error('simulation window (`data-sim`) not found');
     return overlay;
   }
@@ -4215,7 +4229,7 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     const overlay = simOverlayOf(p);
     // Success keeps the dialog open (2026-12-07, User-Request) — with
     // the duration line and the „OK" button; no results table.
-    expect(overlay.hidden).toBe(false);
+    expect(overlay.open).toBe(true);
     expect(overlay.querySelector('[data-sim-table]')).toBeNull();
     expect(overlay.querySelector('[data-sim-row]')).toBeNull();
     expect(simDurationOf(p)?.textContent).toMatch(/^Dauer: \d+,\d s$/);
@@ -4271,7 +4285,7 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     // Net `1` at (100, 120): v(1) = 5.001 → round(50.01)/10 = 5 → `5 V`.
     expect(simLabelTextsOf(p)).toEqual(['5 V']);
     // Success keeps the dialog open (2026-12-07: Dauer + „OK").
-    expect(simOverlayOf(p).hidden).toBe(false);
+    expect(simOverlayOf(p).open).toBe(true);
   });
 
   it('DATAFLAG in the middle of a wire (bugfix 2026-12-07): label gets the segment net → value after the run', async () => {
@@ -4302,7 +4316,7 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     expect(simLabelTextsOf(p)).toEqual([]);
     await runSimulation(p);
     expect(simLabelTextsOf(p)).toEqual([]);
-    expect(simOverlayOf(p).hidden).toBe(false);
+    expect(simOverlayOf(p).open).toBe(true);
   });
 
   it('sim dialog running state (2026-12-07): busy text + live timer + bar while running; end → duration + "OK", running state gone', async () => {
@@ -4310,12 +4324,12 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     const p = await page();
     await flush();
     await loadAst(p);
-    expect(simOverlayOf(p).hidden).toBe(true);
+    expect(simOverlayOf(p).open).toBe(false);
     menuTitleOf(p, 'simulate').click();
     await flush();
     simEntryOf(p).click();
     // `openSimRun()` runs synchronously before the first `await`.
-    expect(simOverlayOf(p).hidden).toBe(false);
+    expect(simOverlayOf(p).open).toBe(true);
     const run = simRunOf(p);
     expect(run).not.toBeNull();
     expect(run?.querySelector('.sim-busy-text')?.textContent).toBe('rechne …');
@@ -4329,7 +4343,7 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     expect(simDurationOf(p)?.textContent).toMatch(/^Dauer: \d+,\d s$/);
     expect(simOkOf(p).hidden).toBe(false);
     // The dialog itself stays open (User-Request).
-    expect(simOverlayOf(p).hidden).toBe(false);
+    expect(simOverlayOf(p).open).toBe(true);
   });
 
   it('timer tick (2026-12-07): during a run (mock `hold` ~300 ms) `[data-sim-timer]` counts past `0,0 s`', async () => {
@@ -4375,19 +4389,19 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     await flush();
     simEntryOf(p).click();
     await flush(10);
-    expect(simOverlayOf(p).hidden).toBe(false);
+    expect(simOverlayOf(p).open).toBe(true);
     // Dismiss mid-run (✕): `closeSim` marks the dialog dismissed.
     closeXOf(simOverlayOf(p)).click();
     await flush();
-    expect(simOverlayOf(p).hidden).toBe(true);
+    expect(simOverlayOf(p).open).toBe(false);
     release();
     await flush(100);
     // The run end does not re-open the dismissed dialog.
-    expect(simOverlayOf(p).hidden).toBe(true);
+    expect(simOverlayOf(p).open).toBe(false);
     // A new run opens it again (dismiss flag cleared).
     simState.hold = null;
     await runSimulation(p);
-    expect(simOverlayOf(p).hidden).toBe(false);
+    expect(simOverlayOf(p).open).toBe(true);
     expect(simDurationOf(p)).not.toBeNull();
   });
 
@@ -4454,7 +4468,7 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     // Netlist contract: synthesized line passed exactly to `simulateOp`.
     expect(simState.calls).toEqual(['V1 1 0 5\nR1 1 0 2k\n.op']);
     // Success keeps the dialog open (2026-12-07: Dauer + „OK").
-    expect(simOverlayOf(p).hidden).toBe(false);
+    expect(simOverlayOf(p).open).toBe(true);
   });
 
   it('warnings (2026-12-06): section "Warnings" in the (open) dialog — one line per entry, no table, duration above', async () => {
@@ -4469,7 +4483,7 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     });
     await runSimulation(p);
     // The dialog is open (run start, 2026-12-07) with the warnings section.
-    expect(simOverlayOf(p).hidden).toBe(false);
+    expect(simOverlayOf(p).open).toBe(true);
     expect(simOverlayOf(p).querySelector('[data-sim-table]')).toBeNull();
     const warnings = simOverlayOf(p).querySelector<HTMLElement>('[data-sim-warnings]')!;
     expect(warnings.hidden).toBe(false);
@@ -4492,7 +4506,7 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     await loadAst(p);
     await runSimulation(p);
     const overlay = simOverlayOf(p);
-    expect(overlay.hidden).toBe(false);
+    expect(overlay.open).toBe(true);
     const block = overlay.querySelector('[data-sim-error]');
     expect(block?.querySelector('h3')?.textContent).toBe('Netlist-Fehler (1)');
     const lines = Array.from(
@@ -4511,7 +4525,7 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     simState.error = "simulation: no analysis specified — stage S1 supports only '.op'";
     await runSimulation(p);
     const overlay = simOverlayOf(p);
-    expect(overlay.hidden).toBe(false);
+    expect(overlay.open).toBe(true);
     expect(overlay.querySelector('[data-sim-error]')?.textContent).toBe(
       "simulation: no analysis specified — stage S1 supports only '.op'"
     );
@@ -4530,7 +4544,7 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     ];
     await runSimulation(p);
     const overlay = simOverlayOf(p);
-    expect(overlay.hidden).toBe(false);
+    expect(overlay.open).toBe(true);
     const block = overlay.querySelector('[data-sim-error]');
     expect(block?.querySelector('h3')?.textContent).toBe('Simulations-Fehler (2)');
     const lines = Array.from(
@@ -4552,13 +4566,13 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     // 1st run: rgspice error → error block in the (open) dialog.
     simState.error = ['simulation: erster Fehler'];
     await runSimulation(p);
-    expect(simOverlayOf(p).hidden).toBe(false);
+    expect(simOverlayOf(p).open).toBe(true);
     expect(simOverlayOf(p).querySelector('[data-sim-error]')).not.toBeNull();
     // 2nd run: success without warnings → dialog stays open, body only
     //    from the duration line (no error block, no running state).
     simState.error = undefined;
     await runSimulation(p);
-    expect(simOverlayOf(p).hidden).toBe(false);
+    expect(simOverlayOf(p).open).toBe(true);
     expect(simOverlayOf(p).querySelector('[data-sim-error]')).toBeNull();
     expect(simRunOf(p)).toBeNull();
     expect(simDurationOf(p)).not.toBeNull();
@@ -4593,7 +4607,7 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     await loadAst(p);
     await runSimulation(p);
     const overlay = simOverlayOf(p);
-    expect(overlay.hidden).toBe(false);
+    expect(overlay.open).toBe(true);
     const block = overlay.querySelector('[data-sim-error]');
     expect(block?.querySelector('h3')?.textContent).toBe('Netlist-Fehler (2)');
     const lines = Array.from(
@@ -4658,26 +4672,26 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     await loadAst(p);
     // ✕
     await runSimulation(p);
-    expect(simOverlayOf(p).hidden).toBe(false);
+    expect(simOverlayOf(p).open).toBe(true);
     closeXOf(simOverlayOf(p)).click();
     await flush();
-    expect(simOverlayOf(p).hidden).toBe(true);
+    expect(simOverlayOf(p).open).toBe(false);
     // Footer "OK" (2026-12-07: replaces "Close")
     await runSimulation(p);
     buttonIn(simOverlayOf(p), 'OK').click();
     await flush();
-    expect(simOverlayOf(p).hidden).toBe(true);
+    expect(simOverlayOf(p).open).toBe(false);
     // Escape: simulation over library → Escape closes the simulation first.
     await openLibraryViaMenu(p);
     await runSimulation(p);
     pressEscape();
     await flush();
-    expect(simOverlayOf(p).hidden).toBe(true);
-    expect(libWindowOf(p).hidden).toBe(false);
+    expect(simOverlayOf(p).open).toBe(false);
+    expect(libWindowOf(p).open).toBe(true);
     // The second Escape then closes the library.
     pressEscape();
     await flush();
-    expect(libWindowOf(p).hidden).toBe(true);
+    expect(libWindowOf(p).open).toBe(false);
   });
 
   it('i18n (en): title "Simulate"/"Run .op analysis", window title ".op analysis", "OK", "Warnings", "Netlist errors (N)", "Duration: X.X s"', async () => {
@@ -4696,7 +4710,7 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     await loadAst(p);
     await runSimulation(p);
     const overlay = simOverlayOf(p);
-    expect(overlay.querySelector('.sim-title')?.textContent).toBe('.op analysis');
+    expect(overlay.shadowRoot!.querySelector('.dialog-title')?.textContent).toBe('.op analysis');
     const block = overlay.querySelector('[data-sim-error]');
     expect(block?.querySelector('h3')?.textContent).toBe('Netlist errors (1)');
     const lines = Array.from(
@@ -4708,7 +4722,7 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
     expect(simDurationOf(p)?.textContent).toMatch(/^Duration: \d+\.\d s$/);
     closeXOf(overlay).click();
     await flush();
-    expect(overlay.hidden).toBe(true);
+    expect(overlay.open).toBe(false);
     // Success run: „Warnings" heading (en). The viewer caches `this.ast`
     // from the first `loadAst` (generator-error AST) → reload after the swap.
     simState.ast = REFERENCE_AST;
@@ -4737,8 +4751,8 @@ describe('<schematic-viewer> since Task 33: simulation (.op analysis via rgspice
  */
 
 /** Export window overlay (Task 36, `[data-export]`). */
-function exportOf(p: SpecPage): HTMLElement {
-  const el = shadowOf(p).querySelector<HTMLElement>('[data-export]');
+function exportOf(p: SpecPage): OverlayEl {
+  const el = shadowOf(p).querySelector<OverlayEl>('[data-export]');
   if (el === null) throw new Error('export window (`[data-export]`) not found');
   return el;
 }
@@ -4874,13 +4888,13 @@ describe('<schematic-viewer> since Task 36: import/export UX (progress + export 
     const p = await page();
     await flush();
     await openSettings(p);
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     buttonIn(settingsOf(p), 'Verzeichnis…').click();
     await flush();
     // The wizard sits on step 2 **above** the Settings window
     // (both visible); source is preselected, „Import starten" enabled.
-    expect(settingsOf(p).hidden).toBe(false);
-    expect(wizardOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
+    expect(wizardOf(p).open).toBe(true);
     expect(wizardStepOf(p, 1).hidden).toBe(true);
     expect(wizardStepOf(p, 2).hidden).toBe(false);
     expect(wizardStepOf(p, 3).hidden).toBe(true);
@@ -4901,7 +4915,7 @@ describe('<schematic-viewer> since Task 36: import/export UX (progress + export 
     expect(wizardStepOf(p2, 1).hidden).toBe(false);
     buttonIn(settingsOf(p2), 'Verzeichnis…').click();
     await flush();
-    expect(wizardOf(p2).hidden).toBe(false);
+    expect(wizardOf(p2).open).toBe(true);
     expect(wizardStepOf(p2, 1).hidden).toBe(false);
     expect(wizardStepOf(p2, 2).hidden).toBe(true);
     expect(
@@ -4926,9 +4940,9 @@ describe('<schematic-viewer> since Task 36: import/export UX (progress + export 
     expect(wizardStepOf(p2, 1).hidden).toBe(false);
     buttonIn(wizardStepOf(p2, 1), 'Später').click();
     await flush();
-    expect(wizardOf(p2).hidden).toBe(true);
-    expect(settingsOf(p2).hidden).toBe(false);
-    expect(splashOf(p2).hidden).toBe(false);
+    expect(wizardOf(p2).open).toBe(false);
+    expect(settingsOf(p2).open).toBe(true);
+    expect(splashOf(p2).open).toBe(true);
     const load = await loadLibrary();
     expect(load.meta).toBeNull();
     expect(load.symbols).toEqual([]);
@@ -4950,8 +4964,8 @@ describe('<schematic-viewer> since Task 36: import/export UX (progress + export 
     expect(fertig !== null).toBe(true);
     if (fertig !== null) fertig.click();
     await flush();
-    expect(wizardOf(p).hidden).toBe(true);
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(wizardOf(p).open).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     expect(settingsStatusOf(p).textContent).toMatch(
       /^Bibliothek: mylib · 1 Symbole · importiert: .+$/
     );
@@ -4966,15 +4980,15 @@ describe('<schematic-viewer> since Task 36: import/export UX (progress + export 
     const p = await page();
     await flush();
     await openSettings(p);
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     libExportBtnOf(p).click();
     await flush();
     // Window visible (above Settings); title + Task-28 conventions.
     const winEl = exportOf(p);
-    expect(winEl.hidden).toBe(false);
-    expect(settingsOf(p).hidden).toBe(false);
-    expect(winEl.querySelector('.export-title')?.textContent?.trim()).toBe('Bibliothek exportieren');
-    expect(winEl.querySelector('.export-window')?.getAttribute('aria-modal')).toBe('true');
+    expect(winEl.open).toBe(true);
+    expect(settingsOf(p).open).toBe(true);
+    expect(winEl.shadowRoot!.querySelector('.dialog-title')?.textContent?.trim()).toBe('Bibliothek exportieren');
+    expect(winEl.shadowRoot!.querySelector('.card')?.getAttribute('aria-modal')).toBe('true');
     expect(closeXOf(winEl)).toBeInstanceOf(HTMLButtonElement);
     expect(buttonIn(winEl, 'Schließen').tagName.toLowerCase()).toBe('ws-button');
     // Category rows (first three letters, displayed uppercase), checked
@@ -4995,11 +5009,11 @@ describe('<schematic-viewer> since Task 36: import/export UX (progress + export 
     // Escape chain (Task 36): export window first, then Settings.
     pressEscape();
     await flush();
-    expect(winEl.hidden).toBe(true);
-    expect(settingsOf(p).hidden).toBe(false);
+    expect(winEl.open).toBe(false);
+    expect(settingsOf(p).open).toBe(true);
     pressEscape();
     await flush();
-    expect(settingsOf(p).hidden).toBe(true);
+    expect(settingsOf(p).open).toBe(false);
   });
 
   it('"Export" downloads only the selected categories (symbol/model counts in the download JSON); disabled when no category is checked', async () => {

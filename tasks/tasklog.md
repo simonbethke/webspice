@@ -10,10 +10,6 @@ und die Task-Datei löschen. Danach beginnt der nächste Task.
 Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Pending
-- **43 — Dialog-Component** (`tasks/43-dialog-component.md`):
-  generisches `ws-dialog` (Header/✕/Drag/Footer) für die 7 Overlays;
-  Escape-Kette bleibt beim Viewer. Erster Zerlegungsschritt (am
-  isoliertesten).
 - **44 — Toolbar-Component** (`tasks/44-toolbar-component.md`):
   `ws-toolbar` (Menüleiste + Panels, `menu-action`-Events); nutzt
   `ws-button`.
@@ -33,6 +29,67 @@ Reihenfolge: strikt aufsteigend nach Nummer.
   freien Nummer in „Pending" aufnehmen.
 
 ## Completed
+
+### 43 — Dialog-Component (`ws-dialog`)
+2026-12-08 13:33 — Wiederverwendbare Stencil-Dialog-Komponente
+(Task 43, erster Zerlegungsschritt der Monolith-Zerlegung): neue
+Komponente `ws-dialog` in `web/src/components/core/ws-dialog/`
+(`ws-dialog.tsx` + `.css` + `.spec.ts`, `shadow: true`) mit Props
+`open` (reflected; Host `display:none` solange geschlossen),
+`dialogTitle` (Attribut `dialog-title`; **umbenannt** von `title` —
+Kollision mit `HTMLElement.prototype.title` würde imperatives
+Prop-Update brechen, User-Entscheidung), `draggable` (Default true),
+`closable`, `escapeClose` (Viewer-Gate), `footer`, `closeLabel`,
+`labelledby` (Splash-ARIA-Passsthrough); Slots Default + `footer`;
+Event `dialog-close` (bubbles/composed; ✕ und Escape nur bei
+`open && escapeClose`); Drag intern (kein `dialog-drag`-Event),
+Offset-Reset bei jedem Schließpfad (Task-28-Semantik).
+- **Migration**: alle 7 Overlays (Splash, Wizard, Settings, Bibliothek,
+  Info, Simulation, Export) auf `ws-dialog` umgestellt; gemeinsame
+  Karten-/Header-/✕-Styles + pro-Dialog-Kartenvarianten (`data-variant`)
+  in `ws-dialog.css`; Host-z-index/Deckfarbe bleiben als
+  `ws-dialog.xxx-overlay`-Regeln in `schematic-viewer.css`;
+  Footer-Buttons über `ws-button` (Task 42).
+- **Escape-Kette bleibt beim Viewer**: Keydown-Listener in
+  `componentWillLoad()` registriert (Registrierungsreihenfolge —
+  **nicht** Capture-Phase, Doku korrigiert); `syncEscapeTargets()`
+  setzt `escapeClose=true` nur auf das oberste offene Ketten-Dialog
+  (Simulation → Export → Bibliothek → Settings → Info); Splash/Wizard
+  bekommen es nie. Backdrop schließt weiterhin nie (Task 20).
+- **i18n**: `syncDialogTexts` setzt `dialogTitle`/`closeLabel`
+  imperativ (Hosts tragen kein `data-i18n`). Stencil-Eigenheit:
+  Prop-Change-Re-Renders laufen über rAF — `setLanguageViaSelect`
+  in der Viewer-Spec wartet jetzt auf `page.waitForChanges()`
+  (Fix des i18n-Sprachwechsel-Tests; Regressionstest in
+  `ws-dialog.spec.ts`).
+- **Stencil-Warnung (bewusst)**: `draggable`-Prop ist „reserved
+  public name" (gleiche Klasse wie die bestehenden `title`/`focus`-
+  Warnungen von `ws-button`); die Task-Spec verlangt genau diesen
+  Namen, der Build succeeds.
+- **Verifikation**: `npm run test` 464/464 grün (14 Suites);
+  `npx tsc --noEmit` clean (Spec-Typen: `OverlayEl` in der Viewer-
+  Spec, `DialogHost` = `WsDialog & HTMLElement`); `stencil build` +
+  copy-index grün (kein WASM-Change, `build-wasm` übersprungen);
+  `cargo clippy … -D warnings`, `cargo test -q` (92+1+20+1),
+  `cargo fmt --all` sauber (kein Rust-Change).
+- **GUI-Evidenz** (echter Browser, `web/www` via
+  `http://localhost:8080`): Settings-Dialog über das neue Component
+  geöffnet (Header „Einstellungen", ✕ `aria-label="Schließen"`,
+  Karte `role="dialog"` + `aria-labelledby="ws-dialog-title"`,
+  Footer mit 5 `<ws-button>` inkl. „Schließen"; ✕-Klick schließt);
+  Simulations-Dialog nach erfolgreichem `.op`-Lauf (Minimalschaltung
+  `V1` 5 V + `.op`, Session-Symbol `voltage`: Dauer `0,0 s`,
+  „Operating Point" `V(1): 5`, `V(0): 0`, „OK"); Escape-Kette
+  browser-verifiziert (Escape schließt das oberste Sim-Dialog).
+  Screenshots `task43-settings.png`, `task43-simulation.png` +
+  Eintrag in „Evidence (GUI acceptance)". Hinweis: nicht visuell
+  prüfbar (kein Bild-Input), Verifikation über DOM-Zustand.
+- **Doku**: „Dialog component (Task 43): `<ws-dialog>`" (Props inkl.
+  `dialogTitle`-Nennung + Escape-Kette per Registrierungsreihenfolge),
+  „Structure", „Required test cases", „Evidence (GUI acceptance)",
+  Changelog (Rename + Capture→Registrierungsreihenfolge-Korrektur +
+  Test-Helper-Notiz).
+- Task-Datei `43-dialog-component.md` mit Abschluss gelöscht.
 
 ### 42 — Button-Component (`ws-button`)
 2026-12-08 12:16 — Wiederverwendbare Stencil-Button-Komponente
