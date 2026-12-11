@@ -743,23 +743,26 @@ decision: no entry dialog, parameters come from the schematic).
   the blocking run). Parsing (`parse`/`parse_asy`) and netlist
   generation stay on the main thread (fast); no Rust/JSON result-contract
   change (the progress message is worker-protocol only).
-- **Known limitation (rgspice, 2026-12-10; updated 2026-12-11):**
+- **Known limitation (rgspice R20, resolved 2026-12-11 in `fc49474`):**
   transient runs of stiff circuits with large inductances can fail in
   rgspice with `simulation: timestep too small during '.tran' — …`
   even though the schematic is valid. Real example: `Lumex.asc`
-  (1600 H output-transformer windings) — LTspice XVII completes the
-  same netlist, rgspice diverges after ~50 ms of simulated time; no
-  `.tran`-parameter or `.options` workaround found. Recorded as an open
-  investigation item in rgspice `docs/open-tasks.md` (R20). The
-  2026-12-11 R20 root-cause fix (non-sticky `eval_error`, rgspice
-  `bec4610`) does **not** close the deck: an end-to-end browser run of
-  the full `Lumex.asc` `.tran` (wasm `2d990bc7`) still fails, with an
-  unchanged failure boundary (`0.05 s` completes, `0.1 s` fails); the
-  deeper mechanism (trap ringing / Newton-expression breakdown on large
-  swings) stays under investigation in R20. Note: since rgspice `R21`
-  (`2d990bc7`) `K` lines **are** stamped in `.tran` (pairwise,
-  C-faithful), coupled transformers no longer simulate decoupled — the
-  earlier „validation only" state (R11/R16) is obsolete.
+  (1600 H output-transformer windings). R20 root causes, both fixed in
+  rgspice: the sticky `eval_error` (non-sticky since `bec4610`) and the
+  missing `Rser` application in `.tran` (k=1 push-pull differential
+  mode sees `L − M = 0`; fixed in `fc49474`). What remains: **plain
+  trap cannot ride the physical, drive-locked limit cycle** of the deck
+  (the ≈1.6 kV ringing is real dynamics, LTspice-confirmed; LTspice
+  survives with its rejection policy). Working configurations per
+  rgspice `docs/open-tasks.md` § R20: `maxord=1` or
+  `method=gear trtol=1` — both complete the full deck (long wall
+  times). The webspice generator passes `.options` through verbatim
+  (not in the drop-set), so a schematic can declare e.g.
+  `!.options method=gear trtol=1` as a TEXT directive. Note: since
+  rgspice `R21` (`2d990bc7`) `K` lines **are** stamped in `.tran`
+  (pairwise, C-faithful), coupled transformers no longer simulate
+  decoupled — the earlier „validation only" state (R11/R16) is
+  obsolete.
 
 ### Result Display on the Schematic (2026-12-06, user request)
 The `.op` result **no longer** appears as a table in the
@@ -4202,8 +4205,20 @@ protocol updated by Task 50, see below):**
   Task-40 array-throw tests; the hygiene test uses a string error now.
 
 ### Changelog
+- 2026-12-11 - „Known limitation" (rgspice R20) synchronisiert mit der
+      R20-Resolution in rgspice (`fc49474`, bereits in Task 50 gepinnt):
+      beide Root Causes fix (sticky `eval_error` → `bec4610`; fehlendes
+      `Rser` in `.tran` → `fc49474`); verbleibend: plain trap fährt den
+      physikalischen, drive-locked Limit Cycle der Lumex-Endstufe nicht
+      ein — Arbeits-Konfigurationen `maxord=1` bzw.
+      `method=gear trtol=1` (vollständige Decks, lange Laufzeiten);
+      `.options` geht im Netlist-Generator unverändert durch, kann als
+      TEXT-Direktive deklariert werden. Kein Code-Change (User-Report
+      „Dauer: 18,5 s + timestep too small" mit Default-Optionen =
+      dokumentiertes Verhalten).
 - 2026-12-11 - Task 50 (simulation progress: determinate bar + simulated time, rgspice R22, user request: long `.tran` runs showed only a wall-clock timer + indeterminate bar): (1) **rgspice dependency** updated to `fc49474` (R22 `simulate_with_progress` + the title-line rule: the first physical deck line is dropped as the title unless it is a dot-statement; error line numbers are physical) via `cargo update -p rgspice-sim`. (2) **Rust/WASM**: new core function `simulate_op_progress(netlist, on_progress)` (`src/lib.rs`, wraps `rgspice_sim::simulate_with_progress`) + WASM export `simulate_op_progress(netlist, on_progress: js_sys::Function)` — the callback receives every `.tran` sample as `(time, tstop, points)` (first at t = 0, then ≥ 1 % of `Tstop` apart, ≤ 101 samples; `.op` never fires); **new dependency `js-sys = "0.3"`** in the wasm32 target block (0.3.107 pins `wasm-bindgen =0.2.130` exactly) because wasm-bindgen cannot marshal a bare `dyn FnMut` (user decision 2026-12-11 — the `&mut dyn FnMut` design failed the wasm32 build); **fail-fast** (user decision 2026-12-11): errors are single `simulation: …` display strings, `simulate_op_collect` stays as export/helper but is unused in the app path (the Task-40 multi-error list is dropped for sim runs; generator errors keep theirs). (3) **Worker protocol** (`web/src/wasm.ts`): intermediate `{ ok: true, id, progress: { time, tstop, points } }` messages keep the run pending, final `{ ok: true, id, json }`, error `{ ok: false, id, error }` (single string); TS wrapper `simulateOpProgress(netlist, onProgress?)` replaces `simulateOpCollect` in the app path (worker + main-thread fallback). (4) **UI** (`app-root.tsx` + CSS): the first progress sample switches the running state from wall-clock to simulated time — `[data-sim-timer]` shows `t = <time> / <tstop> <unit>` (unit scaled from `Tstop`: s/ms/µs/ns, ~3 significant digits, locale decimal separator, language-neutral — **no new i18n keys**), the 100 ms interval stops, and the bar fill turns determinate (`.sim-busy-bar-fill--determinate`: animation off, inline width = `time / tstop` clamped 0…100 %); `.op` runs never receive a sample → wall clock + indeterminate bar remain; the dead i18n key `simRunErrors` (de/en + interface) removed, `showSimErrors` serves `simNetlistErrors` only. (5) **Tests**: Rust — `simulate_op_progress` sample contract / `.op`-never-fires / parse-error-single (title-line decks); web — `wasm.spec.ts` (progress forwarding keeps the run pending, single-string rejection, stale-id ignore, worker-error/fallback as before), `app-root.spec.ts` (determinate bar + `t = …` text + stopped wall clock, ns unit scaling + reset on the next run, fail-fast coverage replacing the Task-40 array-throw test), `netlist.spec.ts` title-prefix expectations. GUI evidence: `sim-progress-tran-2026-12-11.png` (see „Evidence (GUI acceptance)"). Docs: API table, „WASM / Web-Export", „Simulation (Task 33)" (exports, worker protocol, errors), „Result Display on the Plan" → „Simulation progress (Task 50, rgspice R22)", „Required test cases", file tree.
-- 2026-12-11 - Title-line fix (forced by the rgspice `fc49474` title rule, part of Task 50): every generated netlist now **starts with the fixed title line `webspice`** (`NETLIST_TITLE` in `web/src/sim/netlist.ts`) — rgspice drops the first physical deck line as the title unless it is a dot-statement, so without it the first component line of every netlist would be lost; the schematic name is not available to the pure generator, hence the fixed title (user: „Mach es doch einfach wie ltspice"); the JSON contract field `title` stays `null` (rgspice sets it only via a `.title` directive). Tests: `netlist.spec.ts` (all success expectations prefixed), `app-root.spec.ts` (three `simState.calls` expectations), Rust test decks that start with a device line carry a title line. Docs: „Netlist-Generator" → title-line bullet.- 2026-12-11 - Task 48 (Split-Pane-Plot: Kurven nur für angeklickte
+- 2026-12-11 - Title-line fix (forced by the rgspice `fc49474` title rule, part of Task 50): every generated netlist now **starts with the fixed title line `webspice`** (`NETLIST_TITLE` in `web/src/sim/netlist.ts`) — rgspice drops the first physical deck line as the title unless it is a dot-statement, so without it the first component line of every netlist would be lost; the schematic name is not available to the pure generator, hence the fixed title (user: „Mach es doch einfach wie ltspice"); the JSON contract field `title` stays `null` (rgspice sets it only via a `.title` directive). Tests: `netlist.spec.ts` (all success expectations prefixed), `app-root.spec.ts` (three `simState.calls` expectations), Rust test decks that start with a device line carry a title line. Docs: „Netlist-Generator" → title-line bullet.
+- 2026-12-11 - Task 48 (Split-Pane-Plot: Kurven nur für angeklickte
       Nets, User-Request): Der Plot ist kein Dialog mehr
       (`<ws-dialog data-plot>`, Task 47) sondern ein **Pane im oberen
       Bereich** der App (`[data-plot-pane]`, zwischen Toolbar und
