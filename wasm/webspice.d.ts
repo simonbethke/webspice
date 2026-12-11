@@ -43,6 +43,28 @@ export function simulate_op(netlist: string): string;
  */
 export function simulate_op_collect(netlist: string): string;
 
+/**
+ * Runs the simulation of a SPICE netlist (`.op` or `.tran`, Task 47)
+ * with rgspice R22 transient progress reporting
+ * ([`crate::simulate_op_progress`], Task 50) and returns the result as
+ * a JSON string (identical to [`simulate_op`]).
+ *
+ * `on_progress` is a JS function invoked once before the first step
+ * (t = 0 — the consumer learns `Tstop` immediately) and then whenever
+ * the simulated time has advanced by at least 1 % of `Tstop` (at most
+ * 101 samples per run; a final sample exactly at `Tstop` is not
+ * guaranteed); `.op` decks never invoke the callback. The callback
+ * observes only — it cannot abort the run, and a throwing callback is
+ * ignored (progress is cosmetic). The parameter is a
+ * [`js_sys::Function`] because wasm-bindgen cannot marshal a bare
+ * `dyn FnMut` (Task 50 user decision).
+ *
+ * Fail-fast (Task 50 user decision): errors are thrown as a single
+ * `Display` string (`simulation: …`) like in [`parse`] — the UI run
+ * path uses this export (contract: docs „WASM / Web-Export").
+ */
+export function simulate_op_progress(netlist: string, on_progress: Function): string;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -51,6 +73,9 @@ export interface InitOutput {
     readonly parse_asy: (a: number, b: number) => [number, number, number, number];
     readonly simulate_op: (a: number, b: number) => [number, number, number, number];
     readonly simulate_op_collect: (a: number, b: number) => [number, number, number, number];
+    readonly simulate_op_progress: (a: number, b: number, c: any) => [number, number, number, number];
+    readonly __wbindgen_exn_store: (a: number) => void;
+    readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_drop_slice: (a: number, b: number) => void;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

@@ -125,15 +125,79 @@ export function simulate_op_collect(netlist) {
         wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
     }
 }
+
+/**
+ * Runs the simulation of a SPICE netlist (`.op` or `.tran`, Task 47)
+ * with rgspice R22 transient progress reporting
+ * ([`crate::simulate_op_progress`], Task 50) and returns the result as
+ * a JSON string (identical to [`simulate_op`]).
+ *
+ * `on_progress` is a JS function invoked once before the first step
+ * (t = 0 — the consumer learns `Tstop` immediately) and then whenever
+ * the simulated time has advanced by at least 1 % of `Tstop` (at most
+ * 101 samples per run; a final sample exactly at `Tstop` is not
+ * guaranteed); `.op` decks never invoke the callback. The callback
+ * observes only — it cannot abort the run, and a throwing callback is
+ * ignored (progress is cosmetic). The parameter is a
+ * [`js_sys::Function`] because wasm-bindgen cannot marshal a bare
+ * `dyn FnMut` (Task 50 user decision).
+ *
+ * Fail-fast (Task 50 user decision): errors are thrown as a single
+ * `Display` string (`simulation: …`) like in [`parse`] — the UI run
+ * path uses this export (contract: docs „WASM / Web-Export").
+ * @param {string} netlist
+ * @param {Function} on_progress
+ * @returns {string}
+ */
+export function simulate_op_progress(netlist, on_progress) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passStringToWasm0(netlist, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.simulate_op_progress(ptr0, len0, on_progress);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
-        __wbindgen_generic_0000000000000001: function(arg0, arg1) {
+        __wbg___wbindgen_throw_4c88d8bf264fd984: function(arg0, arg1) {
+            throw new Error(getStringFromWasm0(arg0, arg1));
+        },
+        __wbg_apply_bfe2b07b146427e2: function() { return handleError(function (arg0, arg1, arg2) {
+            const ret = arg0.apply(arg1, arg2);
+            return ret;
+        }, arguments); },
+        __wbg_new_37eb45aaf5eeb820: function() {
+            const ret = new Array();
+            return ret;
+        },
+        __wbg_push_c9f4893fc209f768: function(arg0, arg1) {
+            const ret = arg0.push(arg1);
+            return ret;
+        },
+        __wbindgen_generic_0000000000000001: function(arg0) {
+            // Cast intrinsic for `F64 -> Externref`.
+            const ret = arg0;
+            return ret;
+        },
+        __wbindgen_generic_0000000000000002: function(arg0, arg1) {
             // Cast intrinsic for `Ref(String) -> Externref`.
             const ret = getStringFromWasm0(arg0, arg1);
             return ret;
         },
-        __wbindgen_generic_0000000000000002: function(arg0, arg1) {
+        __wbindgen_generic_0000000000000003: function(arg0, arg1) {
             var v0 = getArrayJsValueFromWasm0(arg0, arg1);
             wasm.__wbindgen_free(arg0, arg1 * 4, 4);
             // Cast intrinsic for `Vector(NamedExternref("string")) -> Externref`.
@@ -153,6 +217,12 @@ function __wbg_get_imports() {
         __proto__: null,
         "./webspice_bg.js": import0,
     };
+}
+
+function addToExternrefTable0(obj) {
+    const idx = wasm.__externref_table_alloc();
+    wasm.__wbindgen_externrefs.set(idx, obj);
+    return idx;
 }
 
 function getArrayJsValueFromWasm0(ptr, len) {
@@ -185,6 +255,15 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function handleError(f, args) {
+    try {
+        return f.apply(this, args);
+    } catch (e) {
+        const idx = addToExternrefTable0(e);
+        wasm.__wbindgen_exn_store(idx);
+    }
 }
 
 function passArray8ToWasm0(arg, malloc) {
