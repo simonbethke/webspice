@@ -37,18 +37,18 @@ export namespace Components {
      */
     interface WsButton {
         /**
+          * Tooltip of the inner button. Named `buttonTitle` (attribute `button-title`) on purpose: `title` is a reserved public name (native `HTMLElement.prototype.title`) — docs „Button component (Task 42)".
+         */
+        "buttonTitle"?: string;
+        /**
           * Disabled state: the inner button gets the native `disabled` attribute; programmatic clicks on the host are suppressed (see `onDocClickCapture`).
           * @default false
          */
         "disabled": boolean;
         /**
-          * A11y: forward the focus to the inner button (the host is not natively focusable). `<app-root>` focuses the splash CTA and the wizard CTAs through it. `async` per the Stencil requirement for external `@Method`s; the name intentionally shadows the native `focus()` — that is the point (docs „Button component (Task 42)").
+          * A11y: forward the focus to the inner button (the host is not natively focusable). `<app-root>` focuses the splash CTA and the wizard CTAs through it. `async` per the Stencil requirement for external `@Method`s. Named `focusButton` (not `focus`) on purpose: `focus` is a reserved public name (native `HTMLElement.prototype.focus`) — docs „Button component (Task 42)".
          */
-        "focus": () => Promise<void>;
-        /**
-          * Tooltip of the inner button.
-         */
-        "title"?: string;
+        "focusButton": () => Promise<void>;
         /**
           * Button type — the inner button never becomes an implicit `submit`.
           * @default 'button'
@@ -133,11 +133,6 @@ export namespace Components {
          */
         "dialogTitle"?: string;
         /**
-          * Header drag enabled (Task 28).
-          * @default true
-         */
-        "draggable": boolean;
-        /**
           * Consumer permission gate for the Escape key: while `open && escapeClose` an Escape keydown fires `dialog-close`. The viewer syncs this flag to the topmost dialog of the Escape chain; dialogs outside the chain (splash, wizard) never set it.
           * @default false
          */
@@ -147,6 +142,11 @@ export namespace Components {
           * @default false
          */
         "footer": boolean;
+        /**
+          * Header drag enabled. Named `headerDraggable` (attribute `header-draggable`, not `draggable`) on purpose: a native `HTMLElement.prototype.draggable` collision.
+          * @default true
+         */
+        "headerDraggable": boolean;
         /**
           * Sets `aria-labelledby` on the card directly instead of the internal header id (splash: the label is the hero heading in the default slot).
          */
@@ -205,11 +205,7 @@ declare global {
      * stay with the consumer. Base/variant styles live in `ws-button.css`
      * (deduplicated from the viewer CSS).
      */
-    interface HTMLWsButtonElement extends Omit<Components.WsButton, "focus">, HTMLStencilElement {
-        /**
-          * A11y: forward the focus to the inner button (the host is not natively focusable). `<app-root>` focuses the splash CTA and the wizard CTAs through it. `async` per the Stencil requirement for external `@Method`s; the name intentionally shadows the native `focus()` — that is the point (docs „Button component (Task 42)").
-         */
-        "focus": () => Promise<void>;
+    interface HTMLWsButtonElement extends Components.WsButton, HTMLStencilElement {
     }
     var HTMLWsButtonElement: {
         prototype: HTMLWsButtonElement;
@@ -293,14 +289,14 @@ declare namespace LocalJSX {
      */
     interface WsButton {
         /**
+          * Tooltip of the inner button. Named `buttonTitle` (attribute `button-title`) on purpose: `title` is a reserved public name (native `HTMLElement.prototype.title`) — docs „Button component (Task 42)".
+         */
+        "buttonTitle"?: string;
+        /**
           * Disabled state: the inner button gets the native `disabled` attribute; programmatic clicks on the host are suppressed (see `onDocClickCapture`).
           * @default false
          */
         "disabled"?: boolean;
-        /**
-          * Tooltip of the inner button.
-         */
-        "title"?: string;
         /**
           * Button type — the inner button never becomes an implicit `submit`.
           * @default 'button'
@@ -361,11 +357,6 @@ declare namespace LocalJSX {
          */
         "dialogTitle"?: string;
         /**
-          * Header drag enabled (Task 28).
-          * @default true
-         */
-        "draggable"?: boolean;
-        /**
           * Consumer permission gate for the Escape key: while `open && escapeClose` an Escape keydown fires `dialog-close`. The viewer syncs this flag to the topmost dialog of the Escape chain; dialogs outside the chain (splash, wizard) never set it.
           * @default false
          */
@@ -375,6 +366,11 @@ declare namespace LocalJSX {
           * @default false
          */
         "footer"?: boolean;
+        /**
+          * Header drag enabled. Named `headerDraggable` (attribute `header-draggable`, not `draggable`) on purpose: a native `HTMLElement.prototype.draggable` collision.
+          * @default true
+         */
+        "headerDraggable"?: boolean;
         /**
           * Sets `aria-labelledby` on the card directly instead of the internal header id (splash: the label is the hero heading in the default slot).
          */
@@ -408,13 +404,13 @@ declare namespace LocalJSX {
     interface WsButtonAttributes {
         "variant": 'primary' | 'secondary';
         "disabled": boolean;
-        "title": string;
+        "buttonTitle": string;
         "type": 'button' | 'submit';
     }
     interface WsDialogAttributes {
         "open": boolean;
         "dialogTitle": string;
-        "draggable": boolean;
+        "headerDraggable": boolean;
         "closable": boolean;
         "escapeClose": boolean;
         "footer": boolean;

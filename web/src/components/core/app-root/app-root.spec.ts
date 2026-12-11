@@ -204,6 +204,8 @@ const REFERENCE_AST: Schematic = {
  * raw `5.001 V`. */
 const REFERENCE_SIM_JSON = JSON.stringify({
   title: null,
+  // Task 47 (contract change): `times` = one stamp per sample (`.op` → `[0.0]`).
+  times: [0],
   waveforms: [
     { name: 'v(1)', points: [5.001] },
     { name: 'v(0)', points: [0] },
@@ -3774,14 +3776,14 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     Reflect.deleteProperty(navigator, 'language');
   });
 
-  it('menu: title "Simulation" between "View" and "Help"; entry "Run .op analysis"', async () => {
+  it('menu: title "Simulation" between "View" and "Help"; entry "Analyse starten" (Task 47 rename)', async () => {
     const p = await page();
     await flush();
     const titles = Array.from(menubarOf(p).querySelectorAll('.menu-title')).map(
       (b) => b.textContent?.trim()
     );
     expect(titles).toEqual(['Datei', 'Bearbeiten', 'Anzeige', 'Simulation', 'Hilfe']);
-    expect(simEntryOf(p).textContent?.trim()).toBe('`.op`-Analyse starten');
+    expect(simEntryOf(p).textContent?.trim()).toBe('Analyse starten');
   });
 
   it('menu entry initially `disabled` (no schematic); active after `.asc` load', async () => {
@@ -4053,6 +4055,7 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     await loadAst(p);
     simState.result = JSON.stringify({
       title: null,
+      times: [0],
       waveforms: [{ name: 'v(1)', points: [5] }],
       warnings: ['erste Warnung', 'zweite Warnung'],
     });
@@ -4269,7 +4272,7 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     expect(libWindowOf(p).open).toBe(false);
   });
 
-  it('i18n (en): title "Simulate"/"Run .op analysis", window title ".op analysis", "OK", "Warnings", "Netlist errors (N)", "Duration: X.X s"', async () => {
+  it('i18n (en): title "Simulate"/"Run analysis", window title "Analysis", "OK", "Warnings", "Netlist errors (N)", "Duration: X.X s"', async () => {
     Object.defineProperty(navigator, 'language', {
       configurable: true,
       value: 'en-US',
@@ -4281,11 +4284,11 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
       (b) => b.textContent?.trim()
     );
     expect(titles).toEqual(['File', 'Edit', 'View', 'Simulate', 'Help']);
-    expect(simEntryOf(p).textContent?.trim()).toBe('Run .op analysis');
+    expect(simEntryOf(p).textContent?.trim()).toBe('Run analysis');
     await loadAst(p);
     await runSimulation(p);
     const overlay = simOverlayOf(p);
-    expect(overlay.shadowRoot!.querySelector('.dialog-title')?.textContent).toBe('.op analysis');
+    expect(overlay.shadowRoot!.querySelector('.dialog-title')?.textContent).toBe('Analysis');
     const block = overlay.querySelector('[data-sim-error]');
     expect(block?.querySelector('h3')?.textContent).toBe('Netlist errors (1)');
     const lines = Array.from(
@@ -4303,6 +4306,7 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     simState.ast = REFERENCE_AST;
     simState.result = JSON.stringify({
       title: null,
+      times: [0],
       waveforms: [{ name: 'v(1)', points: [5] }],
       warnings: ['some warning'],
     });
@@ -4339,6 +4343,123 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     expect(vp2.querySelector('[data-sim-labels]')).not.toBeNull();
     expect(vp2.querySelector('[data-sim-hits]')).not.toBeNull();
     expect(simLabelTextsOf(p)).toEqual(['???']);
+  });
+
+  /* ---- Task 47: `.tran` flow + plot window (`[data-plot]`) ---- */
+
+  /** Plot window overlay (Task 47, `[data-plot]`). */
+  function plotOf(p: SpecPage): OverlayEl {
+    const el = shadowOf(p).querySelector<OverlayEl>('[data-plot]');
+    if (el === null) throw new Error('plot window (`[data-plot]`) not found');
+    return el;
+  }
+
+  /** Schematic declaring a transient analysis (`!.tran 0 1m` TEXT). */
+  const TRAN_AST: Schematic = {
+    ...REFERENCE_AST,
+    texts: [
+      { x: 10, y: 10, align: 'Center', size: -1, is_command: true, text: '.tran 0 1m' },
+    ],
+  };
+
+  /** `.tran` result (multi-sample; Task 47 contract: `times` per sample).
+   *  `v(1)` ends at 2.501 → DATAFLAG `round($*10)/10` → `2.5 V`. */
+  const TRAN_SIM_JSON = JSON.stringify({
+    title: null,
+    times: [0, 0.0005, 0.001],
+    waveforms: [
+      { name: 'v(1)', points: [5, 4.2, 2.501] },
+      { name: 'v(0)', points: [0, 0, 0] },
+    ],
+    warnings: [],
+  });
+
+  it('.tran flow (Task 47): netlist keeps `.tran` (no `.op`), plot window opens above the simulation dialog (which stays open with duration + OK, no report)', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    // Netlist contract: `.tran` passes through, no `.op` appended.
+    expect(simState.calls).toEqual(['V1 1 0 5\nR1 1 0 1k\n.tran 0 1m']);
+    // Plot window opens **above** the still-open simulation dialog.
+    expect(plotOf(p).open).toBe(true);
+    expect(simOverlayOf(p).open).toBe(true);
+    expect(simDurationOf(p)).not.toBeNull();
+    expect(simOkOf(p).hidden).toBe(false);
+    // The operating-point report is `.op`-specific → not in the dialog.
+    expect(simOverlayOf(p).querySelector('[data-sim-report]')).toBeNull();
+    // Plot title (de, `plotTitle`).
+    expect(
+      plotOf(p).shadowRoot!.querySelector('.dialog-title')?.textContent?.trim()
+    ).toBe('Transientanalyse');
+  });
+
+  it('.tran flow (Task 47): plot SVG carries one polyline per waveform + legend entries; `.op` flow leaves the plot closed', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const svg = plotOf(p).querySelector<SVGSVGElement>('[data-plot-svg]');
+    expect(svg).not.toBeNull();
+    const curves = svg!.querySelectorAll('polyline[data-curve]');
+    expect(Array.from(curves).map((c) => c.getAttribute('data-curve'))).toEqual([
+      'v(1)',
+      'v(0)',
+    ]);
+    const legendTexts = Array.from(
+      svg!.querySelectorAll('[data-plot-legend] text'),
+    ).map((t) => t.textContent);
+    expect(legendTexts).toEqual(['v(1)', 'v(0)']);
+    // `.op` flow (reference AST: no analysis declared → `.op` appended):
+    // report in the dialog, plot window stays closed.
+    simState.ast = REFERENCE_AST;
+    simState.result = REFERENCE_SIM_JSON;
+    await loadAst(p);
+    await runSimulation(p);
+    expect(simOverlayOf(p).querySelector('[data-sim-report]')).not.toBeNull();
+    expect(plotOf(p).open).toBe(false);
+  });
+
+  it('.tran DATAFLAG label (Task 47): the **last** sample of the multi-sample result (`2.5 V`, not the first)', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    // Net `1` at (100, 120): last v(1) sample 2.501 → round(25.01)/10 = 2.5.
+    expect(simLabelTextsOf(p)).toEqual(['2.5 V']);
+    expect(plotOf(p).open).toBe(true);
+  });
+
+  it('Escape chain (Task 47): plot on top — first Escape closes the plot (simulation stays), „Schließen" closes only the plot', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    expect(plotOf(p).open).toBe(true);
+    expect(simOverlayOf(p).open).toBe(true);
+    pressEscape();
+    await flush();
+    expect(plotOf(p).open).toBe(false);
+    expect(simOverlayOf(p).open).toBe(true);
+    // Footer button „Schließen" (plotClose): closes the plot only.
+    await runSimulation(p);
+    expect(plotOf(p).open).toBe(true);
+    buttonIn(plotOf(p), 'Schließen').click();
+    await flush();
+    expect(plotOf(p).open).toBe(false);
+    expect(simOverlayOf(p).open).toBe(true);
   });
 });
 

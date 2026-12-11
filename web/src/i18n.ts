@@ -86,9 +86,9 @@ export interface Translations {
   // No-File / A11y
   noFile: string;
   closeAria: string;
-  // Simulation (Task 33)
+  // Simulation (Task 33; Task 47: run-analysis naming + plot window)
   menuSimulation: string;
-  menuSimulateOp: string;
+  menuRunAnalysis: string;
   simTitle: string;
   simWarnings: string;
   simOpPoint: string;
@@ -97,6 +97,9 @@ export interface Translations {
   simBusy: string;
   simDuration: string;
   simOk: string;
+  plotTitle: string;
+  plotEmpty: string;
+  plotClose: string;
   // Export window (Task 36)
   exportTitle: string;
   exportCount: string;
@@ -189,8 +192,8 @@ export const translations: Record<Language, Translations> = {
     noFile: 'keine Datei geladen',
     closeAria: 'Schließen',
     menuSimulation: 'Simulation',
-    menuSimulateOp: '`.op`-Analyse starten',
-    simTitle: '.op-Analyse',
+    menuRunAnalysis: 'Analyse starten',
+    simTitle: 'Analyse',
     simWarnings: 'Warnungen',
     simOpPoint: 'Operating Point',
     simNetlistErrors: 'Netlist-Fehler ({count})',
@@ -198,6 +201,9 @@ export const translations: Record<Language, Translations> = {
     simBusy: 'rechne …',
     simDuration: 'Dauer: {time}',
     simOk: 'OK',
+    plotTitle: 'Transientanalyse',
+    plotEmpty: 'Keine Daten',
+    plotClose: 'Schließen',
     exportTitle: 'Bibliothek exportieren',
     exportCount: '{symbol}{model}',
     exportModels: 'Modelle',
@@ -288,8 +294,8 @@ export const translations: Record<Language, Translations> = {
     noFile: 'no file loaded',
     closeAria: 'Close',
     menuSimulation: 'Simulate',
-    menuSimulateOp: 'Run .op analysis',
-    simTitle: '.op analysis',
+    menuRunAnalysis: 'Run analysis',
+    simTitle: 'Analysis',
     simWarnings: 'Warnings',
     simOpPoint: 'Operating Point',
     simNetlistErrors: 'Netlist errors ({count})',
@@ -297,6 +303,9 @@ export const translations: Record<Language, Translations> = {
     simBusy: 'calculating…',
     simDuration: 'Duration: {time}',
     simOk: 'OK',
+    plotTitle: 'Transient analysis',
+    plotEmpty: 'No data',
+    plotClose: 'Close',
     exportTitle: 'Export library',
     exportCount: '{symbol}{model}',
     exportModels: 'Models',

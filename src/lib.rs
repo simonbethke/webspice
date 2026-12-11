@@ -218,14 +218,18 @@ pub fn asy_to_json(symbol: &AsySymbol) -> Result<String, Error> {
     Ok(serde_json::to_string(symbol)?)
 }
 
-/// Runs the `.op` simulation of a SPICE netlist via `rgspice-sim` and
-/// returns the result as a JSON string (web export, task 33).
+/// Runs the simulation of a SPICE netlist via `rgspice-sim` and returns
+/// the result as a JSON string (web export, task 33).
 ///
-/// The JSON contract (`title`, `waveforms`, `warnings`; for `.op` exactly
-/// one sample per waveform, first all `v(<node>)`, then all `i(<name>)`)
-/// is documented in the section „Simulation (Task 33)" of
-/// `docs/documentation.md`. rgspice errors (stable English messages) pass
-/// through as [Error::Simulation].
+/// Since rgspice S3 (task 47) the analysis is whatever the deck declares
+/// (`.op` or `.tran`); the historical name `simulate_op` is kept (the
+/// WASM export names must not churn — see docs „Simulation (Task 47)").
+///
+/// The JSON contract (`title`, `times`, `waveforms`, `warnings`; one time
+/// stamp per sample — `.op` → `[0.0]`, `.tran` → the transient time
+/// points; first all `v(<node>)`, then all `i(<name>)`) is documented in
+/// the section „Simulation (Task 33)" of `docs/documentation.md`. rgspice
+/// errors (stable English messages) pass through as [Error::Simulation].
 pub fn simulate_op(netlist: &str) -> Result<String, Error> {
     let result = rgspice_sim::simulate(netlist).map_err(|e| Error::Simulation(e.to_string()))?;
     simulation_json(&result)
@@ -253,9 +257,9 @@ pub fn simulate_op_collect(netlist: &str) -> Result<String, Vec<Error>> {
 }
 
 /// Serializes a `rgspice` [rgspice_sim::SimulationResult] as the JSON
-/// contract string (`title`, `waveforms`, `warnings`). `rgspice-sim` has no
-/// serde dependency — the JSON is built manually (field names = JSON
-/// contract, see docs „Simulation (Task 33)").
+/// contract string (`title`, `times`, `waveforms`, `warnings`).
+/// `rgspice-sim` has no serde dependency — the JSON is built manually
+/// (field names = JSON contract, see docs „Simulation (Task 33)").
 fn simulation_json(result: &rgspice_sim::SimulationResult) -> Result<String, Error> {
     let waveforms: Vec<serde_json::Value> = result
         .waveforms
@@ -269,6 +273,7 @@ fn simulation_json(result: &rgspice_sim::SimulationResult) -> Result<String, Err
         .collect();
     let json = serde_json::json!({
         "title": result.title,
+        "times": result.times,
         "waveforms": waveforms,
         "warnings": result.warnings,
     });
@@ -589,6 +594,8 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert!(value["title"].is_null());
         assert_eq!(value["warnings"], serde_json::json!([]));
+        // Task 47 (contract change): `times` = one stamp per sample.
+        assert_eq!(value["times"], serde_json::json!([0.0]));
         let names: Vec<&str> = value["waveforms"]
             .as_array()
             .unwrap()
@@ -604,6 +611,31 @@ mod tests {
         assert_eq!(pts(&waves[1]), serde_json::json!([0.0]).as_array().unwrap());
         assert!((pts(&waves[2])[0].as_f64().unwrap() - 5e-3).abs() < 1e-12);
         assert!((pts(&waves[3])[0].as_f64().unwrap() + 5e-3).abs() < 1e-12);
+    }
+
+    /// Task 47: a `.tran` deck runs through the same exports — `times`
+    /// carries the transient time stamps (t = 0 … Tstop), every waveform
+    /// has one sample per stamp; the resistive deck keeps `v(1) = 5`.
+    #[test]
+    fn simulate_op_tran_returns_time_stamps() {
+        let json = simulate_op("V1 1 0 5\nR1 1 0 1k\n.tran 1u 10u\n").unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let times = value["times"].as_array().unwrap();
+        assert!(times.len() > 1, "expected multiple stamps: {value}");
+        assert_eq!(times[0].as_f64().unwrap(), 0.0);
+        let last = times[times.len() - 1].as_f64().unwrap();
+        assert!((last - 1e-5).abs() < 1e-12, "Tstop missing: {last}");
+        for w in value["waveforms"].as_array().unwrap() {
+            assert_eq!(
+                w["points"].as_array().unwrap().len(),
+                times.len(),
+                "waveform {} length mismatch",
+                w["name"].as_str().unwrap()
+            );
+        }
+        let waves = value["waveforms"].as_array().unwrap();
+        assert_eq!(waves[0]["name"].as_str().unwrap(), "v(1)");
+        assert!((waves[0]["points"][0].as_f64().unwrap() - 5.0).abs() < 1e-9);
     }
 
     /// Task 33: rgspice errors pass through verbatim as `Error::Simulation`;

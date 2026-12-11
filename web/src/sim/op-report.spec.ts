@@ -68,6 +68,7 @@ describe('formatOpReport', () => {
   /** Reference result shape (spec `REFERENCE_SIM_JSON`: rgspice order). */
   const result = (waveforms: SimulationResult['waveforms']): SimulationResult => ({
     title: null,
+    times: [0],
     waveforms,
     warnings: [],
   });

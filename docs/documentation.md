@@ -327,6 +327,12 @@ what is described in this section applies.
   grid points → `gridPointColor`; unconnected-pin markers →
   `unconnectedPinColor`; DATAFLAG schematic labels (see „Result Display
   on the Schematic") → `dataFlagColor`; stroke: `penThickness` (Bold = 2×).
+   **Plot keys (Task 47)**: `plotColors` (array of waveform colors,
+   cycled per curve), `plotGridColor`, `plotAxisColor`,
+   `plotTextColor`, `plotFontSize` — consumed by the pure plot module
+   `web/src/sim/plot.ts` (plot window, see "Behavior of `<app-root>`"
+   → "Plot window (Task 47)"); theme-consistent dark copper/amber
+   (see "Theme (Task 26)" palette).
    **Default colors (as of 2026-11-29):** `wireColor`, `symbolColor`,
    `netlabelColor`, `pinColor` = `#FFA12E` (copper orange, noticeably
    brighter per user request; gradient `#0000C0` → `#D56802` → `#FFA12E`);
@@ -540,11 +546,13 @@ Browser export of the library (wasm32), consumed by the web frontend (section
   (JSON contract: section "Symbol Rendering (.asy)")
 - WASM export: `simulate_op(netlist: &str) -> Result<String, JsValue>`
   (`src/wasm.rs`) = core function `simulate_op` in `src/lib.rs`
-  (`rgspice_sim::simulate` + `serde_json::to_string`);
-  JSON contract: section "Simulation (Task 33)"
+  (`rgspice_sim::simulate` + `serde_json::to_string`); since Task 47
+  the netlist may also be a `.tran` deck (the export name is
+  historical); JSON contract: section "Simulation (Task 33)"
 - WASM export: `simulate_op_collect(netlist: &str) -> Result<String, JsValue>`
   (`src/wasm.rs`, Task 40) = core function `simulate_op_collect` in
-  `src/lib.rs` (`rgspice_sim::simulate_collect`, rgspice R10); success JSON
+  `src/lib.rs` (`rgspice_sim::simulate_collect`, rgspice R10); name
+  historical like `simulate_op` (Task 47); success JSON
   identical to `simulate_op`; `Err` throws a **JS array of `Display` strings**
   (`JsValue::from(Vec<String>)`, each `simulation: <message>`) — deviation from
   the single-string throw of the other exports (error contract below)
@@ -566,11 +574,15 @@ Browser export of the library (wasm32), consumed by the web frontend (section
   frontend distinguishes via `Array.isArray(e)`. `parse_file` remains
   host-only.
 
-## Simulation (Task 33): `.op` Analysis via `rgspice`
-The `.op` simulation of the loaded circuit runs **in the browser**:
+## Simulation (Task 33): Analysis via `rgspice` (Task 47: `.op` + `.tran`)
+The simulation of the loaded circuit (`.op` operating point or, since
+Task 47, `.tran` transient) runs **in the browser**:
 the web frontend generates a SPICE netlist from the AST + resolved `.asy`
 symbols (pure TS function, see "Netlist-Generator" below) and calls
 the WASM export, which executes the local crate `rgspice`.
+Task 47: the analysis that runs is the one the **schematic declares**
+(`!.tran …` → transient, otherwise `.op` operating point; user
+decision: no entry dialog, parameters come from the schematic).
 
 - **Integration**: Cargo **git dependency** (explicit part of the
   user request despite the "no new dependencies" rule; switched
@@ -581,16 +593,19 @@ the WASM export, which executes the local crate `rgspice`.
   subdirectory `rgspice-sim` of the repo). `rgspice`
   itself remains unchanged (read-only integration), has **no**
   external dependencies and compiles for `wasm32-unknown-unknown`.
-- **Supported: only `.op`** (rgspice stages S1–S2 + T1a/T1b: linear
-  R/C/L/V/I, nonlinear D/Q/S with `.model`, controlled sources H/E/G/F
-  and `.param` (T1a), subcircuits `.subckt`/`.ends` + `X` instances with
-  named parameter binding and parse-time expansion (T1b)). Not
-  supported: all other analyses (`.tran`, `.dc`, …) → clear
-  English rgspice error (stable strings, spec:
-  `D:/rust/rgspice/docs/spec.md`) — the UI marks the
-  `.op` limitation. The netlist generator, however, already discards
-  non-`.op` analysis directives silently beforehand (see "Netlist-Generator"
-  → "`.op` synthesis").
+- **Supported: `.op` and `.tran`** (rgspice stages S1–S3 + T1a/T1b:
+  linear R/C/L/V/I, nonlinear D/Q/S with `.model`, controlled sources
+  H/E/G/F and `.param` (T1a), subcircuits `.subckt`/`.ends` + `X`
+  instances with named parameter binding and parse-time expansion
+  (T1b), transient analysis `.tran <Tstep> <Tstop> [<tstart> [<tmax>
+  [<Uic>]]]` (S3, commit `a897a92`)). `.op` and `.tran` are
+  **mutually exclusive** in rgspice — if a deck contains both, the
+  rgspice error surfaces (the generator does **not** filter silently;
+  Task 47 decision). Not supported: `.ac`, `.dc`, `.noise`, `.tf` →
+  clear English rgspice error (stable strings, spec:
+  `D:/rust/rgspice/docs/spec.md`). The netlist generator discards
+  these four analysis directives silently beforehand (see
+  "Netlist-Generator" → "`.op` synthesis").
 - **File inlining (`.include`/`.inc`/`.lib`)**: The netlist generator
   replaces include directives **inline** with the content of the matching
   model file from the IDB `models` store (key = lowercased basename with
@@ -647,11 +662,17 @@ the WASM export, which executes the local crate `rgspice`.
   (shared internal JSON builder); `Err` throws a JS **array** of
   `Display` strings. The UI uses the collect export so that all
   rgspice errors appear at once (user motivation: `Lumex.asc` showed
-  errors one by one).
+  errors one by one). **Naming (Task 47)**: both exports keep their
+  historical `_op` names even though `rgspice_sim::simulate`/
+  `simulate_collect` now also run `.tran` decks (S3) — thin wrappers,
+  no rename cascade; documented in `src/lib.rs`/`src/wasm.rs`.
 - **JSON contract `SimulationResult`** (TS mirror:
   `web/src/types/sim.ts`, no `any`):
-  `{"title": string | null, "waveforms": [{"name": string,
-  "points": number[]}], "warnings": string[]}`. For `.op` exactly **one**
+  `{"title": string | null, "times": number[], "waveforms":
+  [{"name": string, "points": number[]}], "warnings": string[]}`.
+  **Task 47 (contract change)**: `times` = time stamp per sample in
+  rgspice order (`.tran`: the transient time points; `.op`: `[0.0]` —
+  exactly one sample). For `.op` exactly **one**
   sample per waveform. Order: first all `v(<node>)`
   (order of appearance, incl. `v(0)` = 0), then all `i(<name>)`
   (netlist order).
@@ -662,6 +683,35 @@ the WASM export, which executes the local crate `rgspice`.
   (Task 40, used by the UI) throws a JS array of all collected
   `Display` strings — the UI lists them (see "Behavior of
   `<app-root>`" → "Simulation dialog").
+- **Runs in a Web Worker** (2026-12-10, user request: the live timer
+  should keep ticking during a run): `.tran` runs can take minutes; the
+  former synchronous `simulate_op_collect` call blocked the main thread
+  and froze the UI — including the simulation dialog's live timer.
+  `web/src/wasm.ts` therefore executes the simulation in a **module
+  worker** created from a blob URL: the worker statically imports the
+  same runtime glue (`wasm/wasm.js`) and initializes it with the
+  explicit binary URL (`wasm/wasm_bg.wasm`) — identical to the main-thread
+  `ensureWasm`, no bundling. One shared worker per page (the WASM init
+  is cached inside the worker); runs carry a numeric request id (echoed
+  back by the worker) so overlapping runs resolve independently. The
+  worker posts `{ok: true, json}` / `{ok: false, errors}` back — the
+  error contract (a JS array of `simulation: …` strings) is unchanged;
+  a worker-level failure (e. g. glue not loadable) rejects the run and
+  the next run creates a fresh worker. If `Worker` is unavailable or
+  creation throws (e. g. test environment), `simulateOpCollect` falls
+  back to the synchronous main-thread call. Parsing (`parse`/`parse_asy`)
+  and netlist generation stay on the main thread (fast); no Rust/JSON
+  contract change.
+- **Known limitation (rgspice, 2026-12-10):** transient runs of stiff
+  circuits with large inductances can fail in rgspice with
+  `simulation: timestep too small during '.tran' — …` even though the
+  schematic is valid. Real example: `Lumex.asc` (1600 H output-transformer
+  windings) — LTspice XVII completes the same netlist, rgspice diverges
+  after ~50 ms of simulated time; no `.tran`-parameter or `.options`
+  workaround found. Recorded as an open investigation item in rgspice
+  `docs/open-tasks.md` (R20). Note: rgspice does not stamp `K` lines at
+  all (rgspice R11/R16 — validation only), so coupled transformers
+  simulate decoupled regardless.
 
 ### Result Display on the Schematic (2026-12-06, user request)
 The `.op` result **no longer** appears as a table in the
@@ -704,7 +754,10 @@ illegible dialog"), but — as in LTspice —
   are node voltages — `formatDataFlagValue`: integer → integer,
   otherwise up to 4 decimal places, trailing zeros trimmed;
   e.g. `round($*10)/10` at 2.236 V → `2.2 V`). Net not in result
-  or evaluation `null` → stays `???` (without unit). Color via
+  or evaluation `null` → stays `???` (without unit). **Sample choice
+  (Task 47)**: the label shows the value at the **last** time point
+  (`points[points.length - 1]`); for `.op` there is exactly one
+  sample, so the behavior is unchanged (`points[0]` ≙ last). Color via
   render config `dataFlagColor` (see "Render configuration"). The layer
   is rebuilt on every schematic rendering (`loadFile`/`refreshSchematic`) and updated on every simulation run.
 - **Label alignment** (2026-12-06, user request): from the wires whose
@@ -720,7 +773,8 @@ illegible dialog"), but — as in LTspice —
   line (stroke width 10, `pointer-events: stroke`) + per FLAG a circle
   (r 8)); on hover the tooltip `[data-sim-hint]` (HTML `<div>` in the
   canvas, near the mouse, clamped at the canvas edges) shows the net name
-  and `v(<name>) = <value> V` (3 decimal places) — only if a
+  and `v(<name>) = <value> V` (3 decimal places; same
+  last-time-point rule as the labels, Task 47) — only if a
   result exists. The hint continues to show **only the voltage**;
   rgspice `.op` does deliver component currents `i(<name>)` as well (see
   "JSON contract `SimulationResult`"), a current hint remains a
@@ -923,26 +977,41 @@ collect analogously (`errors: string[]`). Rules:
   Unlabeled nets receive sequential `1`, `2`, … in the order
   in which they are **first** used while emitting the component
   lines (names taken: `0` and all FLAG names).
-- **`.op` synthesis**: all `TEXT` with `is_command` are taken over as
+- **`.op` synthesis** (Task 47: `.tran` pass-through): all `TEXT` with
+  `is_command` are taken over as
   SPICE statements in AST order (the leading `!` is removed).
-  **Non-`.op` analysis directives are discarded by
-  the generator silently** (user decision 2026-12-05): first
-  token case-insensitively `.tran`, `.ac`, `.dc`, `.noise` or `.tf` →
-  line dropped (rgspice S1 supports only `.op`; a passed-through
-  `!.tran …` would fail with `unsupported statement '.tran' (not yet
-  implemented)`). **`K` lines (mutual inductance) pass
+  **Unsupported analysis directives are discarded by
+  the generator silently** (user decision 2026-12-05, shrunk in
+  Task 47): first
+  token case-insensitively `.ac`, `.dc`, `.noise` or `.tf` →
+  line dropped (rgspice supports only `.op` and `.tran` since S3).
+  **`.tran` passes through unchanged** (Task 47): `!.tran <Tstep>
+  <Tstop> …` reaches rgspice verbatim (like `.param`); if a `.tran`
+  directive is present, **no `.op` is appended** (the analysis the
+  schematic declares runs; user decision Task 47). `.op` + `.tran`
+  both present → both go into the netlist, rgspice rejects the deck
+  with its "mutually exclusive" error (no silent filtering).
+  **`K` lines (mutual inductance) pass
   through unchanged** (Task 38, because rgspice R11 is done): rgspice
   parses/validates `Kn ind1 ind2 <k>` (k ∈ −1..1, forward references to
   declared `L` devices allowed), but does not stamp them — for `.op`
   K is numerically irrelevant (inductors are DC shorts,
   `op.rs`); a deck with and without a `K` line delivers identical
   results. Before Task 38 the generator still discarded `K` lines
-  silently. Only the non-`.op` analysis filtering
+  silently. The analysis filtering
   also applies to lines of embedded model file contents
-  (shared emit path). If there is no `.op` statement among them
-  (case-insensitive, first token), `.op` is **appended** (the
-  menu item explicitly starts a `.op` analysis). Several
+  (shared emit path). If there is neither a `.op` nor a `.tran`
+  statement among them (case-insensitive, first token), `.op` is
+  **appended** (fallback: no analysis declared → operating point;
+  user decision Task 47). Several
   `.op` → rgspice error (`.op` at most once).
+- **`hasTranDirective(netlist: string): boolean`** (Task 47, PURE
+  export of `netlist.ts`): scans the **final netlist** line by line
+  (comment-stripped lines, first token case-insensitive `.tran`) and
+  reports whether a transient analysis is declared. The app root uses
+  it **after** `generateNetlist()` to decide plot window vs. operating
+  point report (directive-based, not result-based; user decision
+  Task 47).
 - **Include inlining** (bugfix 2026-12-04): directives with
   `.include`/`.inc`/`.lib` as first token (case-insensitive) are
   replaced by the model file content from `models` (lookup:
@@ -1101,10 +1170,12 @@ web/
     ├── wasm.ts                         # lazy WASM loader (once, cached; Task 33: + `simulateOp()`; Task 40: + `simulateOpCollect()`)
     ├── i18n.ts                         # Task 31: i18n (de/en) — translation table, `resolveLanguage()`/`setLanguage()`, locale mapping, plural helper, `{key}` formatter
     ├── types/ast.ts                    # TS interfaces = JSON contract (section "WASM / Web-Export")
-    ├── types/sim.ts                    # Task 33: TS interfaces `SimulationResult`/`Waveform` = JSON contract (section "Simulation (Task 33)")
+    ├── types/sim.ts                    # Task 33: TS interfaces `SimulationResult`/`Waveform` = JSON contract (section "Simulation (Task 33)"; Task 47: + `times`)
     ├── sim/
-    │   ├── netlist.ts                  # Task 33: PURE netlist generator (AST + symbols → SPICE `.op` netlist; rules see "Simulation (Task 33)" → "Netlist-Generator"; shared net machine `netsFromAst`/`emitComponentLines`)
-    │   ├── netlist.spec.ts             # Task 33: unit tests (connectivity, net naming, SpiceLine/`?`, `.op` synthesis, error cases; Task 34: SpiceLine synthesis)
+    │   ├── netlist.ts                  # Task 33: PURE netlist generator (AST + symbols → SPICE netlist; rules see "Simulation (Task 33)" → "Netlist-Generator"; shared net machine `netsFromAst`/`emitComponentLines`; Task 47: `.tran` pass-through + `hasTranDirective()`)
+    │   ├── netlist.spec.ts             # Task 33: unit tests (connectivity, net naming, SpiceLine/`?`, `.op` synthesis, error cases; Task 34: SpiceLine synthesis; Task 47: `.tran` pass-through, `hasTranDirective`)
+    │   ├── plot.ts                     # Task 47: PURE SVG waveform plot (SimulationResult → axes/grid/polylines/legend; render values from render-config.json; see "Behavior of `<app-root>`" → "Plot window (Task 47)")
+    │   ├── plot.spec.ts                # Task 47: unit tests (nice ticks, degenerate ranges, polyline colors, legend, empty result)
     │   ├── block-extract.ts            # Bugfix 2026-12-05: block symbol extraction (PURE; schematic → `.subckt` text; see "Hierarchy (Block Symbols)")
     │   └── block-extract.spec.ts       # Bugfix 2026-12-05: unit tests (parsed AST injected; see "Required test cases")
     ├── symbol-library/                 # Task 15: user symbol library (directory/zip/archive → IndexedDB, Task 27: merge)
@@ -1119,20 +1190,20 @@ web/
     │   ├── export.ts                   # Task 36: PURE export grouping (`symbolCategory`, `groupLibraryForExport` incl. model mapping)
     │   └── export.spec.ts              # Task 36: unit tests (categories, model mapping)
     ├── render/
-    │   ├── render-config.json          # LTspice theme/toggles (JSON, Task 10; default config for render.ts)
+    │   ├── render-config.json          # LTspice theme/toggles (JSON, Task 10; default config for render.ts; Task 47: + plot keys)
     │   ├── render.ts                   # PURE: AST → SVG DOM (Task 27: + `renderSymbolPreview()`)
     │   └── render.spec.ts              # jsdom unit tests (incl. `renderSymbolPreview`, Task 27)
     └── components/core/
         ├── app-root/                   # Task 46: application root `<app-root>` (section "Behavior of `<app-root>`") — orchestrates ws-toolbar + ws-canvas + ws-dialog instances + status bar; engine (ensureWasm/simulateOpCollect), state, i18n, splash/wizard
-        │   ├── app-root.tsx           # <app-root> (renamed from <schematic-viewer>, Task 46): Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar via `<ws-toolbar>` (Task 44) + simulation dialog (Task 33) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel; drawing area (SVG host, pan/zoom) via `<ws-canvas>` (Task 45)
+        │   ├── app-root.tsx           # <app-root> (renamed from <schematic-viewer>, Task 46): Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar via `<ws-toolbar>` (Task 44) + simulation dialog (Task 33) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel; drawing area (SVG host, pan/zoom) via `<ws-canvas>` (Task 45); plot window for `.tran` results (Task 47)
         │   ├── app-root.css
         │   └── app-root.spec.ts       # spec tests: Start Experience: splash + wizard + no-file (Task 25, supersedes 23/20), menu + settings (Task 22), library window + merge + archive (Task 27), simulation menu + simulation dialog + errors (Task 33); button queries match `button` and `ws-button` (Task 42); pan/zoom/pinch/plan-grid tests moved to `ws-canvas.spec.ts` (Task 45)
         ├── ws-button/                  # Task 42: reusable button component (section "Button component (Task 42)")
-        │   ├── ws-button.tsx          # <ws-button>: shadow-DOM button — variants primary/secondary, label via slot, props disabled/title/type, focus() forwarding, programmatic-click guard while disabled
+        │   ├── ws-button.tsx          # <ws-button>: shadow-DOM button — variants primary/secondary, label via slot, props disabled/buttonTitle/type, focusButton() forwarding, programmatic-click guard while disabled
         │   ├── ws-button.css          # base + variant styles (deduplicated from the viewer CSS)
-        │   └── ws-button.spec.ts      # unit tests (variant classes, disabled, title, slot text, click guard, focus)
+        │   └── ws-button.spec.ts      # unit tests (variant classes, disabled, buttonTitle, slot text, click guard, focusButton)
         ├── ws-dialog/                  # Task 43: reusable dialog component (section "Dialog component (Task 43)")
-        │   ├── ws-dialog.tsx          # <ws-dialog>: shadow-DOM dialog — card/header/✕/drag/footer, props open/dialogTitle/draggable/closable/escapeClose/footer/closeLabel/labelledby, event dialog-close
+        │   ├── ws-dialog.tsx          # <ws-dialog>: shadow-DOM dialog — card/header/✕/drag/footer, props open/dialogTitle/headerDraggable/closable/escapeClose/footer/closeLabel/labelledby, event dialog-close
         │   ├── ws-dialog.css          # shared card/header/✕ styles (deduplicated from the viewer CSS)
         │   └── ws-dialog.spec.ts      # unit tests (open/close, ✕, escape gate, drag start/clamp/reset, slots)
         ├── ws-toolbar/                 # Task 44: reusable toolbar component (section "Toolbar component (Task 44)")
@@ -1153,7 +1224,9 @@ that replaces the standard-look `<button>` elements of `<app-root>`.
 
 - **Props**: `variant?: 'primary' | 'secondary'` (default `'secondary'`; the
   inner `<button>` carries the class `btn-primary` / `btn-secondary`),
-  `disabled?: boolean`, `title?: string`, `type?: 'button' | 'submit'`
+  `disabled?: boolean`, `buttonTitle?: string` (attribute `button-title`;
+  named `buttonTitle` on purpose: `title` is a reserved public name —
+  native `HTMLElement.prototype.title`), `type?: 'button' | 'submit'`
   (default `'button'`). The label is light-DOM content projected through a
   `<slot>` inside the inner button; `data-i18n` on the host keeps working —
   `applyLanguage()` replaces the slot content with the translated text node.
@@ -1171,9 +1244,11 @@ that replaces the standard-look `<button>` elements of `<app-root>`.
   (no `:disabled` rule), matching the previous Settings „Export…" behavior.
 - **Shadow-DOM behavior**: `:host([hidden]) { display: none }` keeps the
   imperative `hidden` toggling working (the `:host` display rule would
-  otherwise override the UA `[hidden]` rule); `focus()` is a component
-  method that forwards to the inner button (the host is not natively
-  focusable — the viewer focuses the splash CTA and the wizard CTA); a
+  otherwise override the UA `[hidden]` rule); `focusButton()` is a
+  component method that forwards focus to the inner button (the host is
+  not natively focusable — the viewer focuses the splash CTA and the
+  wizard CTAs through it; named `focusButton` on purpose: `focus` is a
+  reserved public name — native `HTMLElement.prototype.focus`); a
   document-level capture-phase guard suppresses **programmatic** clicks
   (`host.click()`) while `disabled`, matching native button semantics
   (clicks on a disabled inner button never dispatch anyway).
@@ -1205,7 +1280,9 @@ the Escape chain, and the close handlers.
     dialog host carries no `data-i18n`, which would destroy the slotted
     content). Named `dialogTitle` on purpose: a prop called `title` would
     collide with the native `HTMLElement.prototype.title`.
-  - `draggable?: boolean` (default `true`) — header drag enabled.
+  - `headerDraggable?: boolean` (attribute `header-draggable`, default
+    `true`) — header drag enabled; named `headerDraggable` on purpose:
+    `draggable` is a reserved public name.
   - `closable?: boolean` (default `false`) — render the ✕ close button;
     clicking it fires `dialog-close`.
   - `escapeClose?: boolean` — viewer permission gate for the Escape key: while
@@ -1368,7 +1445,7 @@ SVG; only the host reference moves from viewer to canvas.
 - **Public methods** — all `@Method() async` (Stencil only proxies
   *decorated* members onto the host element, in the lazy build and in the
   spec-test env alike; plain class methods would be invisible to consumers
-  — same pattern as `ws-button.focus()`): `zoomIn()` / `zoomOut()` (center
+  — same pattern as `ws-button.focusButton()`): `zoomIn()` / `zoomOut()` (center
   anchor, factor 1.25 / 1÷1.25), `resetView()` (k = 1, content centered),
   `fitView()` (fit all content into the viewBox) — the viewer's View-menu
   handlers call these; plus `requestRender()`. The method bodies are fully
@@ -1435,14 +1512,20 @@ SVG; only the host reference moves from viewer to canvas.
   - **Edit**: placeholder (opens empty, no entries yet, Task 23+).
   - **View**: „Hinein zoomen", „Heraus zoomen", „1:1",
     „An Fenster anpassen" (replaces the old zoom buttons `+`/`−`/`1:1`/`Fit`).
-  - **Simulation** (Task 33): „`.op`-Analyse starten" / en „Run .op
-    analysis" — only **active** when a schematic is loaded
-    (otherwise `disabled`; clicking without a schematic does nothing); starts
+  - **Simulation** (Task 33, renamed item Task 47): „Analyse starten" /
+    en „Run analysis" (i18n key `menuRunAnalysis`, previously
+    `menuSimulateOp` „`.op`-Analyse starten") — only **active** when a
+    schematic is loaded
+    (otherwise `disabled`; clicking without a schematic does nothing);
+    starts
     `generateNetlist()` (see "Simulation (Task 33)" → "Netlist-Generator")
     → WASM `simulateOpCollect()` (Task 40, rgspice R10) →
     simulation dialog (opens when the run starts, remains at the end with
     duration + „OK"; see "Behavior of `<app-root>`" →
-    "Simulation dialog").
+    "Simulation dialog"). Task 47: the run executes whatever the
+    schematic declares — `.tran` (transient) or `.op` (fallback);
+    on `.tran` success the **plot window** opens above the simulation
+    dialog (see "Plot window (Task 47)" below).
   - **Help**: „Info" → small modal window (project info).
   - All menu texts (titles + entries) are i18n-cross-translatable (Task 31;
     Task 44: via the `menus` prop — `applyLanguage()` rebuilds it, because
@@ -1536,7 +1619,7 @@ SVG; only the host reference moves from viewer to canvas.
    splash); settings remains open underneath; Escape chain (Task 33
    adds the simulation dialog as the topmost window,
    Task 36 adds the export window above settings):
-   Simulation → Export → Bibliothek → Settings → Info → menus.
+   Plot → Simulation → Export → Bibliothek → Settings → Info → menus.
 - **Simulation dialog (Task 33, `<ws-dialog class="sim-overlay">` /
   `data-sim`, Task 43; since 2026-12-07 with timer + duration, user request)**:
   modal dialog window per the Task-28 conventions
@@ -1590,6 +1673,36 @@ SVG; only the host reference moves from viewer to canvas.
   `JSON.parse` error in the simulation path) remains the single
   error block `simulation: …` verbatim. No uncaught exception, no
   separate error panel.
+- **Plot window (Task 47, `<ws-dialog data-plot>`)**: opens on
+  **successful `.tran` runs** (the app root decides via
+  `hasTranDirective(netlist)` after `generateNetlist()` —
+  directive-based, not result-based; user decision). Task-28/43
+  conventions: header + ✕ + drag, footer button „Schließen" / en
+  „Close", Escape closes, **backdrop click does not close**, theme
+  Task 26, `role="dialog"` A11y pattern like settings; sits **above**
+  the still-open simulation dialog (higher `z-index`, like the library
+  window above settings); topmost in the Escape chain (see above).
+  Title i18n `plotTitle` (de „Transientanalyse" / en „Transient
+  analysis"). Content: one SVG waveform plot built by the **pure**
+  module `web/src/sim/plot.ts` (no browser globals beyond the passed
+  host, pattern like `render.ts`):
+  - x-axis = `times` (time stamps from `SimulationResult.times`),
+    y-axis = waveform values; **shared** y scale over all waveforms
+    (min/max across all curves, with headroom).
+  - **Nice ticks** (1/2/5×10ⁿ step selection) for both axes;
+    degenerate ranges handled without NaN/Infinity: `min == max` →
+    centered unit range; no waveforms or `times.length <= 1` →
+    placeholder text instead of a plot (i18n `plotEmpty`).
+  - One `<polyline>` per waveform, color from the `plotColors`
+    palette (cycled); legend row per waveform (color swatch + name).
+  - Grid lines, axes, tick labels, legend text: colors/font size from
+    `render-config.json` (`plotGridColor`, `plotAxisColor`,
+    `plotTextColor`, `plotFontSize`; see "Render configuration") —
+    no render values hardcoded in `plot.ts`.
+  - `.op` runs do **not** open the plot window (the operating point
+    report stays in the simulation dialog); **every new run closes a
+    stale plot window first** (the plot belongs to the previous
+    `.tran` result only).
 - Schematic labels/hover hints (2026-12-06): DATAFLAG
   labels (`???` → value) and net hover hints on the schematic — details see
   "Result Display on the Schematic". (The separate
@@ -2742,6 +2855,29 @@ Publishing the build output `web/www/` via GitHub Pages
      library imported → placeholders), 2397 SVG nodes, no console
      errors. Note: screenshots not visually verifiable (no image
      input), verification via DOM state
+- `web/screenshots/task47-01-tran-plot.jpeg` — Task 47: reference
+     circuit (`V1` 5 V + `R1` 1k, session library imported from
+     `tmp/op-ref-library.zip`) with `.tran 20u 10m`; „Analyse starten" →
+     plot window (`<ws-dialog data-plot>`) open **above** the still-open
+     simulation dialog, 4 polylines (`v(1)`, `v(0)`, `i(V1)`, `i(R1)`) +
+     legend in the plot SVG, DATAFLAG label „5 V" (last timepoint value),
+     sim dialog „Dauer: 0,0 s"; no console errors. Note: screenshot not
+     visually verifiable (no image input), verification via DOM state
+- `web/screenshots/sim-timer-ticking-2026-12-10-a.png` +
+     `web/screenshots/sim-timer-ticking-2026-12-10-b.png` — 2026-12-10
+     simulation in a Web Worker (user request: the live timer keeps
+     ticking during a run): E2E run on `op-ref-tran10.asc` (V1 5 V ∥
+     R1 1 k, `!.tran 1u 10`, 10 M steps) with the 65-symbol library
+     (Zip import) — both screenshots show the simulation dialog
+     mid-run („rechne …" + progress bar + live timer); DOM timer reads
+     during the run: „2,0 s" at t ≈ 2.0 s (immediately before a),
+     „4,6 s" at t ≈ 4.8 s (immediately before b) — strictly
+     increasing, while the former synchronous call froze the timer at
+     „0,0 s". Note: screenshots not visually verifiable (no image
+     input), verification via DOM values. The run later ended in the
+     pre-existing `RuntimeError: unreachable` of the 10 M-step deck
+     (reproduces in Node without the worker — not worker-related;
+     5 M-step decks complete)
 
 ### Limitations
 - `.asy`: no `SYMKEY`-/parameter binding (window slots are all
@@ -3782,13 +3918,13 @@ max. 75 % Höhe"):**
 **From Task 42 (`ws-button`, `ws-button.spec.ts`):**
 - Default variant → inner button class `btn-secondary` (and no
   `btn-primary`); `variant="primary"` → `btn-primary`.
-- Slot text: host `textContent` = label; `title` prop → inner button
+- Slot text: host `textContent` = label; `buttonTitle` prop → inner button
   `title` attribute; `type` defaults to `button`, `submit` passes through.
 - `disabled`: prop/attribute → inner button `disabled`; programmatic
   `host.click()` while disabled → handler **not** called (click guard);
   enabled → handler called (click bubbles to the host).
-- `focus()` forwards to the inner button (`document.activeElement` =
-  inner button after `host.focus()`).
+- `focusButton()` forwards focus to the inner button (the inner button is
+  focused after `host.focusButton()`).
 - Viewer spec: `buttonIn`/`buttonByLabel` match `button` **and**
   `ws-button`; the converted buttons keep their classes/data attributes on
   the host (`wizard-primary` class check, `[data-wizard-start]`,
@@ -3810,7 +3946,7 @@ max. 75 % Höhe"):**
   ends (offset kept); second drag continues; ✕/non-primary button start no
   drag; `pointercancel` ends; closing (`open` → false) resets the offset
   (reopen → no transform).
-- `draggable=false` → header pointerdown starts no drag.
+- `headerDraggable=false` → header pointerdown starts no drag.
 - Slots: default slot content and `footer` slot render inside the card
   (`display: contents` on the slot wrappers).
 - Viewer spec (integration): all 7 overlays are `<ws-dialog>` hosts;
@@ -3884,7 +4020,150 @@ max. 75 % Höhe"):**
   (the `.canvas` div contains `<ws-canvas>`); the sim layers are appended
   into the element from `canvas.getViewportElement()` and survive a refresh.
 
+**From Task 47 (`.tran` analysis + plot window, `netlist.spec.ts` /
+`plot.spec.ts` / `app-root.spec.ts` / `src/lib.rs` tests):**
+- `netlist.spec.ts`: `!.tran 0 1m` **passes through** (no longer
+  discarded); with `.tran` present **no `.op` is appended**; `.op` +
+  `.tran` both present → both in the netlist (rgspice rejects the deck
+  downstream); `.ac`/`.dc`/`.noise`/`.tf` stay in the drop-set (still
+  discarded, `.op` appended); filter still applies to embedded model
+  file contents; `hasTranDirective`: `.tran` line → true, no `.tran` →
+  false, case-insensitive (`.TRAN`), `;` comment after the directive
+  still counts, empty netlist → false.
+- `plot.spec.ts` (pure, jsdom): nice ticks — step from {1, 2, 5}×10ⁿ
+  for a synthetic range (e. g. 0…1e-3 → step 2e-4 or similar stable
+  choice); degenerate: `min == max` → finite centered range (no
+  NaN/Infinity in any attribute); no waveforms / `times.length <= 1` →
+  placeholder (i18n `plotEmpty` text), no polylines; polyline count =
+  waveform count, colors cycle through `plotColors`; legend has one
+  entry per waveform with the curve color.
+- `app-root.spec.ts`: Simulation menu entry label „Analyse starten" /
+  „Run analysis" (i18n `menuRunAnalysis`); `.tran` flow — schematic
+  with `!.tran …` + wasm mock returning `times` + multiple samples →
+  plot dialog `[data-plot]` opens (above the simulation dialog),
+  simulation dialog stays open with duration + OK; `.op` flow unchanged
+  (report `[data-sim-report]`, no plot dialog); DATAFLAG label shows
+  the **last** sample value for a multi-sample result; Escape chain:
+  plot open → first Escape closes the plot, simulation dialog stays.
+- Rust `src/lib.rs`: `simulation_json` includes `times` (`.op` →
+  `[0.0]`; transient deck → the time stamps); existing error
+  pass-through tests unchanged (rgspice message
+  `no analysis specified — only '.op' is supported` stays valid for
+  decks without any analysis directive).
+
+**2026-12-10 (simulation in a Web Worker, `wasm.spec.ts`):**
+- Fake `Worker` injected into `globalThis` (jsdom has no workers):
+  `simulateOpCollect` creates a module worker from a blob URL and posts
+  `{id, netlist}`; `{ok: true, json}` reply resolves with the JSON
+  string; `{ok: false, errors}` rejects with exactly that array (error
+  contract); worker `error` event → pending runs reject, the worker is
+  terminated, the next run creates a fresh one; overlapping runs resolve
+  independently by id (out-of-order replies); `Worker` undefined →
+  fallback to the main-thread `ensureWasm` path.
+
 ### Changelog
+- 2026-12-10 - Simulation runs in a Web Worker (user request: the
+     simulation dialog's live timer should keep ticking during a run):
+     `web/src/wasm.ts` now executes `simulate_op_collect` in a module
+     worker (blob URL, statically importing the runtime glue with the
+     explicit binary URL); one shared worker per page, numeric
+     request-id routing, error contract (array of `simulation: …`
+     strings) unchanged, main-thread fallback when `Worker` is
+     unavailable. The main thread stays free → the live timer ticks,
+     the UI stays responsive. Tests: `web/src/wasm.spec.ts` (5 tests);
+     docs „Simulation (Task 33)" → „Runs in a Web Worker", „Required
+     test cases"; GUI evidence: „Evidence (GUI acceptance)" →
+     `sim-timer-ticking-2026-12-10-a/b.png`.
+- 2026-12-10 - User report (`.tran` run of `Lumex.asc`):
+     `simulation: timestep too small during '.tran' — …` — **diagnosis:
+     rgspice transient-analysis limitation, not a schematic/netlist/model
+     error** (no code change). End-to-end reproduction with the real WASM +
+     netlist generator + user models (MaxTubes.lib, pot/pot_log); LTspice
+     XVII reference completes the same deck (with and without `K` lines);
+     bisection isolates the trigger to the tube output stage + 1600 H
+     output-transformer windings; the failure is late-onset (~50–100 ms
+     simulated time), not directive-related (all `.tran` parameter variants
+     fail) and not mitigated by any `.options` lever. No user-side
+     workaround found. Recorded in rgspice `docs/open-tasks.md` (R20);
+     docs note added under „Simulation (Task 33)".
+- 2026-12-10 - User report (recurring `simulation: invalid value`
+     errors, 7× in `Lumex.asc`): **root cause = corrupted `.asc` files
+     on disk, not the app**. An external editor re-saved `Lumex.asc` and
+     `jtk3.asc` on 2026-12-10 18:21 with lossy UTF-8 decoding: the
+     cp1252 µ byte `0xB5` in `SYMATTR Value` lines became U+FFFD
+     (`EF BF BD`) — rgspice rejects U+FFFD in values. The app load path
+     uses `file.arrayBuffer()` since the initial import (verified in git
+     history), so no lossy build ever existed; the U+FFFD came from the
+     file bytes. Repair (byte-surgical, no code change): `Lumex.asc`
+     7× `EF BF BD` → `0xB5` (only non-ASCII bytes in the file);
+     `jtk3.asc` 22× → 19× µ (`0xB5`), 1× ü (`0xFC`, "Würth Elektronik"),
+     1× Ü (`0xDC`, "Berechnungen zu AÜ"), 1× ² (`0xB2`, "(nPri / nSek)²")
+     — byte composition verified against the intact originals
+     (`C:\Users\simon\Desktop\jtk3.asc`, `Lumex_edited.asc`). Verified
+     end-to-end with the real WASM + netlist generator: the corrupted
+     state reproduces the user's 7 errors exactly (netlist lines
+     26/34/35/56/70/85/93, values 1/22/22/1/22/1000/1000); the repaired
+     files give 0 invalid-value errors; `jtk3.asc` parses identically to
+     the intact original (µ=19, U+FFFD=0, 192 symbols). The 2026-12-07
+     entry below („come exclusively from test harnesses") described the
+     harness case only — for the user-facing errors the file corruption
+     was the cause. User advice: open `.asc` files as Windows-1252/
+     Latin-1, never re-save them as UTF-8.
+- 2026-12-10 - Stencil build warnings about „reserved public names"
+    removed (user request): `ws-button` prop `title` → `buttonTitle`
+    (attribute `button-title`), `ws-button` method `focus()` →
+    `focusButton()`, `ws-dialog` prop `draggable` → `headerDraggable`
+    (attribute `header-draggable`) — same collision-avoidance as the
+    existing `dialogTitle` (Stencil reserves public names that collide
+    with native prototype members). No consumer used the old names;
+    `<app-root>` focuses the splash/wizard CTAs via `focusButton()`
+    (`ButtonRef` gained the optional `focusButton`); no behavior or
+    visual change. `components.d.ts` regenerated. Docs: „Button
+    component (Task 42)", „Dialog component (Task 43)". Tests:
+    `ws-button.spec.ts`, `ws-dialog.spec.ts` renamed accordingly.
+- 2026-12-10 - Task 47 (`.tran` transient analysis + plot window,
+    user request after rgspice S3 implemented `.tran`; rgspice
+    `a897a92f` pulled via `cargo update -p rgspice-sim`; Web, Rust/WASM
+    and GUI all landed together): (1) **JSON/WASM contract change**:
+    `SimulationResult` gains `times: number[]` (time stamp per sample;
+    `.op` → `[0.0]`; `.tran` → the transient time points) — Rust
+    `simulation_json` serializes it, TS mirror `web/src/types/sim.ts`
+    updated. WASM export names stay
+    `simulate_op`/`simulate_op_collect` (historical; they wrap
+    `rgspice_sim::simulate`/`simulate_collect`, which now also run
+    `.tran`). (2) **Netlist generator** (`web/src/sim/netlist.ts`):
+    `.tran` passes through (drop-set shrinks to `.ac`/`.dc`/`.noise`/
+    `.tf`); `.op` appended only when no `.tran` present; `.op`+`.tran`
+    both present → both go into the netlist (rgspice "mutually
+    exclusive" error surfaces, no silent filtering); new PURE export
+    `hasTranDirective(netlist)` (first token `.tran`, case-insensitive,
+    comment-stripped). (3) **Plot module** (new `web/src/sim/plot.ts`,
+    PURE + `plot.spec.ts`): SVG waveform plot — x = `times`, shared y
+    scale, nice ticks (1/2/5×10ⁿ), `<polyline>` per waveform with
+    `plotColors` palette cycling, legend, grid/axes/labels from
+    `render-config.json` (new keys `plotColors`, `plotGridColor`,
+    `plotAxisColor`, `plotTextColor`, `plotFontSize`); degenerate
+    ranges (min==max, empty waveforms, ≤1 time point) → placeholder,
+    no NaN/Infinity. (4) **App root**: Simulation menu entry renamed
+    („`.op`-Analyse starten" → „Analyse starten", i18n `menuRunAnalysis`,
+    toolbar action `runAnalysis`, handler `onRunAnalysis`); the run
+    executes what the schematic declares (`.tran` or `.op` fallback,
+    user decision: no entry dialog); on `.tran` success the new plot
+    dialog `[data-plot]` opens **above** the still-open simulation
+    dialog (Task-28/43 conventions, Escape chain Plot → Simulation →
+    Export → Bibliothek → Settings → Info → menus); DATAFLAG labels +
+    hover hints show the **last** time-point value (`.op` unchanged:
+    one sample). Docs: "Simulation (Task 33)", "WASM / Web-Export",
+    "Netlist-Generator" (`.op` synthesis + `hasTranDirective`),
+    "Behavior of `<app-root>`" (menu item, plot window, Escape chain),
+    "Result Display on the Schematic" (sample choice), "Render
+    configuration" (plot keys), "Structure", "Required test cases".
+    Tests: `netlist.spec.ts` (`.tran` pass-through, `.op`-append rule,
+    `hasTranDirective`), `plot.spec.ts` (new), `app-root.spec.ts`
+    (menu label, `.tran` flow, Escape chain); Rust tests
+    (`simulate_op_tran_returns_time_stamps`, `times == [0.0]` for `.op`);
+    GUI evidence `task47-01-tran-plot.jpeg` (see „Evidence (GUI
+    acceptance)").
 - 2026-12-08 - `rgspice` Git-Dependency refreshed (`cargo update -p
     rgspice-sim`, `ec215e03` → `915aba28`): rgspice changed its
     no-analysis error message to `no analysis specified — only '.op' is

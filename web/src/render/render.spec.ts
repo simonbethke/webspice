@@ -835,6 +835,11 @@ describe('Task 10: render configuration', () => {
       gridPointColor: '#FFBE5C',
       unconnectedPinColor: '#C00000',
       dataFlagColor: '#FFBE5C',
+      plotColors: ['#FFA12E', '#FFBE5C', '#FF8A80', '#9CCC65', '#64B5F6', '#BA68C8'],
+      plotGridColor: '#332E27',
+      plotAxisColor: '#A29888',
+      plotTextColor: '#ECE5DA',
+      plotFontSize: 10,
       markUnconnectedPins: true,
       showGridPoints: true,
     });

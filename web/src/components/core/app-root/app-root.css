@@ -720,6 +720,37 @@ ws-dialog.sim-overlay {
   padding-top: 8px;
 }
 
+/* ---- Task 47: Transient plot window (docs „Plot window (Task 47)") ---- */
+
+/* Same host pattern as the simulation dialog, but stacked above it
+   (Escape chain: plot → sim → …). */
+ws-dialog.plot-overlay {
+  z-index: 42;
+}
+
+.plot-svg {
+  display: block;
+  width: 100%;
+  background: #141210;
+  border: 1px solid #332E27;
+  border-radius: 6px;
+}
+
+.plot-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  border-top: 1px solid #332E27;
+  padding-top: 8px;
+}
+
+.plot-hint {
+  font-size: 12px;
+  color: #A29888;
+}
+
 /* ---- Task 36: Export window (docs „Export (JSON-Bibliotheks-Archiv)") ---- */
 
 /* Task 43: the overlay is a `<ws-dialog>` host (base styles + the card

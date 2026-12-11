@@ -27,8 +27,10 @@ export class WsDialog {
    *  updates. */
   @Prop({ attribute: 'dialog-title' }) dialogTitle?: string;
 
-  /** Header drag enabled (Task 28). */
-  @Prop() draggable = true;
+  /** Header drag enabled. Named `headerDraggable` (attribute
+   *  `header-draggable`, not `draggable`) on purpose: a native
+   *  `HTMLElement.prototype.draggable` collision. */
+  @Prop({ attribute: 'header-draggable' }) headerDraggable = true;
 
   /** Render the ✕ close button; clicking it fires `dialog-close`. */
   @Prop() closable = false;
@@ -101,7 +103,7 @@ export class WsDialog {
    * drag (no `setPointerCapture` — testable in jsdom too).
    */
   private onHeaderPointerDown = (ev: Event): void => {
-    if (!this.draggable) return;
+    if (!this.headerDraggable) return;
     const target = ev.target as Element | null;
     if (target === null || target.closest('button') !== null) return;
     const pe = ev as PointerEvent;

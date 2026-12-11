@@ -24,9 +24,10 @@ import {
 } from '../../../symbol-library/symbol-library';
 import { AsySymbol, Schematic } from '../../../types/ast';
 import type { SimulationResult } from '../../../types/sim';
-import { generateNetlist, netsFromAst, Nets } from '../../../sim/netlist';
+import { generateNetlist, hasTranDirective, netsFromAst, Nets } from '../../../sim/netlist';
 import { extractBlockSubckts } from '../../../sim/block-extract';
 import { formatOpReport } from '../../../sim/op-report';
+import { renderPlot } from '../../../sim/plot';
 import {
   dataFlagTextAnchor,
   DataFlag,
@@ -63,12 +64,16 @@ function pickDirectory(): Promise<FileSystemDirectoryHandle> | null {
 }
 
 /**
- * Button reference (Task 42, docs „Button component (Task 42)"): a raw
- * `<button>` or a `<ws-button>` host. Both support the `disabled` property
- * and `focus()`; the viewer only needs those two, so the refs stay
- * tag-agnostic.
+ * Button reference (docs „Button component (Task 42)"): a raw
+ * `<button>` (native `focus()`) or a `<ws-button>` host — its
+ * `focusButton()` forwards focus to the inner button (the host itself is
+ * not natively focusable). Both support the `disabled` property; the
+ * viewer only needs those, so the refs stay tag-agnostic.
  */
-type ButtonRef = HTMLElement & { disabled?: boolean };
+type ButtonRef = HTMLElement & {
+  disabled?: boolean;
+  focusButton?: () => Promise<void>;
+};
 
 /**
  * Task 43: `<ws-dialog>` host — the Stencil props the viewer uses.
@@ -179,7 +184,7 @@ export class AppRoot {
   /** Hero strip (Task 25): `hidden` on `<img>` failure (onerror). */
   private splashHeroEl: HTMLElement | null = null;
   /** Primary splash CTA (Task 25, "Open schematic"; A11y focus when shown). */
-  private splashCtaEl: HTMLElement | null = null;
+  private splashCtaEl: ButtonRef | null = null;
   /** „Bibliothek einrichten" (Task 25): visible when no library exists. */
   private setupBtnEl: HTMLElement | null = null;
   /** Setup wizard over the splash (Task 25, `data-wizard`), imperatively via `open` (Task 43). */
@@ -322,8 +327,12 @@ export class AppRoot {
   private simDataFlags: DataFlag[] = [];
   /** Net machinery of the loaded plan (`nameAt` for `$`/hover resolution). */
   private simNets: Nets | null = null;
-  /** Last `.op` result of the loaded plan (`null` → labels `???`, no hints). */
+  /** Last `.op`/`.tran` result of the loaded plan (`null` → labels `???`, no hints). */
   private simResult: SimulationResult | null = null;
+  /** Plot window (Task 47, `data-plot`), imperative via `open` (Task 43). */
+  private plotEl: DialogEl | null = null;
+  /** SVG host of the plot window (Task 47, `[data-plot-svg]`). */
+  private plotSvgEl: SVGSVGElement | null = null;
   /** Export window (Task 36, `data-export`), imperative via `open` (Task 43). */
   private exportEl: DialogEl | null = null;
   /** Category list of the export window (Task 36, `[data-export-list]`). */
@@ -549,7 +558,7 @@ export class AppRoot {
     // Start experience (Task 25): splash + setup wizard + no-file watermark.
     this.splashEl = root.querySelector('[data-splash]') as DialogEl | null;
     this.splashHeroEl = root.querySelector('.splash-hero');
-    this.splashCtaEl = root.querySelector('[data-splash] .splash-primary') as HTMLElement | null;
+    this.splashCtaEl = root.querySelector('[data-splash] .splash-primary') as ButtonRef | null;
     this.setupBtnEl = root.querySelector('[data-splash-setup]') as HTMLElement | null;
     this.wizardEl = root.querySelector('[data-wizard]') as DialogEl | null;
     this.wizardStatusEl = root.querySelector('[data-wizard-status]');
@@ -587,6 +596,9 @@ export class AppRoot {
     this.simBodyEl = root.querySelector('[data-sim-body]');
     // 2026-12-07: „OK" footer button; hover hint + canvas positioning ref.
     this.simOkEl = root.querySelector('[data-sim-ok]') as HTMLElement | null;
+    // Task 47: plot window (transient results).
+    this.plotEl = root.querySelector('[data-plot]') as DialogEl | null;
+    this.plotSvgEl = root.querySelector('svg[data-plot-svg]');
     this.simHintEl = root.querySelector('[data-sim-hint]');
     this.canvasEl = root.querySelector('.canvas');
     // Task 45: the drawing area — `<ws-canvas>` (ref callback also sets
@@ -756,6 +768,7 @@ export class AppRoot {
       [this.libraryEl, 'libraryTitle'],
       [this.exportEl, 'exportTitle'],
       [this.simEl, 'simTitle'],
+      [this.plotEl, 'plotTitle'],
       [this.infoEl, 'infoTitle'],
     ];
     for (const [el, key] of titled) {
@@ -768,16 +781,18 @@ export class AppRoot {
 
   /**
    * Task 43: sync the `escapeClose` gate — exactly the **topmost** open
-   * dialog of the Escape chain (Simulation → Export → Bibliothek →
-   * Settings → Info) reports a consumed Escape (`dialog-close`); the
-   * splash and the wizard never participate. Called after every
-   * open/close of a chain dialog. Task 44: additionally the `<ws-toolbar>`
-   * gate — while any chain dialog is open the menus never react to the
-   * same Escape (docs „Dialog component (Task 43)" → Escape chain).
+   * dialog of the Escape chain (Plot → Simulation → Export → Bibliothek →
+   * Settings → Info; Task 47 adds the plot window on top) reports a
+   * consumed Escape (`dialog-close`); the splash and the wizard never
+   * participate. Called after every open/close of a chain dialog.
+   * Task 44: additionally the `<ws-toolbar>` gate — while any chain
+   * dialog is open the menus never react to the same Escape (docs
+   * „Dialog component (Task 43)" → Escape chain).
    */
   private syncEscapeTargets(): void {
     const chain: DialogEl[] = [];
     for (const el of [
+      this.plotEl,
       this.simEl,
       this.exportEl,
       this.libraryEl,
@@ -815,7 +830,7 @@ export class AppRoot {
     }
     // While splash/wizard are visible the watermark stays away.
     this.showNoFile();
-    if (this.splashCtaEl !== null) this.splashCtaEl.focus();
+    if (this.splashCtaEl !== null) this.splashCtaEl.focusButton?.();
   }
 
   /** Hide the splash ("Later", file success, import success). */
@@ -964,7 +979,7 @@ export class AppRoot {
         }
       }
       if (insideHidden) continue;
-      cta.focus();
+      cta.focusButton?.();
       return;
     }
   }
@@ -1233,8 +1248,8 @@ export class AppRoot {
         label: this.tr('menuSimulation'),
         items: [
           {
-            action: 'simulateOp',
-            label: this.tr('menuSimulateOp'),
+            action: 'runAnalysis',
+            label: this.tr('menuRunAnalysis'),
             disabled: this.ast === null,
           },
         ],
@@ -1279,8 +1294,8 @@ export class AppRoot {
       case 'viewFit':
         this.onViewFit();
         break;
-      case 'simulateOp':
-        void this.onSimulateOp();
+      case 'runAnalysis':
+        void this.onRunAnalysis();
         break;
       case 'helpInfo':
         this.onHelpInfo();
@@ -1354,18 +1369,24 @@ export class AppRoot {
   }
 
   /**
-   * „`.op`-Analyse starten" (simulation menu, Task 33): block-symbol
-   * extraction → netlist generator → WASM `simulateOpCollect()` (Task 40,
-   * rgspice R10) → results on the plan (2026-12-06: DATAFLAG labels +
-   * hover hints). 2026-12-07 (User-Request): the run opens the
-   * simulation dialog immediately in its running state (busy text +
-   * live timer + indeterminate bar); the dialog stays open at the end
-   * with the duration line and the „OK" button, carrying any
-   * error/warning content directly — never an uncaught exception
-   * (docs „Behavior of `<app-root>`" → „Simulations-Dialog",
-   * „Ergebnis-Darstellung auf dem Plan").
+   * „Analyse starten" (simulation menu, Task 33; Task 47: runs whatever
+   * the schematic declares): block-symbol extraction → netlist generator
+   * → WASM `simulateOpCollect()` (Task 40, rgspice R10) → results on the
+   * plan (2026-12-06: DATAFLAG labels + hover hints). 2026-12-07 (User-
+   * Request): the run opens the simulation dialog immediately in its
+   * running state (busy text + live timer + indeterminate bar); the
+   * dialog stays open at the end with the duration line and the „OK"
+   * button, carrying any error/warning content directly — never an
+   * uncaught exception (docs „Behavior of `<app-root>`" →
+   * „Simulations-Dialog", „Ergebnis-Darstellung auf dem Plan").
+   * Task 47: a `.tran` directive in the netlist (`hasTranDirective`,
+   * directive-based, not result-based — user decision) switches the
+   * result display: the plot window opens above the simulation dialog
+   * (docs „Behavior of `<app-root>`" → „Plot window (Task 47)");
+   * `.op` (fallback when no analysis is declared) keeps the operating
+   * point report in the simulation dialog.
    */
-  private onSimulateOp = async (): Promise<void> => {
+  private onRunAnalysis = async (): Promise<void> => {
     const ast = this.ast;
     if (ast === null) return;
     // Models from the library (IDB `models` store) → inline expansion of
@@ -1398,7 +1419,11 @@ export class AppRoot {
       }
       const json = await simulateOpCollect(gen.netlist);
       const result = JSON.parse(json) as SimulationResult;
-      this.showSimResult(result);
+      if (hasTranDirective(gen.netlist)) {
+        this.showTranResult(result);
+      } else {
+        this.showSimResult(result);
+      }
     } catch (err) {
       // Error contract (docs „WASM / Web-Export" → „Fehler-Vertrag"):
       // `simulateOpCollect` throws a JS **array** of display strings
@@ -1425,6 +1450,9 @@ export class AppRoot {
     const overlay = this.simEl;
     const body = this.simBodyEl;
     if (overlay === null || body === null) return;
+    // Hygiene (Task 47): a new run closes a stale plot window — the
+    // plot belongs to the previous (`.tran`) result only.
+    this.closePlot();
     this.simDialogDismissed = false;
     this.simRunStartedAt = performance.now();
     body.innerHTML = '';
@@ -1535,22 +1563,7 @@ export class AppRoot {
     const body = this.simBodyEl;
     if (body === null) return;
     body.innerHTML = '';
-    if (result.warnings.length > 0) {
-      const warnings = document.createElement('section');
-      warnings.classList.add('sim-warnings');
-      warnings.setAttribute('data-sim-warnings', '');
-      const heading = document.createElement('h3');
-      heading.setAttribute('data-i18n', 'simWarnings');
-      heading.textContent = this.tr('simWarnings');
-      const list = document.createElement('ul');
-      for (const warning of result.warnings) {
-        const item = document.createElement('li');
-        item.textContent = warning;
-        list.append(item);
-      }
-      warnings.append(heading, list);
-      body.append(warnings);
-    }
+    this.appendSimWarnings(body, result.warnings);
     const reportSection = document.createElement('section');
     reportSection.classList.add('sim-report');
     const reportHeading = document.createElement('h3');
@@ -1562,6 +1575,73 @@ export class AppRoot {
     reportSection.append(reportHeading, pre);
     body.append(reportSection);
   }
+
+  /**
+   * `.tran` success (Task 47): the result goes onto the plan (DATAFLAG
+   * labels show the **last** time point — `simVoltageFor`), the
+   * simulation dialog keeps only the warnings section (the operating
+   * point report is `.op`-specific; the duration line comes from
+   * `finishSimRun()`), and the **plot window** opens above it (docs
+   * „Behavior of `<app-root>`" → „Plot window (Task 47)").
+   */
+  private showTranResult(result: SimulationResult): void {
+    this.simResult = result;
+    this.updateSimLabels();
+    const body = this.simBodyEl;
+    if (body !== null) {
+      body.innerHTML = '';
+      this.appendSimWarnings(body, result.warnings);
+    }
+    this.openPlot(result);
+  }
+
+  /** Warnings section (shared by the `.op`/`.tran` success paths). */
+  private appendSimWarnings(body: HTMLElement, warnings: string[]): void {
+    if (warnings.length === 0) return;
+    const warningsEl = document.createElement('section');
+    warningsEl.classList.add('sim-warnings');
+    warningsEl.setAttribute('data-sim-warnings', '');
+    const heading = document.createElement('h3');
+    heading.setAttribute('data-i18n', 'simWarnings');
+    heading.textContent = this.tr('simWarnings');
+    const list = document.createElement('ul');
+    for (const warning of warnings) {
+      const item = document.createElement('li');
+      item.textContent = warning;
+      list.append(item);
+    }
+    warningsEl.append(heading, list);
+    body.append(warningsEl);
+  }
+
+  /**
+   * Opens the plot window (Task 47) and renders the waveform plot into
+   * its SVG host (pure `plot.ts`; all render values from
+   * `defaultConfig` — docs „Render configuration"). The simulation
+   * dialog stays open underneath.
+   */
+  private openPlot(result: SimulationResult): void {
+    const overlay = this.plotEl;
+    if (overlay === null) return;
+    if (this.plotSvgEl !== null) {
+      renderPlot(result, this.plotSvgEl, defaultConfig, this.tr('plotEmpty'));
+    }
+    overlay.open = true;
+    this.syncEscapeTargets();
+  }
+
+  /** Close the plot window (button, ✕ or Escape — backdrop does not close). */
+  private closePlot(): void {
+    const overlay = this.plotEl;
+    if (overlay === null) return;
+    overlay.open = false;
+    this.syncEscapeTargets();
+  }
+
+  /** "Close" (plot window). */
+  private onPlotClose = (): void => {
+    this.closePlot();
+  };
 
   /**
    * Resolves after the browser had the chance to paint (double
@@ -1757,12 +1837,17 @@ export class AppRoot {
     return value === null ? '???' : `${formatDataFlagValue(value)} V`;
   }
 
-  /** `.op` sample of `v(<net>)`, `null` if the net is not in the result. */
+  /**
+   * Sample of `v(<net>)` at the **last** time point (Task 47; docs
+   * „Result Display on the Schematic" → „Schematic labels"), `null` if
+   * the net is not in the result. For `.op` there is exactly one
+   * sample, so the behavior is unchanged.
+   */
   private simVoltageFor(net: string): number | null {
     if (this.simResult === null) return null;
     for (const w of this.simResult.waveforms) {
       if (w.name === `v(${net})` && w.points.length > 0) {
-        const sample = w.points[0];
+        const sample = w.points[w.points.length - 1];
         return Number.isFinite(sample) ? sample : null;
       }
     }
@@ -2852,6 +2937,33 @@ export class AppRoot {
                 onClick={this.onSimClose}
               >
                 {this.tr('simOk')}
+              </ws-button>
+            </div>
+        </ws-dialog>
+        {/* Plot window (Task 47): waveform plot of a successful `.tran`
+            run; opens above the still-open simulation dialog (z-index
+            like the library window above Settings). Task-28 conventions
+            (header + drag + ✕, footer, Escape; backdrop does not
+            close). The SVG content is built imperatively by the pure
+            `plot.ts` module. Task 43: `<ws-dialog>` — header (✕) +
+            footer slot. */}
+        <ws-dialog
+          class="plot-overlay"
+          data-plot
+          data-variant="plot"
+          dialogTitle={this.tr('plotTitle')}
+          closable
+          footer
+          on-dialog-close={this.onPlotClose}
+        >
+            <svg class="plot-svg" data-plot-svg></svg>
+            <div class="plot-footer" slot="footer">
+              <ws-button
+                class="plot-close"
+                data-i18n="plotClose"
+                onClick={this.onPlotClose}
+              >
+                {this.tr('plotClose')}
               </ws-button>
             </div>
         </ws-dialog>

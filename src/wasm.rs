@@ -2,8 +2,9 @@
 //!
 //! Export functions: [`parse`] (`.asc` bytes → JSON of the [Schematic] AST),
 //! [`parse_asy`] (`.asy` bytes → JSON of the [AsySymbol] AST),
-//! [`simulate_op`] (SPICE netlist → JSON of the `.op` simulation result,
-//! Task 33) and [`simulate_op_collect`] (same, with rgspice R10
+//! [`simulate_op`] (SPICE netlist → JSON of the simulation result —
+//! `.op` or `.tran`, Task 33/47; the historical export name is kept, the
+//! analysis is whatever the deck declares) and [`simulate_op_collect`] (same, with rgspice R10
 //! multi-error collection, Task 40; its errors throw a JS array of
 //! display strings) (contract: `docs/documentation.md`, sections "WASM /
 //! Web-Export" and "Simulation (Task 33)"). Errors throw the `Display`
@@ -36,8 +37,9 @@ pub fn parse_asy(bytes: &[u8]) -> Result<String, JsValue> {
     asy_to_json(&symbol).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
-/// Runs the `.op` simulation of a SPICE netlist via `rgspice-sim` and
-/// returns the result as a JSON string (Task 33).
+/// Runs the simulation of a SPICE netlist via `rgspice-sim` (`.op` or
+/// `.tran`, Task 47) and returns the result as a JSON string (Task 33).
+/// The export name is historical (Task 47 decision: no rename churn).
 ///
 /// Errors (stable English rgspice messages, Display = `simulation: …`)
 /// are thrown as `Display` strings like in [`parse`]; frontend:
@@ -47,9 +49,10 @@ pub fn simulate_op(netlist: &str) -> Result<String, JsValue> {
     crate::simulate_op(netlist).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
-/// Runs the `.op` simulation of a SPICE netlist with rgspice R10
-/// multi-error collection ([`crate::simulate_op_collect`], Task 40) and
-/// returns the result as a JSON string (identical to [`simulate_op`]).
+/// Runs the simulation of a SPICE netlist (`.op` or `.tran`, Task 47)
+/// with rgspice R10 multi-error collection
+/// ([`crate::simulate_op_collect`], Task 40) and returns the result as a
+/// JSON string (identical to [`simulate_op`]).
 ///
 /// Errors are thrown as a JS **array** of `Display` strings (each
 /// `simulation: …`) — a deviation from the single-string error contract of

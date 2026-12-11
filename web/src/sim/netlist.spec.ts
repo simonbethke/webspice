@@ -8,7 +8,7 @@
  */
 
 import { AsyPin, AsySymbol, Orientation, Schematic, Symbol, TextDirective } from '../types/ast';
-import { generateNetlist, NetlistResult, netsFromAst, sanitizeNetName } from './netlist';
+import { generateNetlist, hasTranDirective, NetlistResult, netsFromAst, sanitizeNetName } from './netlist';
 
 // ---------------------------------------------------------------------------
 // Builder helpers (synthetic data)
@@ -165,11 +165,11 @@ describe('netlist.ts (Task 33)', () => {
       expect(nl).toBe('R1 1 0 1k\n.op');
     });
 
-    it('`!.tran 0 1m` → silently discarded (analysis filter), `.op` appended', () => {
+    it('`!.tran 0 1m` → passes through (Task 47), no `.op` appended', () => {
       const astRef = singleRes();
       astRef.texts = [cmd('!.tran 0 1m')];
       const nl = expectOk(generateNetlist(astRef, lib()));
-      expect(nl).toBe('R1 1 0 1k\n.op');
+      expect(nl).toBe('R1 1 0 1k\n.tran 0 1m');
     });
 
     it('non-command TEXT is ignored', () => {
@@ -197,11 +197,11 @@ describe('netlist.ts (Task 33)', () => {
       expect(nl).toBe('R1 1 0 1k\n.op');
     });
 
-    it('filter is case-insensitive (`.TRAN`, `.Ac`)', () => {
+    it('filter is case-insensitive (`.Ac` dropped); `.TRAN` passes through (Task 47)', () => {
       const nl = expectOk(
         generateNetlist(withTexts([cmd('!.TRAN 0 1m'), cmd('!.Ac 1 100')]), lib()),
       );
-      expect(nl).toBe('R1 1 0 1k\n.op');
+      expect(nl).toBe('R1 1 0 1k\n.TRAN 0 1m');
     });
 
     it('non-analysis directives stay untouched (`.param`, `.op`, unresolvable include)', () => {
@@ -223,12 +223,65 @@ describe('netlist.ts (Task 33)', () => {
       expect(bare).toBe('R1 1 0 1k\nk\n.op');
     });
 
-    it('non-`.op` filter applies to embedded model file contents, `K` passes through', () => {
+    it('analysis filter applies to embedded model file contents, `K` and `.tran` pass through (Task 47)', () => {
       const m = new Map([['m.lib', '.tran 0 1m\nK1 L1 L2 1\n.model N1 NPN']]);
       const nl = expectOk(
         generateNetlist(withTexts([cmd('!.lib m.lib')]), lib(), m),
       );
-      expect(nl).toBe('R1 1 0 1k\nK1 L1 L2 1\n.model N1 NPN\n.op');
+      expect(nl).toBe('R1 1 0 1k\n.tran 0 1m\nK1 L1 L2 1\n.model N1 NPN');
+    });
+  });
+
+  describe('.tran pass-through + hasTranDirective (Task 47)', () => {
+    function withTexts(texts: TextDirective[]): Schematic {
+      const a = singleRes();
+      a.texts = texts;
+      return a;
+    }
+
+    it('`.tran` present → no `.op` appended (transient run)', () => {
+      const nl = expectOk(
+        generateNetlist(withTexts([cmd('!.tran 0 1m 0 1u')]), lib()),
+      );
+      expect(nl.split('\n')).toEqual(['R1 1 0 1k', '.tran 0 1m 0 1u']);
+      expect(hasTranDirective(nl)).toBe(true);
+    });
+
+    it('`.op` + `.tran` both present → both stay (rgspice rejects the deck downstream)', () => {
+      const nl = expectOk(
+        generateNetlist(withTexts([cmd('!.op'), cmd('!.tran 0 1m')]), lib()),
+      );
+      expect(nl).toBe('R1 1 0 1k\n.op\n.tran 0 1m');
+      expect(hasTranDirective(nl)).toBe(true);
+    });
+
+    it('`.ac`/`.dc`/`.noise`/`.tf` still dropped, `.op` appended (no `.tran`)', () => {
+      const nl = expectOk(
+        generateNetlist(
+          withTexts([cmd('!.ac 1 100'), cmd('!.dc V1 0 5'), cmd('!.noise V1'), cmd('!.tf V1')]),
+          lib(),
+        ),
+      );
+      expect(nl).toBe('R1 1 0 1k\n.op');
+      expect(hasTranDirective(nl)).toBe(false);
+    });
+
+    it('`;` comment after a `.tran` directive does not hide it', () => {
+      expect(hasTranDirective('R1 1 0 1k\n.tran 0 1m ; transient')).toBe(true);
+    });
+
+    it('case-insensitive first token (`.TRAN`)', () => {
+      expect(hasTranDirective('.TRAN 0 1m')).toBe(true);
+    });
+
+    it('`*` comment lines and empty lines are skipped', () => {
+      expect(hasTranDirective('* .tran 0 1m\n\nR1 1 0 1k')).toBe(false);
+      expect(hasTranDirective('* header\n.tran 0 1m')).toBe(true);
+    });
+
+    it('no `.tran` → false (empty netlist, `.op`-only netlist)', () => {
+      expect(hasTranDirective('')).toBe(false);
+      expect(hasTranDirective('R1 1 0 1k\n.op')).toBe(false);
     });
   });
 

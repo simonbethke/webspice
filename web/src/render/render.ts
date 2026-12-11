@@ -56,6 +56,16 @@ export interface RenderConfig {
   unconnectedPinColor: string;
   /** Color of the DATAFLAG result labels on the plan (2026-12-06). */
   dataFlagColor: string;
+  /** Plot window (Task 47): waveform colors, cycled per curve. */
+  plotColors: string[];
+  /** Plot window (Task 47): grid lines. */
+  plotGridColor: string;
+  /** Plot window (Task 47): axis lines. */
+  plotAxisColor: string;
+  /** Plot window (Task 47): tick/legend/placeholder text. */
+  plotTextColor: string;
+  /** Plot window (Task 47): tick label font size (px). */
+  plotFontSize: number;
   markUnconnectedPins: boolean;
   showGridPoints: boolean;
 }

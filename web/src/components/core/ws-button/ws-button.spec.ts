@@ -2,7 +2,8 @@ import { newSpecPage, SpecPage } from '@stencil/core/testing';
 import { WsButton } from './ws-button';
 
 async function makePage(
-  props: Partial<Pick<WsButton, 'variant' | 'disabled' | 'title' | 'type'>> = {},
+  props: Partial<Pick<WsButton, 'variant' | 'disabled' | 'buttonTitle' | 'type'>> =
+    {},
   label = 'OK'
 ): Promise<SpecPage> {
   return newSpecPage({
@@ -14,7 +15,7 @@ async function makePage(
     const el = page.root as HTMLElement & WsButton;
     if (props.variant !== undefined) el.variant = props.variant;
     if (props.disabled !== undefined) el.disabled = props.disabled;
-    if (props.title !== undefined) el.title = props.title;
+    if (props.buttonTitle !== undefined) el.buttonTitle = props.buttonTitle;
     if (props.type !== undefined) el.type = props.type;
     await page.waitForChanges();
     return page;
@@ -50,8 +51,8 @@ describe('ws-button', () => {
     expect(slot).not.toBeNull();
   });
 
-  it('forwards title to the inner button', async () => {
-    const page = await makePage({ title: 'Hint' });
+  it('forwards buttonTitle to the inner button', async () => {
+    const page = await makePage({ buttonTitle: 'Hint' });
     expect(innerButton(page).getAttribute('title')).toBe('Hint');
   });
 
@@ -129,7 +130,7 @@ describe('ws-button', () => {
     expect(evOther.defaultPrevented).toBe(false);
   });
 
-  it('focus() forwards focus to the inner button', async () => {
+  it('focusButton() forwards focus to the inner button', async () => {
     const page = await makePage();
     const el = page.root as HTMLElement & WsButton;
     const btn = innerButton(page);
@@ -139,7 +140,7 @@ describe('ws-button', () => {
     });
     // Stencil exposes @Method through an async wrapper (instance promise),
     // so the forwarded focus lands after a flush.
-    el.focus();
+    el.focusButton();
     await page.waitForChanges();
     expect(focused).toBe(true);
   });

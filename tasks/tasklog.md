@@ -19,6 +19,69 @@ Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Completed
 
+### 47 — `.tran`-Analyse + Plot-Fenster
+2026-12-10 17:58 — `.tran`-Transientenanalyse + SVG-Plot-Fenster
+(Task 47, User-Request nach rgspice S3): ein Simulation-Menüpunkt
+führt aus, was die Skematik deklariert (`.tran` oder `.op`-Fallback,
+User-Entscheidung: kein Einstiegsdialog); rgspice `a897a92f` per
+`cargo update -p rgspice-sim` geholt (Push des Users), Web-, Rust/WASM-
+und GUI-Teil landingen gemeinsam.
+- **JSON/WASM-Contract-Änderung**: `SimulationResult` erhält
+  `times: number[]` (Zeitstempel pro Sample; `.op` → `[0.0]`,
+  `.tran` → die transienten Zeitpunkte). Rust `simulation_json`
+  serialisiert `"times"` (Feldreihenfolge title/times/waveforms/
+  warnings), TS-Mirror `web/src/types/sim.ts` angepasst. WASM-Export-
+  Namen bleiben `simulate_op`/`simulate_op_collect` (historisch;
+  Doku-Kommentare in `src/lib.rs`/`src/wasm.rs`).
+- **Netlist-Generator** (`netlist.ts`): `.tran` pass-through (Drop-Set
+  schrumpft auf `.ac`/`.dc`/`.noise`/`.tf`); `.op` nur angehängt wenn
+  kein `.tran` present; `.op`+`.tran` beide → beide ins Netlist
+  (rgspice „mutually exclusive"-Fehler kommt durch); neuer PURE Export
+  `hasTranDirective(netlist)` (erstes Token `.tran`, case-insensitive,
+  kommentarbereinigt) — App-Root entscheidet direktivenbasiert.
+- **Plot-Modul** (neu `web/src/sim/plot.ts`, PURE + `plot.spec.ts`):
+  SVG-Wellenform-Plot — x = `times`, gemeinsamer Y-Maßstab, nice ticks
+  (1/2/5×10ⁿ), `<polyline>` pro Waveform (`plotColors`-Palette zyklisch),
+  Legende, Grid/Achsen/Beschriftung aus `render-config.json` (neue Keys
+  `plotColors`, `plotGridColor`, `plotAxisColor`, `plotTextColor`,
+  `plotFontSize`; `RenderConfig` erweitert); degenerate Ranges
+  (min==max, leer, ≤1 Zeitpunkt) → Placeholder, kein NaN/Infinity.
+- **App-Root**: Menü-Rename („`.op`-Analyse starten" → „Analyse
+  starten", i18n `menuRunAnalysis`, Action `runAnalysis`, Handler
+  `onRunAnalysis`; `simTitle` „Analyse"); beim `.tran`-Erfolg öffnet
+  das neue Plot-Fenster (`<ws-dialog data-plot>`, z-index 42) **über**
+  dem noch offenen Simulations-Dialog; Escape-Kette Plot → Simulation →
+  Export → Bibliothek → Settings → Info → Menüs; DATAFLAG-Labels/
+  Hover-Hints zeigen den **letzten** Zeitstempel-Wert (`.op`
+  unverändert). Hygiene-Regel (neu, Code+Doku): jeder neue Lauf schließt
+  zuerst ein altes Plot-Fenster (`openSimRun()` → `closePlot()`).
+- **Tests**: `npm run test` 517/517 grün (17 Suites; `netlist.spec.ts`
+  `.tran`-Pass-through + `hasTranDirective`, neues `plot.spec.ts`,
+  `app-root.spec.ts` Menü-Label/`.tran`-Flow/Escape-Kette/DATAFLAG-
+  letzter Sample); Rust: `simulate_op_tran_returns_time_stamps` +
+  `times == [0.0]` im Referenzfall; `cargo clippy … -D warnings`,
+  `cargo test -q` (93+1+20+1), `cargo fmt --all` sauber;
+  `npm run build-wasm` + `npm run build` grün.
+- **GUI-Evidenz** (echter Browser, `web/www` via `http://localhost:8080`,
+  Sprache de): Bibliothek `tmp/op-ref-library.zip` (res/voltage)
+  importiert, `tmp/tran-ref.asc` (`V1` 5 V + `R1` 1k, `!.tran 20u
+  10m`) geladen → „Analyse starten": Plot-Fenster offen über dem
+  Sim-Dialog, 4 Polylines (`v(1)`, `v(0)`, `i(V1)`, `i(R1)`) + Legende,
+  DATAFLAG „5 V" (letzter Zeitpunkt), Sim-Dialog „Dauer: 0,0 s", keine
+  Console-Fehler. Screenshot `task47-01-tran-plot.jpeg` (Hinweis: das
+  Modell kann das Bild nicht anzeigen — DOM-verifiziert, Muster
+  task39/40/43). Anmerkung: `.tran 0 …` scheiterte korrekt an rgspice
+  `TSTEP is invalid, must be greater than zero` → Testplan auf
+  `!.tran 20u 10m` umgestellt.
+- **Doku**: „Simulation (Task 33)" (`.op`+`.tran`, Contract `times`,
+  historische Export-Namen, mutually-exclusive), „WASM / Web-Export"
+  (`times`), „Netlist-Generator" (`.tran` pass-through,
+  `hasTranDirective`), „Behavior of `<app-root>`" (Menü, Plot-Fenster,
+  Escape-Kette), „Result Display on the Schematic" (letzter Zeitpunkt),
+  „Render configuration" (Plot-Keys), „Structure", „Required test
+  cases", „Evidence (GUI acceptance)", Changelog — synchron.
+- Task-Datei `47-tran-analysis.md` mit Abschluss gelöscht.
+
 ### 46 — Application-Root (`app-root`)
 2026-12-08 15:05 — `app-root` wird zur eigentlichen Application:
 Monolith `<schematic-viewer>` per `git mv` nach

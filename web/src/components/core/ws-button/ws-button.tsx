@@ -25,8 +25,13 @@ export class WsButton {
    */
   @Prop() disabled = false;
 
-  /** Tooltip of the inner button. */
-  @Prop() title?: string;
+  /**
+   * Tooltip of the inner button. Named `buttonTitle` (attribute
+   * `button-title`) on purpose: `title` is a reserved public name
+   * (native `HTMLElement.prototype.title`) — docs „Button component
+   * (Task 42)".
+   */
+  @Prop({ attribute: 'button-title' }) buttonTitle?: string;
 
   /** Button type — the inner button never becomes an implicit `submit`. */
   @Prop() type: 'button' | 'submit' = 'button';
@@ -35,11 +40,12 @@ export class WsButton {
    * A11y: forward the focus to the inner button (the host is not natively
    * focusable). `<app-root>` focuses the splash CTA and the wizard
    * CTAs through it. `async` per the Stencil requirement for external
-   * `@Method`s; the name intentionally shadows the native `focus()` — that
-   * is the point (docs „Button component (Task 42)").
+   * `@Method`s. Named `focusButton` (not `focus`) on purpose: `focus`
+   * is a reserved public name (native `HTMLElement.prototype.focus`)
+   * — docs „Button component (Task 42)".
    */
   @Method()
-  async focus(): Promise<void> {
+  async focusButton(): Promise<void> {
     const root = this.el.shadowRoot;
     if (root === null) return;
     const btn = root.querySelector('button');
@@ -80,7 +86,7 @@ export class WsButton {
         type={this.type}
         class={variantClass}
         disabled={this.disabled}
-        title={this.title}
+        title={this.buttonTitle}
       >
         <slot></slot>
       </button>

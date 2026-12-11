@@ -20,8 +20,9 @@ export function parse(bytes: Uint8Array | number[]): string;
 export function parse_asy(bytes: Uint8Array | number[]): string;
 
 /**
- * Runs the `.op` simulation of a SPICE netlist via `rgspice-sim` and
- * returns the result as a JSON string (Task 33).
+ * Runs the simulation of a SPICE netlist via `rgspice-sim` (`.op` or
+ * `.tran`, Task 47) and returns the result as a JSON string (Task 33).
+ * The export name is historical (Task 47 decision: no rename churn).
  *
  * Errors (stable English rgspice messages, Display = `simulation: …`)
  * are thrown as `Display` strings like in [`parse`]; frontend:
@@ -30,9 +31,10 @@ export function parse_asy(bytes: Uint8Array | number[]): string;
 export function simulate_op(netlist: string): string;
 
 /**
- * Runs the `.op` simulation of a SPICE netlist with rgspice R10
- * multi-error collection ([`crate::simulate_op_collect`], Task 40) and
- * returns the result as a JSON string (identical to [`simulate_op`]).
+ * Runs the simulation of a SPICE netlist (`.op` or `.tran`, Task 47)
+ * with rgspice R10 multi-error collection
+ * ([`crate::simulate_op_collect`], Task 40) and returns the result as a
+ * JSON string (identical to [`simulate_op`]).
  *
  * Errors are thrown as a JS **array** of `Display` strings (each
  * `simulation: …`) — a deviation from the single-string error contract of

@@ -146,10 +146,10 @@ describe('ws-dialog', () => {
     expect(card.classList.contains('is-dragging')).toBe(false);
   });
 
-  it('does not drag when draggable is false', async () => {
+  it('does not drag when headerDraggable is false', async () => {
     const page = await createDialog('dialog-title="T"');
     const el = page.root as DialogHost;
-    el.draggable = false;
+    el.headerDraggable = false;
     el.open = true;
     await page.waitForChanges();
     const card = el.shadowRoot.querySelector('.card') as HTMLElement;

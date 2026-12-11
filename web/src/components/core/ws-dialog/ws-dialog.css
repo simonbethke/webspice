@@ -128,6 +128,12 @@ slot {
   overflow-y: auto;
 }
 
+/* Transient plot window (Task 47): wide fixed card for the SVG plot;
+   no scroll — the plot scales with the card width. */
+:host([data-variant='plot']) .card {
+  width: min(760px, 100%);
+}
+
 /* Setup wizard (Task 25): 3:2 format, column layout — the step grows,
    the footer sits at the card bottom (`margin-top:auto`, in the viewer
    CSS). */

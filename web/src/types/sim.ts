@@ -12,10 +12,12 @@ export interface Waveform {
   points: number[];
 }
 
-/** Result of the `.op` simulation (WASM function `simulate_op`). */
+/** Result of the simulation (WASM function `simulate_op`; since Task 47 also `.tran` decks). */
 export interface SimulationResult {
   /** Netlist title (`*` comment), `null` if not present. */
   title: string | null;
+  /** Time stamp per sample (Task 47): `.tran` → the transient time points, `.op` → `[0.0]`. */
+  times: number[];
   /** First all `v(<node>)` (order of appearance, incl. `v(0)`), then all `i(<name>)` (netlist order). */
   waveforms: Waveform[];
   /** Non-blocking hints; empty on a clean run. */

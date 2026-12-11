@@ -127,12 +127,13 @@ function lookupModel(
 }
 
 /**
- * Non-`.op` analysis directives, silently dropped by the generator
- * (docs „Netlist-Generator" → „`.op`-Synthese"): rgspice S1 supports
- * `.op` only, so a passed-through `!.tran …` would fail downstream
- * (`unsupported statement '.tran'`). Compared case-insensitively.
+ * Analysis directives rgspice does not support, silently dropped by the
+ * generator (docs „Netlist-Generator" → „`.op`-Synthese"): since rgspice
+ * S3 (Task 47) `.tran` is supported and passes through like `.param`;
+ * only `.ac`/`.dc`/`.noise`/`.tf` remain in the drop-set. Compared
+ * case-insensitively.
  */
-const NON_OP_ANALYSES = new Set(['.tran', '.ac', '.dc', '.noise', '.tf']);
+const UNSUPPORTED_ANALYSES = new Set(['.ac', '.dc', '.noise', '.tf']);
 
 /**
  * Subcircuit deduplication (docs „Netlist-Generator" → „Subckt-Deduplizierung"):
@@ -523,19 +524,22 @@ export function emitComponentLines(
  *   on conflict the first FLAG wins (AST order);
  *   unlabeled nets auto-numbered (`1`, `2`, …) in
  *   first-use order of the component lines.
- * - `.op`: `is_command` TEXTs (without `!`) in AST order; every directive
+ * - `.op`/`.tran` (Task 47): `is_command` TEXTs (without `!`) in AST order;
+ *   every directive
  *   line (schematic TEXTs and inlined model content, recursively) loses
  *   everything from the first unquoted `;` (LTspice end-of-line comment;
  *   docs „Netlist-Generator" → „Kommentar-Stripping"), lines empty after
- *   stripping are dropped; non-`.op` analysis directives (`.tran`/`.ac`/
- *   `.dc`/`.noise`/`.tf`, first token case-insensitive) are silently
- *   dropped (docs „Netlist-Generator" → „`.op`-Synthese"); `K`
+ *   stripping are dropped; unsupported analysis directives (`.ac`/`.dc`/
+ *   `.noise`/`.tf`, first token case-insensitive) are silently
+ *   dropped (docs „Netlist-Generator" → „`.op`-Synthese"); `.tran`
+ *   passes through verbatim (rgspice S3); `K`
  *   mutual-inductance lines pass through verbatim (rgspice R11, task 38); include
  *   directives (`.include`/`.inc`/`.lib`) are expanded inline from
  *   `models` (docs „Simulation (Task 33)" → „Datei-Einbindung");
  *   duplicate `.subckt` blocks are dropped (first definition wins;
- *   docs „Netlist-Generator" → „Subckt-Deduplizierung"); if the
- *   `.op` directive is missing, it is appended.
+ *   docs „Netlist-Generator" → „Subckt-Deduplizierung"); if neither a
+ *   `.op` nor a `.tran` directive is present, `.op` is appended
+ *   (fallback: no analysis declared → operating point).
  *   X-line subckt names without a `.subckt` definition are resolved from
  *   `models` (first defining file in Map insertion order; docs
  *   „Netlist-Generator" → „Subckt-Auflösung aus Modellen").
@@ -570,12 +574,13 @@ export function generateNetlist(
     // the cleaned line; a pure comment line drops out entirely.
     const stripped = stripSpiceComment(text).trim();
     if (stripped === '') return;
-    // Non-`.op` analysis directives are silently dropped (docs
+    // Unsupported analysis directives are silently dropped (docs
     // „Netlist-Generator" → „`.op`-Synthese"); the check runs here
     // so inlined model-file content goes through the same filter.
-    // `K` lines pass through verbatim (rgspice R11, task 38).
+    // `.tran` passes through (Task 47); `K` lines pass through verbatim
+    // (rgspice R11, task 38).
     const firstToken = (stripped.split(/\s+/)[0] ?? '').toLowerCase();
-    if (NON_OP_ANALYSES.has(firstToken)) return;
+    if (UNSUPPORTED_ANALYSES.has(firstToken)) return;
     const file = includeFilename(stripped);
     if (file !== null) {
       const key = file.toLowerCase();
@@ -642,14 +647,40 @@ export function generateNetlist(
   // Dedupe `.subckt` blocks (first definition wins; docs „Netlist-Generator"
   // → „Subckt-Deduplizierung"), before `.op` synthesis.
   const deduped = dedupeSubckts(directives);
+  // `.op` synthesis (Task 47): appended only when the schematic declares
+  // no analysis at all — a `.tran` directive means a transient run (the
+  // user decision: the run executes what the schematic declares, no
+  // entry dialog). `.op` + `.tran` both present → both stay in the
+  // netlist; rgspice rejects the deck (mutually exclusive), no silent
+  // filtering.
   let hasOp = false;
+  let hasTran = false;
   for (const d of deduped) {
-    if (d.split(/\s+/)[0]?.toLowerCase() === '.op') {
-      hasOp = true;
-      break;
-    }
+    const kw = d.split(/\s+/)[0]?.toLowerCase();
+    if (kw === '.op') hasOp = true;
+    else if (kw === '.tran') hasTran = true;
+    if (hasOp && hasTran) break;
   }
-  if (!hasOp) deduped.push('.op');
+  if (!hasOp && !hasTran) deduped.push('.op');
 
   return { ok: true, netlist: [...lines, ...deduped].join('\n') };
+}
+
+/**
+ * Whether a netlist declares a transient analysis (Task 47; docs
+ * „Netlist-Generator" → „`hasTranDirective`"). Scans the **final**
+ * netlist line by line: `;` comments are stripped (same rule as the
+ * generator), `*` comment lines are skipped, and the first token of the
+ * remaining line is compared case-insensitively against `.tran`.
+ * The app root uses this after `generateNetlist()` to decide between
+ * the plot window (`.tran`) and the operating point report (`.op`) —
+ * directive-based, not result-based (user decision Task 47).
+ */
+export function hasTranDirective(netlist: string): boolean {
+  for (const raw of netlist.split(/\r?\n/)) {
+    const line = stripSpiceComment(raw).trim();
+    if (line === '' || line.startsWith('*')) continue;
+    if ((line.split(/\s+/)[0] ?? '').toLowerCase() === '.tran') return true;
+  }
+  return false;
 }
