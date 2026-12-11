@@ -543,7 +543,15 @@ export function emitComponentLines(
  *   X-line subckt names without a `.subckt` definition are resolved from
  *   `models` (first defining file in Map insertion order; docs
  *   „Netlist-Generator" → „Subckt-Auflösung aus Modellen").
+ *
+ * Every netlist starts with a **title line** (line 1, [NETLIST_TITLE]):
+ * LTspice convention — and rgspice (since `fc49474`) drops the first deck
+ * line as title unless it is a dot-statement, so without it the first
+ * component line would be lost. The schematic name is not available to the
+ * pure generator, so the title is fixed.
  */
+const NETLIST_TITLE = 'webspice';
+
 export function generateNetlist(
   ast: Schematic,
   symbols: Map<string, AsySymbol>,
@@ -663,7 +671,7 @@ export function generateNetlist(
   }
   if (!hasOp && !hasTran) deduped.push('.op');
 
-  return { ok: true, netlist: [...lines, ...deduped].join('\n') };
+  return { ok: true, netlist: [NETLIST_TITLE, ...lines, ...deduped].join('\n') };
 }
 
 /**

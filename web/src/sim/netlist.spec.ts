@@ -132,14 +132,14 @@ describe('netlist.ts (Task 33)', () => {
   describe('Reference circuit (V/R)', () => {
     it('component lines in AST order, correct node names, `0` = reference, `.op` appended', () => {
       const nl = expectOk(generateNetlist(reference(), lib()));
-      expect(nl).toBe('V1 1 0 5\nR1 1 0 1k\n.op');
+      expect(nl).toBe('webspice\nV1 1 0 5\nR1 1 0 1k\n.op');
     });
 
     it('unlabeled nets auto-numbered (first use at the V line → `2`)', () => {
       const astRef = reference();
       astRef.flags = [{ x: 100, y: 120, name: '1' }];
       const nl = expectOk(generateNetlist(astRef, lib()));
-      expect(nl).toBe('V1 1 2 5\nR1 1 2 1k\n.op');
+      expect(nl).toBe('webspice\nV1 1 2 5\nR1 1 2 1k\n.op');
     });
 
     it('FLAG on wire segment names the net (FLAG `1` at (100,120) on the vertical)', () => {
@@ -154,7 +154,7 @@ describe('netlist.ts (Task 33)', () => {
   describe('.op synthesis', () => {
     it('no `!` TEXTs → `.op` is appended', () => {
       const nl = expectOk(generateNetlist(singleRes(), lib()));
-      expect(nl.split('\n')).toEqual(['R1 1 0 1k', '.op']);
+      expect(nl.split('\n')).toEqual(['webspice', 'R1 1 0 1k', '.op']);
     });
 
     it('existing `!.op` → not duplicated', () => {
@@ -162,21 +162,21 @@ describe('netlist.ts (Task 33)', () => {
       astRef.texts = [cmd('!.op')];
       const nl = expectOk(generateNetlist(astRef, lib()));
       expect(nl.split('\n').filter((l) => l === '.op')).toEqual(['.op']);
-      expect(nl).toBe('R1 1 0 1k\n.op');
+      expect(nl).toBe('webspice\nR1 1 0 1k\n.op');
     });
 
     it('`!.tran 0 1m` → passes through (Task 47), no `.op` appended', () => {
       const astRef = singleRes();
       astRef.texts = [cmd('!.tran 0 1m')];
       const nl = expectOk(generateNetlist(astRef, lib()));
-      expect(nl).toBe('R1 1 0 1k\n.tran 0 1m');
+      expect(nl).toBe('webspice\nR1 1 0 1k\n.tran 0 1m');
     });
 
     it('non-command TEXT is ignored', () => {
       const astRef = singleRes();
       astRef.texts = [{ x: 0, y: 0, align: 'Left', size: 1, is_command: false, text: '.op' }];
       const nl = expectOk(generateNetlist(astRef, lib()));
-      expect(nl).toBe('R1 1 0 1k\n.op');
+      expect(nl).toBe('webspice\nR1 1 0 1k\n.op');
     });
   });
 
@@ -194,14 +194,14 @@ describe('netlist.ts (Task 33)', () => {
           lib(),
         ),
       );
-      expect(nl).toBe('R1 1 0 1k\n.op');
+      expect(nl).toBe('webspice\nR1 1 0 1k\n.op');
     });
 
     it('filter is case-insensitive (`.Ac` dropped); `.TRAN` passes through (Task 47)', () => {
       const nl = expectOk(
         generateNetlist(withTexts([cmd('!.TRAN 0 1m'), cmd('!.Ac 1 100')]), lib()),
       );
-      expect(nl).toBe('R1 1 0 1k\n.TRAN 0 1m');
+      expect(nl).toBe('webspice\nR1 1 0 1k\n.TRAN 0 1m');
     });
 
     it('non-analysis directives stay untouched (`.param`, `.op`, unresolvable include)', () => {
@@ -211,16 +211,16 @@ describe('netlist.ts (Task 33)', () => {
           lib(),
         ),
       );
-      expect(nl).toBe('R1 1 0 1k\n.param X=5\n.op\n.inc missing.lib');
+      expect(nl).toBe('webspice\nR1 1 0 1k\n.param X=5\n.op\n.inc missing.lib');
     });
 
     it('`K` lines pass through (rgspice R11, Task 38), bare `k` too', () => {
       const nl = expectOk(
         generateNetlist(withTexts([cmd('!K1 L1 L2 1'), cmd('!k2 L1 L2 1')]), lib()),
       );
-      expect(nl).toBe('R1 1 0 1k\nK1 L1 L2 1\nk2 L1 L2 1\n.op');
+      expect(nl).toBe('webspice\nR1 1 0 1k\nK1 L1 L2 1\nk2 L1 L2 1\n.op');
       const bare = expectOk(generateNetlist(withTexts([cmd('!k')]), lib()));
-      expect(bare).toBe('R1 1 0 1k\nk\n.op');
+      expect(bare).toBe('webspice\nR1 1 0 1k\nk\n.op');
     });
 
     it('analysis filter applies to embedded model file contents, `K` and `.tran` pass through (Task 47)', () => {
@@ -228,7 +228,7 @@ describe('netlist.ts (Task 33)', () => {
       const nl = expectOk(
         generateNetlist(withTexts([cmd('!.lib m.lib')]), lib(), m),
       );
-      expect(nl).toBe('R1 1 0 1k\n.tran 0 1m\nK1 L1 L2 1\n.model N1 NPN');
+      expect(nl).toBe('webspice\nR1 1 0 1k\n.tran 0 1m\nK1 L1 L2 1\n.model N1 NPN');
     });
   });
 
@@ -243,7 +243,7 @@ describe('netlist.ts (Task 33)', () => {
       const nl = expectOk(
         generateNetlist(withTexts([cmd('!.tran 0 1m 0 1u')]), lib()),
       );
-      expect(nl.split('\n')).toEqual(['R1 1 0 1k', '.tran 0 1m 0 1u']);
+      expect(nl.split('\n')).toEqual(['webspice', 'R1 1 0 1k', '.tran 0 1m 0 1u']);
       expect(hasTranDirective(nl)).toBe(true);
     });
 
@@ -251,7 +251,7 @@ describe('netlist.ts (Task 33)', () => {
       const nl = expectOk(
         generateNetlist(withTexts([cmd('!.op'), cmd('!.tran 0 1m')]), lib()),
       );
-      expect(nl).toBe('R1 1 0 1k\n.op\n.tran 0 1m');
+      expect(nl).toBe('webspice\nR1 1 0 1k\n.op\n.tran 0 1m');
       expect(hasTranDirective(nl)).toBe(true);
     });
 
@@ -262,7 +262,7 @@ describe('netlist.ts (Task 33)', () => {
           lib(),
         ),
       );
-      expect(nl).toBe('R1 1 0 1k\n.op');
+      expect(nl).toBe('webspice\nR1 1 0 1k\n.op');
       expect(hasTranDirective(nl)).toBe(false);
     });
 
@@ -290,7 +290,7 @@ describe('netlist.ts (Task 33)', () => {
       const astRef = singleRes();
       astRef.symbols[0].attributes = { InstName: 'R7', SpiceLine: 'R? 0 0 1k' };
       const nl = expectOk(generateNetlist(astRef, lib()));
-      expect(nl.split('\n')[0]).toBe('R7 1 0 1k');
+      expect(nl.split('\n')[1]).toBe('R7 1 0 1k');
     });
 
     it('`?` without InstName attribute → error', () => {
@@ -302,20 +302,20 @@ describe('netlist.ts (Task 33)', () => {
     it('no `?` → line unchanged (names stay, node tokens are mapped)', () => {
       const astRef = singleRes('res', { SpiceLine: 'R4 0 0 2k' });
       const nl = expectOk(generateNetlist(astRef, lib()));
-      expect(nl.split('\n')[0]).toBe('R4 1 0 2k');
+      expect(nl.split('\n')[1]).toBe('R4 1 0 2k');
     });
 
     it('fallback: `.asy` property `SpiceLine` is used when the attribute is missing', () => {
       const astRef = singleRes('res', { InstName: 'R1' });
       const nl = expectOk(generateNetlist(astRef, lib())); // lib: res has `R? 0 0 1k` as property
-      expect(nl.split('\n')[0]).toBe('R1 1 0 1k');
+      expect(nl.split('\n')[1]).toBe('R1 1 0 1k');
     });
 
     it('attribute takes precedence over the `.asy` property', () => {
       const astRef = singleRes('res', { InstName: 'R1', SpiceLine: 'R1 0 0 1k' });
       const symbols = new Map<string, AsySymbol>([['res', hAsy({ SpiceLine: 'RX 0 0 9' })]]);
       const nl = expectOk(generateNetlist(astRef, symbols));
-      expect(nl.split('\n')[0]).toBe('R1 1 0 1k');
+      expect(nl.split('\n')[1]).toBe('R1 1 0 1k');
     });
 
     it('fewer node tokens (after the name entry) than pins → error', () => {
@@ -335,28 +335,28 @@ describe('netlist.ts (Task 33)', () => {
       const astRef = singleRes('res', { InstName: 'R1', Value: '2k' });
       const symbols = new Map<string, AsySymbol>([['res', hAsy()]]);
       const nl = expectOk(generateNetlist(astRef, symbols));
-      expect(nl.split('\n')[0]).toBe('R1 1 0 2k');
+      expect(nl.split('\n')[1]).toBe('R1 1 0 2k');
     });
 
     it('Value fallback: `.asy` property when the instance attribute is missing', () => {
       const astRef = singleRes('res', { InstName: 'R1' });
       const symbols = new Map<string, AsySymbol>([['res', hAsy({ Value: '5k' })]]);
       const nl = expectOk(generateNetlist(astRef, symbols));
-      expect(nl.split('\n')[0]).toBe('R1 1 0 5k');
+      expect(nl.split('\n')[1]).toBe('R1 1 0 5k');
     });
 
     it('instance `Value` attribute takes precedence over the `.asy` Value', () => {
       const astRef = singleRes('res', { InstName: 'R1', Value: '2k' });
       const symbols = new Map<string, AsySymbol>([['res', hAsy({ Value: '5k' })]]);
       const nl = expectOk(generateNetlist(astRef, symbols));
-      expect(nl.split('\n')[0]).toBe('R1 1 0 2k');
+      expect(nl.split('\n')[1]).toBe('R1 1 0 2k');
     });
 
     it('Value missing in both sources → line without value token (no generator error)', () => {
       const astRef = singleRes('res', { InstName: 'R1' });
       const symbols = new Map<string, AsySymbol>([['res', hAsy()]]);
       const nl = expectOk(generateNetlist(astRef, symbols));
-      expect(nl.split('\n')[0]).toBe('R1 1 0');
+      expect(nl.split('\n')[1]).toBe('R1 1 0');
     });
 
     it('missing InstName in the synthesis path → error (like the `?` case)', () => {
@@ -380,7 +380,7 @@ describe('netlist.ts (Task 33)', () => {
       };
       const astRef = singleRes('res', { InstName: 'R1' });
       const nl = expectOk(generateNetlist(astRef, new Map<string, AsySymbol>([['res', asy]])));
-      expect(nl.split('\n')[0]).toBe('R1 0 1 3k');
+      expect(nl.split('\n')[1]).toBe('R1 0 1 3k');
     });
 
     it('SpiceOrder incomplete (one pin without) → fallback to pin array order', () => {
@@ -395,7 +395,7 @@ describe('netlist.ts (Task 33)', () => {
       };
       const astRef = singleRes('res', { InstName: 'R1' });
       const nl = expectOk(generateNetlist(astRef, new Map<string, AsySymbol>([['res', asy]])));
-      expect(nl.split('\n')[0]).toBe('R1 1 0');
+      expect(nl.split('\n')[1]).toBe('R1 1 0');
     });
 
     it('equal SpiceOrder values → stable sorting (array order kept)', () => {
@@ -410,14 +410,14 @@ describe('netlist.ts (Task 33)', () => {
       };
       const astRef = singleRes('res', { InstName: 'R1' });
       const nl = expectOk(generateNetlist(astRef, new Map<string, AsySymbol>([['res', asy]])));
-      expect(nl.split('\n')[0]).toBe('R1 1 0');
+      expect(nl.split('\n')[1]).toBe('R1 1 0');
     });
 
     it('empty SpiceLine attribute (`.asy` without SpiceLine) → synthesis', () => {
       const astRef = singleRes('res', { InstName: 'R1', Value: '2k', SpiceLine: '' });
       const symbols = new Map<string, AsySymbol>([['res', hAsy()]]);
       const nl = expectOk(generateNetlist(astRef, symbols));
-      expect(nl.split('\n')[0]).toBe('R1 1 0 2k');
+      expect(nl.split('\n')[1]).toBe('R1 1 0 2k');
     });
   });
 
@@ -456,17 +456,17 @@ describe('netlist.ts (Task 33)', () => {
 
     it('block symbol without Prefix/Value → X line with symbol name + params:', () => {
       const nl = expectOk(generateNetlist(potPlan(), potLib()));
-      expect(nl.split('\n')[0]).toBe('XR9 1 2 3 pot params: R=1Meg Val=50');
+      expect(nl.split('\n')[1]).toBe('XR9 1 2 3 pot params: R=1Meg Val=50');
     });
 
     it('block symbol + instance Value → Value first in params:', () => {
       const nl = expectOk(generateNetlist(potPlan({ InstName: 'P10', Value: 'R=2Meg' }), potLib()));
-      expect(nl.split('\n')[0]).toBe('XP10 1 2 3 pot params: R=2Meg R=1Meg Val=50');
+      expect(nl.split('\n')[1]).toBe('XP10 1 2 3 pot params: R=2Meg R=1Meg Val=50');
     });
 
     it('instance SpiceLine override replaces the asy line (tokens of the chosen line)', () => {
       const nl = expectOk(generateNetlist(potPlan({ InstName: 'R9', SpiceLine: 'R=2Meg' }), potLib()));
-      expect(nl.split('\n')[0]).toBe('XR9 1 2 3 pot params: R=2Meg');
+      expect(nl.split('\n')[1]).toBe('XR9 1 2 3 pot params: R=2Meg');
     });
 
     it('block symbol without InstName → error', () => {
@@ -505,7 +505,7 @@ describe('netlist.ts (Task 33)', () => {
         symbols: [sym('capmeter', 100, 100, 'R0', { InstName: 'C41' })],
       });
       const nl = expectOk(generateNetlist(a, new Map<string, AsySymbol>([['capmeter', asy]])));
-      expect(nl.split('\n')[0]).toBe(
+      expect(nl.split('\n')[1]).toBe(
         'XC41 9 10 11 12 13 capometer current=1m freq=3Meg C=.5µ Q=.25',
       );
     });
@@ -513,7 +513,7 @@ describe('netlist.ts (Task 33)', () => {
     it('Prefix X without Value → no name token (no generator error)', () => {
       const symbols = new Map<string, AsySymbol>([['blk', hAsy({ SpiceLine: 'R=1k', Prefix: 'X' })]]);
       const nl = expectOk(generateNetlist(singleRes('blk', { InstName: 'X1' }), symbols));
-      expect(nl.split('\n')[0]).toBe('XX1 1 0 R=1k');
+      expect(nl.split('\n')[1]).toBe('XX1 1 0 R=1k');
     });
 
     it('no block symbol, asy without SpiceLine: synthesis + tokens appended (Value stays)', () => {
@@ -524,7 +524,7 @@ describe('netlist.ts (Task 33)', () => {
           symbols,
         ),
       );
-      expect(nl.split('\n')[0]).toBe('L4 1 0 1m Rser=100');
+      expect(nl.split('\n')[1]).toBe('L4 1 0 1m Rser=100');
     });
 
     it('no block symbol, asy without SpiceLine, without Value → synthesis + tokens', () => {
@@ -532,7 +532,7 @@ describe('netlist.ts (Task 33)', () => {
       const nl = expectOk(
         generateNetlist(singleRes('ind', { InstName: 'L4', SpiceLine: 'Rser=100' }), symbols),
       );
-      expect(nl.split('\n')[0]).toBe('L4 1 0 Rser=100');
+      expect(nl.split('\n')[1]).toBe('L4 1 0 Rser=100');
     });
   });
 
@@ -576,7 +576,7 @@ describe('netlist.ts (Task 33)', () => {
       const nl = expectOk(
         generateNetlist(triodePlan('triode', { InstName: 'V1a', Value: '12AX7' }), symbols),
       );
-      expect(nl.split('\n')[0]).toBe('XV1a P G K 12AX7');
+      expect(nl.split('\n')[1]).toBe('XV1a P G K 12AX7');
     });
 
     it('`Prefix X`: prefix unconditionally before an InstName that already starts with `X` (`X9` → `XX9`; probe ground truth)', () => {
@@ -586,7 +586,7 @@ describe('netlist.ts (Task 33)', () => {
       const nl = expectOk(
         generateNetlist(triodePlan('triode', { InstName: 'X9', Value: '12AX7' }), symbols),
       );
-      expect(nl.split('\n')[0]).toBe('XX9 P G K 12AX7');
+      expect(nl.split('\n')[1]).toBe('XX9 P G K 12AX7');
     });
 
     it('`Prefix X` without `Value` → no name token, no generator error', () => {
@@ -594,7 +594,7 @@ describe('netlist.ts (Task 33)', () => {
         ['triode', triodeAsy({ Prefix: 'X' })],
       ]);
       const nl = expectOk(generateNetlist(triodePlan('triode', { InstName: 'V1a' }), symbols));
-      expect(nl.split('\n')[0]).toBe('XV1a P G K');
+      expect(nl.split('\n')[1]).toBe('XV1a P G K');
     });
 
     it('`Prefix X`: Value fallback to the `.asy` property (without instance attribute) → `… Triode`', () => {
@@ -602,7 +602,7 @@ describe('netlist.ts (Task 33)', () => {
         ['triode', triodeAsy({ Prefix: 'X', Value: 'Triode' })],
       ]);
       const nl = expectOk(generateNetlist(triodePlan('triode', { InstName: 'V1a' }), symbols));
-      expect(nl.split('\n')[0]).toBe('XV1a P G K Triode');
+      expect(nl.split('\n')[1]).toBe('XV1a P G K Triode');
     });
 
     it('`Prefix X` (synthesis, without SpiceLine): Value lands in `referenced` → subckt resolved from models', () => {
@@ -620,7 +620,7 @@ describe('netlist.ts (Task 33)', () => {
         ),
       );
       expect(nl).toBe(
-        'XV1a P G K 12AX7\n.subckt 12AX7 P G K\nE1 P 0 K 0 100\n.ends 12AX7\n.op',
+        'webspice\nXV1a P G K 12AX7\n.subckt 12AX7 P G K\nE1 P 0 K 0 100\n.ends 12AX7\n.op',
       );
     });
 
@@ -631,7 +631,7 @@ describe('netlist.ts (Task 33)', () => {
       const nl = expectOk(
         generateNetlist(singleRes('jumper', { InstName: 'W1' }), symbols),
       );
-      expect(nl.split('\n')[0]).toBe('JW1 1 0');
+      expect(nl.split('\n')[1]).toBe('JW1 1 0');
     });
 
     it('without `Prefix` → unchanged: InstName verbatim (`V1a P G K 12AX7`)', () => {
@@ -641,7 +641,7 @@ describe('netlist.ts (Task 33)', () => {
       const nl = expectOk(
         generateNetlist(triodePlan('triode', { InstName: 'V1a', Value: '12AX7' }), symbols),
       );
-      expect(nl.split('\n')[0]).toBe('V1a P G K 12AX7');
+      expect(nl.split('\n')[1]).toBe('V1a P G K 12AX7');
     });
 
     it('other `Prefix` (e.g. `Q`) → unchanged: InstName verbatim', () => {
@@ -651,7 +651,7 @@ describe('netlist.ts (Task 33)', () => {
       const nl = expectOk(
         generateNetlist(triodePlan('triode', { InstName: 'V1a', Value: '12AX7' }), symbols),
       );
-      expect(nl.split('\n')[0]).toBe('V1a P G K 12AX7');
+      expect(nl.split('\n')[1]).toBe('V1a P G K 12AX7');
     });
 
     it('Lumex-like fixture: `SYMBOL Misc\\triode` (base-name lookup `triode`) → `XV1a … 12AX7`', () => {
@@ -664,7 +664,7 @@ describe('netlist.ts (Task 33)', () => {
           symbols,
         ),
       );
-      expect(nl.split('\n')[0]).toBe('XV1a P G K 12AX7');
+      expect(nl.split('\n')[1]).toBe('XV1a P G K 12AX7');
     });
   });
 
@@ -682,7 +682,7 @@ describe('netlist.ts (Task 33)', () => {
         symbols: [sym('res', 200, 100, 'R90', { InstName: 'R1', SpiceLine: 'R? 0 0 1k' })],
       });
       const nl = expectOk(generateNetlist(astRef, lib()));
-      expect(nl.split('\n')[0]).toBe('R1 a 0 1k');
+      expect(nl.split('\n')[1]).toBe('R1 a 0 1k');
     });
 
     it('M0: pin (50,0) → world (x−50, y); FLAGs directly on the pin points (without wires)', () => {
@@ -694,7 +694,7 @@ describe('netlist.ts (Task 33)', () => {
         symbols: [sym('res', 300, 300, 'M0', { InstName: 'R1', SpiceLine: 'R? 0 0 1k' })],
       });
       const nl = expectOk(generateNetlist(astRef, lib()));
-      expect(nl.split('\n')[0]).toBe('R1 m 0 1k');
+      expect(nl.split('\n')[1]).toBe('R1 m 0 1k');
     });
 
     it('FLAG `0` is taken over as reference node `0`', () => {
@@ -714,7 +714,7 @@ describe('netlist.ts (Task 33)', () => {
         symbols: [sym('volt', 150, 100, 'R0', { InstName: 'V1', SpiceLine: 'V? 0 0 5' })],
       });
       const nl = expectOk(generateNetlist(astRef, lib()));
-      expect(nl.split('\n')[0]).toBe('V1 t 0 5');
+      expect(nl.split('\n')[1]).toBe('V1 t 0 5');
     });
 
     it('without BUSTAP a pin in the wire middle stays disconnected (exact coordinates, no tolerance)', () => {
@@ -728,7 +728,7 @@ describe('netlist.ts (Task 33)', () => {
       });
       const nl = expectOk(generateNetlist(astRef, lib()));
       // Pin 1 = own (unlabeled) net → auto `1`; net `t` is not used.
-      expect(nl.split('\n')[0]).toBe('V1 1 0 5');
+      expect(nl.split('\n')[1]).toBe('V1 1 0 5');
     });
 
     it('flags with the same name on separate roots → one net (LTspice merge, bugfix 2026-12-06)', () => {
@@ -745,7 +745,7 @@ describe('netlist.ts (Task 33)', () => {
       const nl = expectOk(generateNetlist(astRef, lib()));
       // Both `x` flags union → one net `x`: R1-pin1 and R2-pin1 share it;
       // the disconnected pin nets stay separate (auto `1`, `2`).
-      expect(nl).toBe('R1 x 1 1k\nR2 x 2 1k\n.op');
+      expect(nl).toBe('webspice\nR1 x 1 1k\nR2 x 2 1k\n.op');
     });
 
     it('conflict only with different raw names having the same sanitized name → first FLAG wins', () => {
@@ -762,7 +762,7 @@ describe('netlist.ts (Task 33)', () => {
       const nl = expectOk(generateNetlist(astRef, lib()));
       // `A-B` sanitizes to `A_2dB` (first FLAG wins the name); the
       // literal `A_2dB` net is on another root → auto-numbered `2`, `3`.
-      expect(nl).toBe('R1 A_2dB 1 1k\nR2 2 3 1k\n.op');
+      expect(nl).toBe('webspice\nR1 A_2dB 1 1k\nR2 2 3 1k\n.op');
     });
 
     it('illegal characters in FLAG names are mapped (`_`+hex code point, injective)', () => {
@@ -775,7 +775,7 @@ describe('netlist.ts (Task 33)', () => {
       });
       const nl = expectOk(generateNetlist(astRef, lib()));
       // `a b!` → `a_20b_21` (Space 0x20, `!` 0x21); `---` → `_2d_2d_2d`.
-      expect(nl.split('\n')[0]).toBe('R1 a_20b_21 _2d_2d_2d 1k');
+      expect(nl.split('\n')[1]).toBe('R1 a_20b_21 _2d_2d_2d 1k');
     });
 
     it('FLAGs `+`/`-` (fuse2 pattern) → node names `_2b`/`_2d` (rgspice-legal)', () => {
@@ -787,7 +787,7 @@ describe('netlist.ts (Task 33)', () => {
         symbols: [sym('res', 100, 100, 'R0', { InstName: 'R1', SpiceLine: 'R? 0 0 1k' })],
       });
       const nl = expectOk(generateNetlist(astRef, lib()));
-      expect(nl.split('\n')[0]).toBe('R1 _2b _2d 1k');
+      expect(nl.split('\n')[1]).toBe('R1 _2b _2d 1k');
     });
 
     it('DATAFLAG in the middle of a wire → net name of the segment (bugfix 2026-12-07)', () => {
@@ -861,7 +861,7 @@ describe('netlist.ts (Task 33)', () => {
     it('mixed case: `.asc` name `Res` resolves via the lowercase key `res`', () => {
       const astRef = singleRes('Res');
       const nl = expectOk(generateNetlist(astRef, lib()));
-      expect(nl.split('\n')[0]).toBe('R1 1 0 1k');
+      expect(nl.split('\n')[1]).toBe('R1 1 0 1k');
     });
 
     it('path-qualified name `Misc\\triode` resolves via the library base name `triode`', () => {
@@ -871,7 +871,7 @@ describe('netlist.ts (Task 33)', () => {
       });
       const libTriode = lib([['triode', hAsy({ SpiceLine: 'T? 0 0 1k' })]]);
       const nl = expectOk(generateNetlist(astRef, libTriode));
-      expect(nl.split('\n')[0]).toBe('X1 1 0 1k');
+      expect(nl.split('\n')[1]).toBe('X1 1 0 1k');
     });
 
     it('unresolvable path name → error message names the full name', () => {
@@ -904,7 +904,7 @@ describe('netlist.ts (Task 33)', () => {
         ],
       });
       const nl = expectOk(generateNetlist(astRef, lib([['gnd', gnd]])));
-      expect(nl).toBe('R1 1 0 1k\n.op');
+      expect(nl).toBe('webspice\nR1 1 0 1k\n.op');
     });
   });
 
@@ -925,7 +925,7 @@ describe('netlist.ts (Task 33)', () => {
       const a = withLib('.lib MaxTubes.lib');
       const m = models([['maxtubes.lib', '.model NT904 NPN(IS=1E-14)']]);
       const nl = expectOk(generateNetlist(a, lib(), m));
-      expect(nl).toBe('.model NT904 NPN(IS=1E-14)\n.op');
+      expect(nl).toBe('webspice\n.model NT904 NPN(IS=1E-14)\n.op');
     });
 
     it('`.include` and `.inc` are replaced likewise; non-includes stay unchanged', () => {
@@ -937,14 +937,14 @@ describe('netlist.ts (Task 33)', () => {
         ['more.lib', '.model D2 D'],
       ]);
       const nl = expectOk(generateNetlist(a, lib(), m));
-      expect(nl).toBe('.model D1 D\n.model D2 D\n.param X=5\n.op');
+      expect(nl).toBe('webspice\n.model D1 D\n.model D2 D\n.param X=5\n.op');
     });
 
     it('file name without extension → fallback extensions `.lib`/`.sub`/`.mod`/`.cir`', () => {
       const a = withLib('.lib maxtubes');
       const m = models([['maxtubes.mod', '.SUBCKT X 1 2 .ENDS']]);
       const nl = expectOk(generateNetlist(a, lib(), m));
-      expect(nl).toBe('.SUBCKT X 1 2 .ENDS\n.op');
+      expect(nl).toBe('webspice\n.SUBCKT X 1 2 .ENDS\n.op');
     });
 
     it('surrounding quotes are removed for the lookup', () => {
@@ -961,7 +961,7 @@ describe('netlist.ts (Task 33)', () => {
         ['inner.lib', '.model INNER NPN'],
       ]);
       const nl = expectOk(generateNetlist(withLib('.lib outer.lib'), lib(), m));
-      expect(nl).toBe('.model INNER NPN\n.model TOP NPN\n.op');
+      expect(nl).toBe('webspice\n.model INNER NPN\n.model TOP NPN\n.op');
     });
 
     it('cycle (a includes b, b includes a) → each file only once, no infinite loop', () => {
@@ -970,19 +970,19 @@ describe('netlist.ts (Task 33)', () => {
         ['b.lib', '.include a.lib\n.model B NPN'],
       ]);
       const nl = expectOk(generateNetlist(withLib('.lib a.lib'), lib(), m));
-      expect(nl).toBe('.model B NPN\n.model A NPN\n.op');
+      expect(nl).toBe('webspice\n.model B NPN\n.model A NPN\n.op');
     });
 
     it('no match → directive stays unchanged (rgspice error downstream)', () => {
       const a = withLib('.lib missing.lib');
       const m = models([['other.lib', '.model X NPN']]);
       const nl = expectOk(generateNetlist(a, lib(), m));
-      expect(nl).toBe('.lib missing.lib\n.op');
+      expect(nl).toBe('webspice\n.lib missing.lib\n.op');
     });
 
     it('without the `models` parameter → directive unchanged (backwards compatible)', () => {
       const nl = expectOk(generateNetlist(withLib('.lib MaxTubes.lib'), lib()));
-      expect(nl).toBe('.lib MaxTubes.lib\n.op');
+      expect(nl).toBe('webspice\n.lib MaxTubes.lib\n.op');
     });
   });
 
@@ -1009,7 +1009,7 @@ describe('netlist.ts (Task 33)', () => {
       const m = models([['tubes.lib', content]]);
       const nl = expectOk(generateNetlist(withLib('tubes.lib'), lib(), m));
       expect(nl).toBe(
-        ['.subckt ECL802T 1 2', 'X1 1 2 ECL85T', '.ends ECL802T', '.model NT904 NPN', '.op'].join('\n'),
+        ['webspice', '.subckt ECL802T 1 2', 'X1 1 2 ECL85T', '.ends ECL802T', '.model NT904 NPN', '.op'].join('\n'),
       );
       expect(nl.match(/\.subckt ECL802T/g)).toHaveLength(1);
     });
@@ -1026,7 +1026,7 @@ describe('netlist.ts (Task 33)', () => {
       const m = models([['tubes.lib', content]]);
       const nl = expectOk(generateNetlist(withLib('tubes.lib'), lib(), m));
       expect(nl).toBe(
-        ['.subckt Foo 1 2', 'R1 1 2 1k', '.ends', '.subckt foo 1 2', 'R2 1 2 1k', '.ends', '.op'].join('\n'),
+        ['webspice', '.subckt Foo 1 2', 'R1 1 2 1k', '.ends', '.subckt foo 1 2', 'R2 1 2 1k', '.ends', '.op'].join('\n'),
       );
     });
 
@@ -1034,7 +1034,7 @@ describe('netlist.ts (Task 33)', () => {
       const content = ['.subckt A 1 2', 'R1 1 2 1k', '.ends', '.subckt B 1 2', 'R2 1 2 2k', '.ends'].join('\n');
       const m = models([['tubes.lib', content]]);
       const nl = expectOk(generateNetlist(withLib('tubes.lib'), lib(), m));
-      expect(nl).toBe(content + '\n.op');
+      expect(nl).toBe('webspice\n' + content + '\n.op');
     });
 
     it('duplicate spread across two model files → second block dropped (final list)', () => {
@@ -1044,7 +1044,7 @@ describe('netlist.ts (Task 33)', () => {
       ]);
       const a = ast({ texts: [cmd('!.lib a.lib'), cmd('!.lib b.lib')] });
       const nl = expectOk(generateNetlist(a, lib(), m));
-      expect(nl).toBe('.subckt Dup 1 2\nR1 1 2 1k\n.ends\n.op');
+      expect(nl).toBe('webspice\n.subckt Dup 1 2\nR1 1 2 1k\n.ends\n.op');
     });
 
     it('nested duplicate block → whole outer block incl. all inner `.ends` dropped', () => {
@@ -1064,7 +1064,7 @@ describe('netlist.ts (Task 33)', () => {
       const m = models([['tubes.lib', content]]);
       const nl = expectOk(generateNetlist(withLib('tubes.lib'), lib(), m));
       expect(nl).toBe(
-        ['.subckt Dup 1 2', 'R1 1 2 1k', '.ends', '.subckt Outer 3 4', '.ends', '.op'].join('\n'),
+        ['webspice', '.subckt Dup 1 2', 'R1 1 2 1k', '.ends', '.subckt Outer 3 4', '.ends', '.op'].join('\n'),
       );
     });
 
@@ -1072,7 +1072,7 @@ describe('netlist.ts (Task 33)', () => {
       const content = ['.subckt Dup 1 2', '.ends', '.subckt Dup 1 2', '.ends'].join('\n');
       const m = models([['tubes.lib', content]]);
       const nl = expectOk(generateNetlist(withLib('tubes.lib'), lib(), m));
-      expect(nl).toBe('.subckt Dup 1 2\n.ends\n.op');
+      expect(nl).toBe('webspice\n.subckt Dup 1 2\n.ends\n.op');
     });
   });
 
@@ -1090,13 +1090,13 @@ describe('netlist.ts (Task 33)', () => {
         texts: [cmd('!.param PRIML=392.5 ; TOTAL PRIMARY L (FROM SPECS).')],
       });
       const nl = expectOk(generateNetlist(a, lib()));
-      expect(nl).toBe('.param PRIML=392.5\n.op');
+      expect(nl).toBe('webspice\n.param PRIML=392.5\n.op');
     });
 
     it('pure comment line is dropped; `.op ; Hinweis` counts as an existing `.op`', () => {
       const a = ast({ texts: [cmd('; hello'), cmd('!.op ; Hinweis')] });
       const nl = expectOk(generateNetlist(a, lib()));
-      expect(nl).toBe('.op');
+      expect(nl).toBe('webspice\n.op');
     });
 
     it('`;` comments in model file content are removed (also nested)', () => {
@@ -1106,20 +1106,20 @@ describe('netlist.ts (Task 33)', () => {
       ]);
       const a = ast({ texts: [cmd('!.lib outer.lib')] });
       const nl = expectOk(generateNetlist(a, lib(), m));
-      expect(nl).toBe('.model TOP NPN\n.model INNER NPN\n.op');
+      expect(nl).toBe('webspice\n.model TOP NPN\n.model INNER NPN\n.op');
     });
 
     it('`;` inside quotes is kept; an unterminated quote protects the rest', () => {
       const a = ast({ texts: [cmd('!.param X="a;b"'), cmd('!.param Y="c;d')] });
       const nl = expectOk(generateNetlist(a, lib()));
-      expect(nl).toBe('.param X="a;b"\n.param Y="c;d\n.op');
+      expect(nl).toBe('webspice\n.param X="a;b"\n.param Y="c;d\n.op');
     });
 
     it('include directive with a trailing comment is embedded (stripping before the lookup)', () => {
       const m = models([['maxtubes.lib', '.model Q1 NPN']]);
       const a = ast({ texts: [cmd('!.lib MaxTubes.lib ; note')] });
       const nl = expectOk(generateNetlist(a, lib(), m));
-      expect(nl).toBe('.model Q1 NPN\n.op');
+      expect(nl).toBe('webspice\n.model Q1 NPN\n.op');
     });
   });
 
@@ -1173,7 +1173,7 @@ describe('netlist.ts (Task 33)', () => {
       const content = ['.subckt pot_log 1 2 3', '.param Rtot=1Meg', '.ends pot_log'].join('\n');
       const m = models([['pot.lib', content]]);
       const nl = expectOk(generateNetlist(potLogPlan(), potLogLib(), m));
-      expect(nl).toBe('XRB1' + ' 1 2 3 pot_log params: R=1Meg Val=50\n' + content + '\n.op');
+      expect(nl).toBe('webspice\nXRB1' + ' 1 2 3 pot_log params: R=1Meg Val=50\n' + content + '\n.op');
     });
 
     it('Prefix X + Value = subckt name → resolution', () => {
@@ -1183,7 +1183,7 @@ describe('netlist.ts (Task 33)', () => {
       const m = models([['blk.lib', '.subckt myblk 1 2\nR1 1 2 10k\n.ends myblk']]);
       const nl = expectOk(generateNetlist(singleRes('myblk', { InstName: 'U1' }), symbols, m));
       expect(nl).toBe(
-        'XU1 1 0 myblk R=1k\n.subckt myblk 1 2\nR1 1 2 10k\n.ends myblk\n.op',
+        'webspice\nXU1 1 0 myblk R=1k\n.subckt myblk 1 2\nR1 1 2 10k\n.ends myblk\n.op',
       );
     });
 
@@ -1194,18 +1194,18 @@ describe('netlist.ts (Task 33)', () => {
       // blk.lib defines `.subckt blk` — but the X line carries no name.
       const m = models([['blk.lib', '.subckt blk 1 2\n.ends blk']]);
       const nl = expectOk(generateNetlist(singleRes('blk', { InstName: 'X1' }), symbols, m));
-      expect(nl).toBe('XX1 1 0 R=1k\n.op');
+      expect(nl).toBe('webspice\nXX1 1 0 R=1k\n.op');
     });
 
     it('name in no model file → unchanged (rgspice `unknown subcircuit` downstream)', () => {
       const m = models([['other.lib', '.subckt somethingelse 1 2\n.ends']]);
       const nl = expectOk(generateNetlist(potLogPlan(), potLogLib(), m));
-      expect(nl).toBe('XRB1' + ' 1 2 3 pot_log params: R=1Meg Val=50\n.op');
+      expect(nl).toBe('webspice\nXRB1' + ' 1 2 3 pot_log params: R=1Meg Val=50\n.op');
     });
 
     it('without the `models` parameter → unchanged (backwards compatible)', () => {
       const nl = expectOk(generateNetlist(potLogPlan(), potLogLib()));
-      expect(nl).toBe('XRB1' + ' 1 2 3 pot_log params: R=1Meg Val=50\n.op');
+      expect(nl).toBe('webspice\nXRB1' + ' 1 2 3 pot_log params: R=1Meg Val=50\n.op');
     });
 
     it('several files define the name → first in map order wins', () => {
@@ -1241,7 +1241,8 @@ describe('netlist.ts (Task 33)', () => {
       ]);
       const nl = expectOk(generateNetlist(potLogPlan(), potLogLib(), m));
       expect(nl).toBe(
-        'XRB1' +
+        'webspice\n' +
+          'XRB1' +
           ' 1 2 3 pot_log params: R=1Meg Val=50\n' +
           '.subckt pot_log 1 2 3\n.model POTMOD RES\n.ends pot_log\n.op',
       );
@@ -1269,6 +1270,7 @@ describe('netlist.ts (Task 33)', () => {
       const nl = expectOk(generateNetlist(a, symbols, m));
       expect(nl).toBe(
         [
+          'webspice',
           'XRB1' + ' 1 2 3 pot_log params: R=1Meg Val=50',
           'XV9 4 0 tubes params: Rload=10k',
           '.subckt pot_log 1 2 3',
@@ -1310,7 +1312,7 @@ describe('netlist.ts (Task 33)', () => {
         'unresolved symbol "foo" (instance "F1")',
       ]);
       // Same AST without the faulty instance → the valid line is emitted.
-      expect(expectOk(generateNetlist(singleRes(), lib()))).toBe('R1 1 0 1k\n.op');
+      expect(expectOk(generateNetlist(singleRes(), lib()))).toBe('webspice\nR1 1 0 1k\n.op');
     });
 
     it('single error = previous behaviour (one-entry list, same wording)', () => {

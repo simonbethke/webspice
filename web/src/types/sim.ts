@@ -23,3 +23,19 @@ export interface SimulationResult {
   /** Non-blocking hints; empty on a clean run. */
   warnings: string[];
 }
+
+/**
+ * One `.tran` progress sample (Task 50, rgspice R22): the simulation
+ * worker forwards each sample as `{ ok: true, id, progress }` (the run
+ * stays pending). `time` is the simulated time (seconds), `tstop` the
+ * deck's `Tstop` (constant for the run), `points` the timepoints dumped
+ * so far. Docs „Simulation (Task 33)" → „Runs in a Web Worker".
+ */
+export interface SimProgress {
+  /** Simulated time of the sample (seconds); first sample is 0. */
+  time: number;
+  /** The deck's `Tstop` (seconds) — constant for the whole run. */
+  tstop: number;
+  /** Timepoints dumped so far. */
+  points: number;
+}

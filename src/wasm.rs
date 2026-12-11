@@ -4,10 +4,13 @@
 //! [`parse_asy`] (`.asy` bytes → JSON of the [AsySymbol] AST),
 //! [`simulate_op`] (SPICE netlist → JSON of the simulation result —
 //! `.op` or `.tran`, Task 33/47; the historical export name is kept, the
-//! analysis is whatever the deck declares) and [`simulate_op_collect`] (same, with rgspice R10
+//! analysis is whatever the deck declares), [`simulate_op_collect`] (same, with rgspice R10
 //! multi-error collection, Task 40; its errors throw a JS array of
-//! display strings) (contract: `docs/documentation.md`, sections "WASM /
-//! Web-Export" and "Simulation (Task 33)"). Errors throw the `Display`
+//! display strings; unused in the app path since Task 50) and
+//! [`simulate_op_progress`] (same, with rgspice R22 `.tran` progress
+//! callback, Task 50 — the export the UI run path uses; fail-fast
+//! single-string errors) (contract: `docs/documentation.md`, sections
+//! "WASM / Web-Export" and "Simulation (Task 33)"). Errors throw the `Display`
 //! string as a JS value; the frontend catches it in `catch`.
 
 use wasm_bindgen::prelude::*;
@@ -68,4 +71,39 @@ pub fn simulate_op_collect(netlist: &str) -> Result<String, JsValue> {
                 .collect::<Vec<String>>(),
         )
     })
+}
+
+/// Runs the simulation of a SPICE netlist (`.op` or `.tran`, Task 47)
+/// with rgspice R22 transient progress reporting
+/// ([`crate::simulate_op_progress`], Task 50) and returns the result as
+/// a JSON string (identical to [`simulate_op`]).
+///
+/// `on_progress` is a JS function invoked once before the first step
+/// (t = 0 — the consumer learns `Tstop` immediately) and then whenever
+/// the simulated time has advanced by at least 1 % of `Tstop` (at most
+/// 101 samples per run; a final sample exactly at `Tstop` is not
+/// guaranteed); `.op` decks never invoke the callback. The callback
+/// observes only — it cannot abort the run, and a throwing callback is
+/// ignored (progress is cosmetic). The parameter is a
+/// [`js_sys::Function`] because wasm-bindgen cannot marshal a bare
+/// `dyn FnMut` (Task 50 user decision).
+///
+/// Fail-fast (Task 50 user decision): errors are thrown as a single
+/// `Display` string (`simulation: …`) like in [`parse`] — the UI run
+/// path uses this export (contract: docs „WASM / Web-Export").
+#[wasm_bindgen]
+pub fn simulate_op_progress(
+    netlist: &str,
+    on_progress: js_sys::Function,
+) -> Result<String, JsValue> {
+    crate::simulate_op_progress(netlist, |time, tstop, points| {
+        // Best-effort: a throwing progress callback must not abort the
+        // run (it observes only), so the `Result` is ignored.
+        let args = js_sys::Array::new();
+        args.push(&JsValue::from_f64(time));
+        args.push(&JsValue::from_f64(tstop));
+        args.push(&JsValue::from_f64(points as f64));
+        let _ = on_progress.apply(&JsValue::UNDEFINED, &args);
+    })
+    .map_err(|e| JsValue::from_str(&e.to_string()))
 }

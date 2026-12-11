@@ -86,20 +86,19 @@ export interface Translations {
   // No-File / A11y
   noFile: string;
   closeAria: string;
-  // Simulation (Task 33; Task 47: run-analysis naming + plot window)
+  // Simulation (Task 33; Task 47: run-analysis naming + plot;
+  // Task 48: plot pane — `plotHint` replaces `plotEmpty`/`plotClose`)
   menuSimulation: string;
   menuRunAnalysis: string;
   simTitle: string;
   simWarnings: string;
   simOpPoint: string;
   simNetlistErrors: string;
-  simRunErrors: string;
   simBusy: string;
   simDuration: string;
   simOk: string;
   plotTitle: string;
-  plotEmpty: string;
-  plotClose: string;
+  plotHint: string;
   // Export window (Task 36)
   exportTitle: string;
   exportCount: string;
@@ -197,13 +196,11 @@ export const translations: Record<Language, Translations> = {
     simWarnings: 'Warnungen',
     simOpPoint: 'Operating Point',
     simNetlistErrors: 'Netlist-Fehler ({count})',
-    simRunErrors: 'Simulations-Fehler ({count})',
     simBusy: 'rechne …',
     simDuration: 'Dauer: {time}',
     simOk: 'OK',
     plotTitle: 'Transientanalyse',
-    plotEmpty: 'Keine Daten',
-    plotClose: 'Schließen',
+    plotHint: 'Netz in der Skematik anklicken',
     exportTitle: 'Bibliothek exportieren',
     exportCount: '{symbol}{model}',
     exportModels: 'Modelle',
@@ -299,13 +296,11 @@ export const translations: Record<Language, Translations> = {
     simWarnings: 'Warnings',
     simOpPoint: 'Operating Point',
     simNetlistErrors: 'Netlist errors ({count})',
-    simRunErrors: 'Simulation errors ({count})',
     simBusy: 'calculating…',
     simDuration: 'Duration: {time}',
     simOk: 'OK',
     plotTitle: 'Transient analysis',
-    plotEmpty: 'No data',
-    plotClose: 'Close',
+    plotHint: 'Click a net in the schematic',
     exportTitle: 'Export library',
     exportCount: '{symbol}{model}',
     exportModels: 'Models',

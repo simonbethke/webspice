@@ -256,6 +256,31 @@ pub fn simulate_op_collect(netlist: &str) -> Result<String, Vec<Error>> {
     }
 }
 
+/// Task 50: like [`simulate_op`], but with rgspice R22 transient progress
+/// reporting ([`rgspice_sim::simulate_with_progress`]): `on_progress` is
+/// invoked once before the first step (t = 0 — the consumer learns
+/// `Tstop` immediately) and then whenever the simulated time has advanced
+/// by at least 1 % of `Tstop` (at most 101 samples per run; a final
+/// sample exactly at `Tstop` is not guaranteed). `.op` decks never invoke
+/// the callback; it observes only and cannot abort the run.
+///
+/// On success the JSON string is identical to [`simulate_op`] (shared
+/// [simulation_json] builder). Fail-fast (Task 50 user decision,
+/// 2026-12-11): rgspice errors pass through as a single
+/// [Error::Simulation] — multi-error collection stays with
+/// [`simulate_op_collect`], which the app path no longer uses.
+pub fn simulate_op_progress(
+    netlist: &str,
+    mut on_progress: impl FnMut(f64, f64, usize),
+) -> Result<String, Error> {
+    let result =
+        rgspice_sim::simulate_with_progress(netlist, &mut |p: rgspice_sim::TranProgress| {
+            on_progress(p.time, p.tstop, p.points)
+        })
+        .map_err(|e| Error::Simulation(e.to_string()))?;
+    simulation_json(&result)
+}
+
 /// Serializes a `rgspice` [rgspice_sim::SimulationResult] as the JSON
 /// contract string (`title`, `times`, `waveforms`, `warnings`).
 /// `rgspice-sim` has no serde dependency — the JSON is built manually
@@ -616,9 +641,12 @@ mod tests {
     /// Task 47: a `.tran` deck runs through the same exports — `times`
     /// carries the transient time stamps (t = 0 … Tstop), every waveform
     /// has one sample per stamp; the resistive deck keeps `v(1) = 5`.
+    /// Line 1 is the deck title (rgspice `fc49474`: the first line is
+    /// dropped as title unless it is a dot-statement — LTspice
+    /// convention), like the netlist generator emits.
     #[test]
     fn simulate_op_tran_returns_time_stamps() {
-        let json = simulate_op("V1 1 0 5\nR1 1 0 1k\n.tran 1u 10u\n").unwrap();
+        let json = simulate_op("* tran deck\nV1 1 0 5\nR1 1 0 1k\n.tran 1u 10u\n").unwrap();
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
         let times = value["times"].as_array().unwrap();
         assert!(times.len() > 1, "expected multiple stamps: {value}");
@@ -642,7 +670,7 @@ mod tests {
     /// `Display` starts with `simulation: `.
     #[test]
     fn simulate_op_passes_rgspice_errors_through() {
-        let err = simulate_op("R1 1 0 1k\n").unwrap_err();
+        let err = simulate_op("* no analysis\nR1 1 0 1k\n").unwrap_err();
         match &err {
             Error::Simulation(msg) => {
                 assert_eq!(msg, "no analysis specified — only '.op' is supported")
@@ -717,6 +745,73 @@ mod tests {
             Error::Simulation(msg) => {
                 assert_eq!(msg, "no analysis specified — only '.op' is supported")
             }
+            other => panic!("expected Simulation, got {other:?}"),
+        }
+    }
+
+    /// Task 50: `.tran` progress — first sample at t = 0 with
+    /// points = 0, `tstop` ≈ the deck's `Tstop`, time monotone
+    /// non-decreasing, at most 101 samples; success JSON identical to
+    /// `simulate_op` (shared builder).
+    #[test]
+    fn simulate_op_progress_reports_tran_samples() {
+        let netlist = "* tran progress\nV1 1 0 5\nR1 1 0 1k\n.tran 1u 10u\n";
+        let mut samples: Vec<(f64, f64, usize)> = Vec::new();
+        let json = simulate_op_progress(netlist, |time, tstop, points| {
+            samples.push((time, tstop, points));
+        })
+        .unwrap();
+        assert!(!samples.is_empty(), "expected at least the t = 0 sample");
+        // First sample: t = 0, points = 0 (rgspice R22 contract).
+        assert_eq!(samples[0].0, 0.0);
+        assert_eq!(samples[0].2, 0);
+        // `tstop` constant ≈ 10 µs — unit-suffix parsing can land one
+        // ulp off 10e-6, so compare approximately.
+        for &(time, tstop, _) in &samples {
+            assert!((tstop - 1e-5).abs() < 1e-15, "tstop drift: {tstop}");
+            assert!(
+                time >= 0.0 && time <= tstop + 1e-15,
+                "time out of range: {time}"
+            );
+        }
+        // Monotone non-decreasing simulated time.
+        for pair in samples.windows(2) {
+            assert!(
+                pair[1].0 >= pair[0].0,
+                "non-monotonic: {:?} then {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+        assert!(samples.len() <= 101, "too many samples: {}", samples.len());
+        // Success JSON identical to `simulate_op` (shared builder).
+        assert_eq!(json, simulate_op(netlist).unwrap());
+    }
+
+    /// Task 50: `.op` decks never invoke the progress callback (no
+    /// transient samples); success JSON identical to `simulate_op`.
+    #[test]
+    fn simulate_op_progress_op_never_fires() {
+        let netlist = ".op\nR1 1 0 1k\nV1 1 0 5\n";
+        let mut count = 0;
+        let json = simulate_op_progress(netlist, |_, _, _| count += 1).unwrap();
+        assert_eq!(count, 0);
+        assert_eq!(json, simulate_op(netlist).unwrap());
+    }
+
+    /// Task 50: fail-fast — a parse error surfaces as a single
+    /// `Error::Simulation` (first error, verbatim with `(line N)`) and
+    /// no progress sample fires.
+    #[test]
+    fn simulate_op_progress_parse_error_is_single() {
+        let mut count = 0;
+        let err = simulate_op_progress("* bad deck\nR1 1 0 1k\nV1 1 0 xyz\nR2 2 0\n", |_, _, _| {
+            count += 1
+        })
+        .unwrap_err();
+        assert_eq!(count, 0);
+        match &err {
+            Error::Simulation(msg) => assert!(msg.contains("(line 3)"), "got: {msg:?}"),
             other => panic!("expected Simulation, got {other:?}"),
         }
     }

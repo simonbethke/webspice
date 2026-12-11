@@ -65,6 +65,10 @@ interface Canvas {
   tx: number;
   ty: number;
   panning: boolean;
+  /** Task 48: pointers past the pan-start threshold (armed/captured). */
+  panArmed: Set<number>;
+  /** Task 48: press position per pointer (threshold reference). */
+  downClient: Map<number, { x: number; y: number }>;
   lastClient: { x: number; y: number } | null;
   pinchState: { prevMid: { x: number; y: number }; dist: number; k: number } | null;
   viewportEl: SVGElement | null;
@@ -507,6 +511,51 @@ describe('<ws-canvas> free pan start/end (no Space)', () => {
     expect(c.panning).toBe(false);
     expect(c.lastClient).toBeNull();
     expect(svg.classList.contains('panning')).toBe(false);
+  });
+});
+
+describe('<ws-canvas> pan-start threshold (Task 48)', () => {
+  it('pointerdown alone arms nothing; a move below 4 px neither pans nor arms', async () => {
+    const p = await page();
+    const c = canvas(p);
+    stubCtm(svgOf(p), 1);
+    c.onPointerDown(pointer({ pointerType: 'mouse', clientX: 100, clientY: 100 }));
+    // The gesture is "down" (panning) but no pointer is armed yet —
+    // a plain click must stay a click on its target.
+    expect(c.panning).toBe(true);
+    expect(c.panArmed.size).toBe(0);
+    expect(c.downClient.get(1)).toEqual({ x: 100, y: 100 });
+    // ~2.2 px move (below the 4 px threshold): no pan, no arming.
+    c.onPointerMove(pointer({ pointerType: 'mouse', clientX: 102, clientY: 101 }));
+    expect(c.panArmed.size).toBe(0);
+    expect(c.tx).toBe(0);
+    expect(c.ty).toBe(0);
+  });
+
+  it('the first move at/above 4 px arms the pointer and pans with the full delta (no jump)', async () => {
+    const p = await page();
+    const c = canvas(p);
+    stubCtm(svgOf(p), 1);
+    c.onPointerDown(pointer({ pointerType: 'mouse', clientX: 0, clientY: 0 }));
+    c.onPointerMove(pointer({ pointerType: 'mouse', clientX: 10, clientY: 0 }));
+    expect(c.panArmed.has(1)).toBe(true);
+    // Full delta from the press position: S=1 → Δt = 10 (no jump).
+    expect(c.tx).toBe(10);
+    expect(c.ty).toBe(0);
+    // pointerup clears the armed state.
+    c.onPointerUp(pointer({ pointerType: 'mouse', clientX: 10, clientY: 0 }));
+    expect(c.panArmed.size).toBe(0);
+    expect(c.downClient.size).toBe(0);
+  });
+
+  it('the 2-finger pinch arms + captures both pointers on the 2nd pointerdown', async () => {
+    const p = await page();
+    const c = canvas(p);
+    c.onPointerDown(pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 }));
+    expect(c.panArmed.size).toBe(0);
+    c.onPointerDown(pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 }));
+    expect(c.panArmed.size).toBe(2);
+    expect(c.pinchState).not.toBeNull();
   });
 });
 

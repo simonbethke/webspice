@@ -23,7 +23,7 @@ import {
   importFromZip,
 } from '../../../symbol-library/symbol-library';
 import { AsySymbol, Schematic } from '../../../types/ast';
-import type { SimulationResult } from '../../../types/sim';
+import type { SimulationResult, SimProgress } from '../../../types/sim';
 import { generateNetlist, hasTranDirective, netsFromAst, Nets } from '../../../sim/netlist';
 import { extractBlockSubckts } from '../../../sim/block-extract';
 import { formatOpReport } from '../../../sim/op-report';
@@ -35,7 +35,7 @@ import {
   formatDataFlagValue,
   parseDataFlags,
 } from '../../../sim/dataflag';
-import { ensureWasm, parseAsc, parseAsy, simulateOpCollect } from '../../../wasm';
+import { ensureWasm, parseAsc, parseAsy, simulateOpProgress } from '../../../wasm';
 import {
   format,
   localeOf,
@@ -317,6 +317,13 @@ export class AppRoot {
   private simRunStartedAt: number | null = null;
   private simTimerHandle: number | null = null;
   private simDialogDismissed = false;
+  /**
+   * `true` once the current run received its first `.tran` progress
+   * sample (Task 50): the running state shows the simulated time
+   * (`t = …`) + determinate bar instead of the wall clock. Reset by
+   * `openSimRun` (each run starts wall-clock/indeterminate).
+   */
+  private simProgressActive = false;
   /** Hover-hint tooltip over the canvas (2026-12-06, `[data-sim-hint]`). */
   private simHintEl: HTMLElement | null = null;
   /** `.canvas` element: positioning reference for the hover hint. */
@@ -329,10 +336,17 @@ export class AppRoot {
   private simNets: Nets | null = null;
   /** Last `.op`/`.tran` result of the loaded plan (`null` → labels `???`, no hints). */
   private simResult: SimulationResult | null = null;
-  /** Plot window (Task 47, `data-plot`), imperative via `open` (Task 43). */
-  private plotEl: DialogEl | null = null;
-  /** SVG host of the plot window (Task 47, `[data-plot-svg]`). */
+  /** Plot pane (Task 48, `[data-plot-pane]`), toggled imperatively via
+   *  `hidden` (no @State) — split pane in the upper area. */
+  private plotPaneEl: HTMLElement | null = null;
+  /** SVG host of the plot pane (Task 48, `[data-plot-svg]`). */
   private plotSvgEl: SVGSVGElement | null = null;
+  /** Selected nets of the plot pane (Task 48): net names in click
+   *  order; toggle semantics — a re-click removes the net again. */
+  private plotSelection: string[] = [];
+  /** `true` while the current result is a `.tran` result (Task 48):
+   *  only then do net clicks open/extend the plot pane. */
+  private tranResultAvailable = false;
   /** Export window (Task 36, `data-export`), imperative via `open` (Task 43). */
   private exportEl: DialogEl | null = null;
   /** Category list of the export window (Task 36, `[data-export-list]`). */
@@ -597,7 +611,7 @@ export class AppRoot {
     // 2026-12-07: „OK" footer button; hover hint + canvas positioning ref.
     this.simOkEl = root.querySelector('[data-sim-ok]') as HTMLElement | null;
     // Task 47: plot window (transient results).
-    this.plotEl = root.querySelector('[data-plot]') as DialogEl | null;
+    this.plotPaneEl = root.querySelector('[data-plot-pane]');
     this.plotSvgEl = root.querySelector('svg[data-plot-svg]');
     this.simHintEl = root.querySelector('[data-sim-hint]');
     this.canvasEl = root.querySelector('.canvas');
@@ -768,7 +782,6 @@ export class AppRoot {
       [this.libraryEl, 'libraryTitle'],
       [this.exportEl, 'exportTitle'],
       [this.simEl, 'simTitle'],
-      [this.plotEl, 'plotTitle'],
       [this.infoEl, 'infoTitle'],
     ];
     for (const [el, key] of titled) {
@@ -781,10 +794,11 @@ export class AppRoot {
 
   /**
    * Task 43: sync the `escapeClose` gate — exactly the **topmost** open
-   * dialog of the Escape chain (Plot → Simulation → Export → Bibliothek →
-   * Settings → Info; Task 47 adds the plot window on top) reports a
-   * consumed Escape (`dialog-close`); the splash and the wizard never
-   * participate. Called after every open/close of a chain dialog.
+   * dialog of the Escape chain (Simulation → Export → Bibliothek →
+   * Settings → Info; Task 48: the plot pane is no dialog and left the
+   * chain) reports a consumed Escape (`dialog-close`); the splash and
+   * the wizard never participate. Called after every open/close of a
+   * chain dialog.
    * Task 44: additionally the `<ws-toolbar>` gate — while any chain
    * dialog is open the menus never react to the same Escape (docs
    * „Dialog component (Task 43)" → Escape chain).
@@ -792,7 +806,6 @@ export class AppRoot {
   private syncEscapeTargets(): void {
     const chain: DialogEl[] = [];
     for (const el of [
-      this.plotEl,
       this.simEl,
       this.exportEl,
       this.libraryEl,
@@ -1371,7 +1384,8 @@ export class AppRoot {
   /**
    * „Analyse starten" (simulation menu, Task 33; Task 47: runs whatever
    * the schematic declares): block-symbol extraction → netlist generator
-   * → WASM `simulateOpCollect()` (Task 40, rgspice R10) → results on the
+   * → WASM `simulateOpProgress()` (Task 50, rgspice R22; fail-fast
+   * errors + `.tran` progress samples) → results on the
    * plan (2026-12-06: DATAFLAG labels + hover hints). 2026-12-07 (User-
    * Request): the run opens the simulation dialog immediately in its
    * running state (busy text + live timer + indeterminate bar); the
@@ -1379,6 +1393,8 @@ export class AppRoot {
    * button, carrying any error/warning content directly — never an
    * uncaught exception (docs „Behavior of `<app-root>`" →
    * „Simulations-Dialog", „Ergebnis-Darstellung auf dem Plan").
+   * Task 50: `.tran` progress samples switch the running state to the
+   * simulated time (determinate bar + `t = …` text, see `onSimProgress`).
    * Task 47: a `.tran` directive in the netlist (`hasTranDirective`,
    * directive-based, not result-based — user decision) switches the
    * result display: the plot window opens above the simulation dialog
@@ -1417,7 +1433,7 @@ export class AppRoot {
         this.showSimErrors(gen.errors, 'simNetlistErrors');
         return;
       }
-      const json = await simulateOpCollect(gen.netlist);
+      const json = await simulateOpProgress(gen.netlist, this.onSimProgress);
       const result = JSON.parse(json) as SimulationResult;
       if (hasTranDirective(gen.netlist)) {
         this.showTranResult(result);
@@ -1426,14 +1442,11 @@ export class AppRoot {
       }
     } catch (err) {
       // Error contract (docs „WASM / Web-Export" → „Fehler-Vertrag"):
-      // `simulateOpCollect` throws a JS **array** of display strings
-      // (Task 40, rgspice R10) → error list; a non-array throw (e. g. a
-      // `JSON.parse` failure) stays a single error block.
-      if (Array.isArray(err)) {
-        this.showSimErrors(err as string[], 'simRunErrors');
-      } else {
-        this.showSimError(typeof err === 'string' ? err : String(err));
-      }
+      // `simulateOpProgress` is fail-fast (Task 50 user decision) —
+      // errors are single `simulation: …` display strings, shown as one
+      // error block (the Task-40 list display survives for generator
+      // errors only, which never reach the WASM side).
+      this.showSimError(typeof err === 'string' ? err : String(err));
     } finally {
       this.finishSimRun();
     }
@@ -1450,10 +1463,13 @@ export class AppRoot {
     const overlay = this.simEl;
     const body = this.simBodyEl;
     if (overlay === null || body === null) return;
-    // Hygiene (Task 47): a new run closes a stale plot window — the
-    // plot belongs to the previous (`.tran`) result only.
-    this.closePlot();
+    // Hygiene (Task 48): a new run resets the plot pane — the curves
+    // belong to the previous (`.tran`) result only.
+    this.closePlotPane();
+    this.plotSelection = [];
+    this.tranResultAvailable = false;
     this.simDialogDismissed = false;
+    this.simProgressActive = false;
     this.simRunStartedAt = performance.now();
     body.innerHTML = '';
     const run = document.createElement('div');
@@ -1547,6 +1563,62 @@ export class AppRoot {
   }
 
   /**
+   * Progress sample of a `.tran` run (Task 50): switches the running
+   * state from wall-clock to **simulated time**. The first sample stops
+   * the 100 ms interval; the timer span (`[data-sim-timer]`) then shows
+   * `t = <time> / <tstop> <unit>` and the bar fill turns determinate
+   * (inline width = `time / tstop`, clamped to 0…100 %). `.op` runs
+   * never receive a sample (wall clock + indeterminate bar remain).
+   * Docs „Ergebnis-Darstellung auf dem Plan" → „Simulation progress
+   * (Task 50, rgspice R22)".
+   */
+  private onSimProgress = (progress: SimProgress): void => {
+    if (this.simProgressActive === false) {
+      this.simProgressActive = true;
+      this.stopSimTimer();
+    }
+    const body = this.simBodyEl;
+    if (body === null) return;
+    const timer = body.querySelector('[data-sim-timer]');
+    if (timer !== null) timer.textContent = this.formatSimProgress(progress);
+    const fill = body.querySelector<HTMLElement>('.sim-busy-bar-fill');
+    if (fill !== null) {
+      fill.classList.add('sim-busy-bar-fill--determinate');
+      const ratio = progress.tstop > 0 ? progress.time / progress.tstop : 0;
+      fill.style.width = `${Math.min(100, Math.max(0, ratio * 100))}%`;
+    }
+  };
+
+  /**
+   * Simulated-time text for the running state (Task 50): `t = <time> /
+   * <tstop> <unit>` — the unit is scaled from `Tstop` (s/ms/µs/ns at
+   * the 1 / 1e-3 / 1e-6 thresholds), ~3 significant digits, locale
+   * decimal separator. Language-neutral (no i18n key — only the decimal
+   * separator is local, `toLocaleString` provides it).
+   */
+  private formatSimProgress(progress: SimProgress): string {
+    const { time, tstop } = progress;
+    let unit: string;
+    let scale: number;
+    if (tstop >= 1) {
+      unit = 's';
+      scale = 1;
+    } else if (tstop >= 1e-3) {
+      unit = 'ms';
+      scale = 1e3;
+    } else if (tstop >= 1e-6) {
+      unit = 'µs';
+      scale = 1e6;
+    } else {
+      unit = 'ns';
+      scale = 1e9;
+    }
+    const fmt = (v: number): string =>
+      (v * scale).toLocaleString(localeOf(this.language), { maximumSignificantDigits: 3 });
+    return `t = ${fmt(time)} / ${fmt(tstop)} ${unit}`;
+  }
+
+  /**
    * Success (2026-12-06): results go onto the plan (DATAFLAG labels via
    * `updateSimLabels()`). 2026-12-07: the dialog stays open — the body
    * is rebuilt (running state + stale content removed); with warnings
@@ -1559,6 +1631,8 @@ export class AppRoot {
    */
   private showSimResult(result: SimulationResult): void {
     this.simResult = result;
+    // Task 48: an `.op` result is not plot-able (no time course).
+    this.tranResultAvailable = false;
     this.updateSimLabels();
     const body = this.simBodyEl;
     if (body === null) return;
@@ -1577,22 +1651,24 @@ export class AppRoot {
   }
 
   /**
-   * `.tran` success (Task 47): the result goes onto the plan (DATAFLAG
-   * labels show the **last** time point — `simVoltageFor`), the
-   * simulation dialog keeps only the warnings section (the operating
-   * point report is `.op`-specific; the duration line comes from
-   * `finishSimRun()`), and the **plot window** opens above it (docs
-   * „Behavior of `<app-root>`" → „Plot window (Task 47)").
+   * `.tran` success (Task 47; Task 48 split pane): the result goes onto
+   * the plan (DATAFLAG labels show the **last** time point —
+   * `simVoltageFor`), the simulation dialog keeps only the warnings
+   * section (the operating point report is `.op`-specific; the duration
+   * line comes from `finishSimRun()`), and the **plot pane** opens
+   * (empty — the curves come from the net clicks; docs „Behavior of
+   * `<app-root>`" → „Plot pane (Task 48)").
    */
   private showTranResult(result: SimulationResult): void {
     this.simResult = result;
+    this.tranResultAvailable = true;
     this.updateSimLabels();
     const body = this.simBodyEl;
     if (body !== null) {
       body.innerHTML = '';
       this.appendSimWarnings(body, result.warnings);
     }
-    this.openPlot(result);
+    this.openPlotPane();
   }
 
   /** Warnings section (shared by the `.op`/`.tran` success paths). */
@@ -1615,32 +1691,46 @@ export class AppRoot {
   }
 
   /**
-   * Opens the plot window (Task 47) and renders the waveform plot into
-   * its SVG host (pure `plot.ts`; all render values from
-   * `defaultConfig` — docs „Render configuration"). The simulation
-   * dialog stays open underneath.
+   * Opens the plot pane (Task 48) and renders the plot of the current
+   * selection (docs „Behavior of `<app-root>`" → „Plot pane (Task 48)").
    */
-  private openPlot(result: SimulationResult): void {
-    const overlay = this.plotEl;
-    if (overlay === null) return;
-    if (this.plotSvgEl !== null) {
-      renderPlot(result, this.plotSvgEl, defaultConfig, this.tr('plotEmpty'));
-    }
-    overlay.open = true;
-    this.syncEscapeTargets();
+  private openPlotPane(): void {
+    const pane = this.plotPaneEl;
+    if (pane === null) return;
+    this.renderPlotPane();
+    pane.hidden = false;
   }
 
-  /** Close the plot window (button, ✕ or Escape — backdrop does not close). */
-  private closePlot(): void {
-    const overlay = this.plotEl;
-    if (overlay === null) return;
-    overlay.open = false;
-    this.syncEscapeTargets();
+  /** Close the plot pane (✕ button; a net click re-opens it). */
+  private closePlotPane(): void {
+    const pane = this.plotPaneEl;
+    if (pane === null) return;
+    pane.hidden = true;
   }
 
-  /** "Close" (plot window). */
-  private onPlotClose = (): void => {
-    this.closePlot();
+  /**
+   * Renders the plot of the current selection (Task 48): the pure
+   * `plot.ts` (unchanged) receives the **filtered** result — only the
+   * selected waveforms `v(<net>)`, same `times`; an empty selection
+   * shows the click hint (i18n `plotHint`). All render values from
+   * `defaultConfig` — docs „Render configuration".
+   */
+  private renderPlotPane(): void {
+    const result = this.simResult;
+    if (result === null || this.plotSvgEl === null) return;
+    const selected = this.plotSelection;
+    const filtered: SimulationResult = {
+      ...result,
+      waveforms: result.waveforms.filter((w) =>
+        selected.some((net) => w.name === `v(${net})`)
+      ),
+    };
+    renderPlot(filtered, this.plotSvgEl, defaultConfig, this.tr('plotHint'));
+  }
+
+  /** "Close" (plot pane ✕ button, Task 48). */
+  private onPlotPaneClose = (): void => {
+    this.closePlotPane();
   };
 
   /**
@@ -1677,9 +1767,10 @@ export class AppRoot {
   }
 
   /**
-   * Error list (Task 39/40): all collected errors under a heading —
-   * generator errors use `simNetlistErrors`, rgspice run errors (Task 40)
-   * `simRunErrors`. One `li[data-sim-error-line]` per error, in order.
+   * Error list (Task 39): all collected generator errors under the
+   * `simNetlistErrors` heading. One `li[data-sim-error-line]` per
+   * error, in order. (Task 50: rgspice run errors are fail-fast single
+   * strings shown via `showSimError` — this list is generator-only.)
    */
   private showSimErrors(errors: string[], headingKey: keyof Translations): void {
     const body = this.simBodyEl;
@@ -1799,9 +1890,11 @@ export class AppRoot {
       c.setAttribute('data-net', this.simNets.nameAt(f.x, f.y));
       hits.append(c);
     }
-    // Delegated hover handling (removed with the group on rebuild).
+    // Delegated hover + click handling (removed with the group on
+    // rebuild): hover → net hint, click → plot selection (Task 48).
     hits.addEventListener('pointermove', this.onSimHitPointerMove);
     hits.addEventListener('pointerout', this.onSimHitPointerOut);
+    hits.addEventListener('click', this.onSimHitClick);
     vp.append(hits);
   }
 
@@ -1900,6 +1993,32 @@ export class AppRoot {
   /** Hover handler: hide the hint when leaving a hit target. */
   private onSimHitPointerOut = (): void => {
     this.hideSimHint();
+  };
+
+  /**
+   * Delegated click on the hit layer (Task 48; docs „Plot pane
+   * (Task 48)"): a click on a wire/FLAG target (`data-net`) toggles
+   * the net in the plot selection — the curve `v(<net>)` joins/leaves
+   * the plot (toggle semantics: a re-click removes it again). With a
+   * `.tran` result present the pane (re-)opens (after ✕); without one
+   * the click does nothing. `ws-canvas` keeps such plain clicks
+   * clickable (pan starts only after a ≥ 4 px move).
+   */
+  private onSimHitClick = (ev: Event): void => {
+    if (this.simResult === null || !this.tranResultAvailable) return;
+    // The click always targets a hit element (direct child of the
+    // group); same duck-typed cast as the hover handler (`instanceof
+    // Element` is unavailable in the spec mock-doc environment).
+    const target = ev.target as Element | null;
+    const net = target?.getAttribute?.('data-net');
+    if (net === null || net === undefined || net === '') return;
+    const idx = this.plotSelection.indexOf(net);
+    if (idx >= 0) {
+      this.plotSelection.splice(idx, 1);
+    } else {
+      this.plotSelection.push(net);
+    }
+    this.openPlotPane();
   };
 
   /** Hides the hover hint (pointer-out, no result, plan reload). */
@@ -2505,6 +2624,29 @@ export class AppRoot {
           onChange={this.onWizardZipChange}
         />
         <div class="error-panel" hidden></div>
+        {/* Plot pane (Task 48, docs „Plot pane (Task 48)"): split pane
+            in the upper area — the schematic stays visible below
+            (parallel). Header: title + ✕ (top right); the SVG content
+            is built imperatively by the pure `plot.ts` module (the
+            filtered result — only the clicked nets). Toggled
+            imperatively via `hidden` (no @State). */}
+        <section class="plot-pane" data-plot-pane hidden>
+          <header class="plot-pane-header">
+            <h2 class="plot-pane-title" data-i18n="plotTitle">
+              {this.tr('plotTitle')}
+            </h2>
+            <button
+              type="button"
+              class="plot-pane-close"
+              data-plot-close
+              aria-label={this.tr('closeAria')}
+              onClick={this.onPlotPaneClose}
+            >
+              ✕
+            </button>
+          </header>
+          <svg class="plot-svg" data-plot-svg></svg>
+        </section>
         {/* Drawing area (Task 45, docs „Canvas component (Task 45)"):
             the SVG host + pan/zoom viewport + plan grid live in
             `<ws-canvas>`; the viewer passes the AST via the `ast` prop
@@ -2937,33 +3079,6 @@ export class AppRoot {
                 onClick={this.onSimClose}
               >
                 {this.tr('simOk')}
-              </ws-button>
-            </div>
-        </ws-dialog>
-        {/* Plot window (Task 47): waveform plot of a successful `.tran`
-            run; opens above the still-open simulation dialog (z-index
-            like the library window above Settings). Task-28 conventions
-            (header + drag + ✕, footer, Escape; backdrop does not
-            close). The SVG content is built imperatively by the pure
-            `plot.ts` module. Task 43: `<ws-dialog>` — header (✕) +
-            footer slot. */}
-        <ws-dialog
-          class="plot-overlay"
-          data-plot
-          data-variant="plot"
-          dialogTitle={this.tr('plotTitle')}
-          closable
-          footer
-          on-dialog-close={this.onPlotClose}
-        >
-            <svg class="plot-svg" data-plot-svg></svg>
-            <div class="plot-footer" slot="footer">
-              <ws-button
-                class="plot-close"
-                data-i18n="plotClose"
-                onClick={this.onPlotClose}
-              >
-                {this.tr('plotClose')}
               </ws-button>
             </div>
         </ws-dialog>

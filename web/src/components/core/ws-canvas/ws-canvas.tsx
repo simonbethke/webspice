@@ -15,6 +15,15 @@ import {
 } from './viewport';
 
 /**
+ * Pan-start threshold (client pixels, Task 48; docs „Plot pane
+ * (Task 48)"): a pointer drag becomes a pan (and captures the
+ * pointer) only after the pointer moved at least this far from its
+ * press position — a plain click (press + release in place) stays a
+ * click on the target (e. g. a net wire), not a pan.
+ */
+const PAN_START_THRESHOLD_PX = 4;
+
+/**
  * `<ws-canvas>` (docs „Canvas component (Task 45)"): the drawing area —
  * SVG host + pan/zoom viewport + plan grid, extracted from
  * `<app-root>`. The component does **not** render autonomously:
@@ -77,6 +86,18 @@ export class WsCanvas {
    * more pointers have no effect on `k`/`t`.
    */
   private pointers = new Map<number, Point>();
+  /**
+   * Press position per pointer (Task 48): reference of the pan-start
+   * threshold — the first move beyond `PAN_START_THRESHOLD_PX` starts
+   * the pan with the **full** delta from here (no jump).
+   */
+  private downClient = new Map<number, Point>();
+  /**
+   * Pointers that crossed the threshold (armed, Task 48): only these
+   * pan and capture; a press without a move (click) never captures,
+   * so the click reaches its target.
+   */
+  private panArmed = new Set<number>();
   /** Position of the oldest active pointer (pan start reference, kept). */
   private lastClient: Point | null = null;
   /**
@@ -378,6 +399,8 @@ export class WsCanvas {
     if (!this.panning) return;
     this.panning = false;
     this.pointers.clear();
+    this.downClient.clear();
+    this.panArmed.clear();
     this.lastClient = null;
     this.pinchState = null;
     const svg = this.svgEl;
@@ -465,6 +488,7 @@ export class WsCanvas {
     }
     ev.preventDefault();
     this.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    this.downClient.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     if (this.pointers.size === 2) {
       // Pinch reference (Task 21): the distance ratio starts at 1
       // ⇒ no jump on the first move; degenerate start (distance 0)
@@ -478,8 +502,18 @@ export class WsCanvas {
           k: this.k,
         };
       }
+      // Task 48: both fingers of a pinch capture immediately — the
+      // 2-pointer gesture is unambiguous (no click candidate).
+      for (const id of this.pointers.keys()) {
+        this.panArmed.add(id);
+        this.setPointerCaptureFinger(id);
+      }
+      return;
     }
-    this.setPointerCaptureFinger(ev.pointerId);
+    // Task 48: a single pointer does NOT capture yet — the pan (and
+    // the capture) starts at the first move beyond
+    // `PAN_START_THRESHOLD_PX` (`onPointerMove`), so a plain click on
+    // a target (e. g. a net wire) stays a click on that target.
   };
 
   private onPointerMove = (ev: PointerEvent): void => {
@@ -516,6 +550,19 @@ export class WsCanvas {
     // `<g class="viewport">`, so the CTM of the SVG root is purely
     // (only viewBox→screen). Δt in viewBox units = Δclient / S,
     // independent of k (`panDelta` in `viewport.ts`).
+    // Task 48: pan-start threshold — below `PAN_START_THRESHOLD_PX`
+    // the pointer stays a click candidate (no pan, no capture); the
+    // first move at/above the threshold arms + captures the pointer
+    // and pans with the full delta from the press position (`lastClient`
+    // still holds the press position → no jump).
+    if (!this.panArmed.has(ev.pointerId)) {
+      const down = this.downClient.get(ev.pointerId);
+      if (down === undefined) return;
+      const moved = Math.hypot(ev.clientX - down.x, ev.clientY - down.y);
+      if (moved < PAN_START_THRESHOLD_PX) return;
+      this.panArmed.add(ev.pointerId);
+      this.setPointerCaptureFinger(ev.pointerId);
+    }
     if (this.lastClient === null) return;
     const ctm = this.svgEl.getScreenCTM();
     if (ctm === null) return;
@@ -534,6 +581,8 @@ export class WsCanvas {
     if (!this.panning || !this.pointers.has(ev.pointerId)) return;
     this.releasePointerCaptureFinger(ev.pointerId);
     this.pointers.delete(ev.pointerId);
+    this.downClient.delete(ev.pointerId);
+    this.panArmed.delete(ev.pointerId);
     if (this.pointers.size === 0) {
       // All fingers up: the gesture ends completely (contract of Tasks 17/19).
       this.endPan();

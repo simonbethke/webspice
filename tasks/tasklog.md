@@ -11,6 +11,11 @@ Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Pending
 
+- 49 — Docking-Framework für das Pane-Layout (geplant)
+  (`tasks/49-docking-framework.md`) — User-Request 2026-12-11:
+  Future Task nach Task 48; offene Entscheidung Vanilla vs.
+  fertige Library (Dependency-Frage → User-Entscheidung nötig).
+
 ## Backlog
 - GitHub Action Build+Deploy bei Push (ultimativ) (`tasks/backlog-github-action.md`)
   Unnummerierter Backlog-Punkt (User, 2026-11-14: „irgendwann später, nicht
@@ -18,6 +23,100 @@ Reihenfolge: strikt aufsteigend nach Nummer.
   freien Nummer in „Pending" aufnehmen.
 
 ## Completed
+
+### 50 — Simulations-Fortschritt: determinierter Balken + simulierte Zeit
+2026-12-11 14:43 — `.tran`-Läufe zeigen jetzt den echten
+Simulations-Fortschritt statt nur der Wanduhr (User-Request
+2026-12-11, baut auf rgspice R22 `simulate_with_progress`, Commit
+`fc49474`, via `cargo update -p rgspice-sim`): (1) **Rust/WASM**:
+`simulate_op_progress(netlist, on_progress)` als Core-Funktion +
+WASM-Export; Callback = `js_sys::Function` (neue Dependency
+`js-sys = "0.3"`, User-Entscheidung 2026-12-11 — `&mut dyn FnMut`
+marshalt wasm-bindgen nicht); Samples `(time, tstop, points)`,
+erster bei t = 0, dann ≥ 1 % von `Tstop`, ≤ 101 Samples; `.op`
+feuert nie. (2) **Fail-fast** (User-Entscheidung 2026-12-11):
+Laufterehler als einzelne `simulation: …`-Strings (Task-40-
+Mehrfehlerliste nur noch für Generator-Fehler);
+`simulate_op_collect` bleibt Export/Helper, ist aber im App-Pfad
+ersetzt durch `simulateOpProgress(netlist, onProgress?)`.
+(3) **Worker-Protokoll** (`web/src/wasm.ts`):
+`{ ok: true, id, progress: { time, tstop, points } }` hält den Run
+pending; Finale `{ ok: true, id, json }`; Fehler
+`{ ok: false, id, error }`. (4) **UI**: erster Sample schaltet
+`[data-sim-timer]` auf `t = <time> / <tstop> <unit>` (Einheit aus
+`Tstop` skaliert: s/ms/µs/ns, ~3 signifikante Stellen,
+Locale-Dezimalseparator, sprachneutral — **keine neuen i18n-Keys**),
+stoppt das 100-ms-Intervall, der Balken wird determinant
+(`.sim-busy-bar-fill--determinate`, Inline-Breite `time/tstop`);
+`.op`-Läufe behalten Wanduhr + indeterminate Balken; toter i18n-Key
+`simRunErrors` entfernt. (5) **Title-Line-Fix** (erzwungen durch
+rgspice-`fc49474`-Titelregel): jedes generierte Netlist beginnt mit
+der festen Titelzeile `webspice` (`NETLIST_TITLE` in
+`web/src/sim/netlist.ts`); JSON-Contract-Feld `title` bleibt `null`.
+- **Tests**: `cargo test -q` grün (96+1+20+1), clippy + fmt sauber,
+  `npm run build-wasm` verifiziert den WASM-Export (Host-Clippy
+  prüft `src/wasm.rs` nicht); `npm run test` 530/530 grün
+  (18 Suites) — `wasm.spec.ts` (Progress-Weiterleitung,
+  Single-String-Rejection, Stale-Id, Worker-Fehler),
+  `app-root.spec.ts` (determinanter Balken + `t = …` + gestoppte
+  Wanduhr, ns-Skalierung + Reset, Fail-fast), `netlist.spec.ts`
+  (Titelzeilen).
+- **GUI-Evidenz**: `web/screenshots/sim-progress-tran-2026-12-11.png`
+  (Mid-Run determinanter Balken + `t = …`-Text; DOM-verifiziert,
+  Screenshot nicht visuell prüfbar — kein Bild-Input); Docs-Eintrag
+  unter „Evidence (GUI acceptance)".
+- **Docs**: API-Tabelle, „WASM / Web-Export", „Simulation (Task 33)"
+  (Exports, Worker-Protokoll, Fehler), „Result Display on the Plan"
+  → „Simulation progress (Task 50, rgspice R22)", „Required test
+  cases", Dateibaum, Menü, „Netlist-Generator" (Titelzeile),
+  Changelog.
+
+### 48 — Split-Pane-Plot: Kurven nur für angeklickte Nets
+2026-12-11 08:51 — Der Signal-Plot läuft jetzt **parallel** zur
+Skematik (User-Request 2026-12-11): kein Plot-Dialog mehr
+(`<ws-dialog data-plot>`, Task 47), sondern ein **Pane im oberen
+Bereich** (`[data-plot-pane]` zwischen Toolbar und Canvas in der
+`.viewer`-Flex-Spalte, Höhe 40vh), Header mit Titel (`plotTitle`) +
+✕ oben rechts (`closeAria`); das Pane ist kein Dialog (kein
+z-index-Overlap, **nicht Teil der Escape-Kette** — Kette seither:
+Simulation → Export → Bibliothek → Settings → Info → Menüs).
+**Nur angeklickte Nets werden geplottet**: delegierter
+`click`-Handler auf der Hit-Layer-Gruppe (`<g data-sim-hits>`,
+Targets mit `data-net`) toggelt `v(<net>)` (erneuter Klick auf
+dasselbe Netz entfernt die Kurve); Klicks brauchen ein
+`.tran`-Ergebnis (`tranResultAvailable`), `.op`-Läufe bleiben
+unverändert; das Pane öffnet nach dem `.tran`-Lauf **leer** (Hinweis
+i18n `plotHint`, neuer Key; `plotEmpty`/`plotClose` entfallen), ✕
+schließt es, ein Netz-Klick öffnet es erneut; jeder neue Lauf setzt
+das Pane zurück (`openSimRun()` schließt + leert die Auswahl).
+`plot.ts` bleibt **unverändert PURE** — es erhält das gefilterte
+`SimulationResult` (nur die gewählten Wellenformen, gleiche
+`times`). `ws-canvas`: Pan-Start verzögert — der Pointer wird erst
+nach ≥ 4 px Bewegung gecaptured (`PAN_START_THRESHOLD_PX`; Pinch
+fängt beide Finger am 2. `pointerdown`), damit einfache Klicks die
+Hit-Targets erreichen.
+- **Tests**: `npm run test` 526/526 grün (18 Suites);
+  `app-root.spec.ts` Task-48-Block (Pane leer offen + Hinweis,
+  Klick → Kurve + Legende, Toggle, ✕-Schließen, Wieder-Öffnen,
+  `.op`-No-op + Reset, DATAFLAG-letzter Sample, Escape-Kette ohne
+  Plot), `ws-canvas.spec.ts` Pan-Schwellen-Tests; `plot.spec.ts`
+  unverändert grün. Stencil-Mock-Doc hat kein globales `Element` →
+  Duck-Typing (`getAttribute?.('data-net')`) wie im Hover-Handler.
+- **GUI-Evidenz** (echter Browser, `web/www` via
+  `http://127.0.0.1:8080`, Sprache de): Bibliothek
+  `tmp/op-ref-library.zip` per Wizard-Zip-Import (2 Symbole),
+  `tmp/tran-ref.asc` geladen (Status 2/2 Symbole) → „Analyse
+  starten": Pane oben **leer** mit „Netz in der Skematik anklicken",
+  Skematik parallel darunter; Klicks auf Netz `1`/`0` → Kurven
+  `v(1)` + `v(0)` (2 Polylines + Legende); Toggle (entfernt/wieder-
+  herstellt), ✕-Schließen und Wieder-Öffnen per Netz-Klick live
+  verifiziert; Screenshot `task48-01-split-pane-plot.jpeg` (Hinweis:
+  das Modell kann das Bild nicht anzeigen — DOM-verifiziert, wie
+  Task 47). Keine App-Console-Fehler.
+- **Doku**: „Plot pane (Task 48)" (ersetzt „Plot window
+  (Task 47)"), Escape-Kette, „Required test cases" → „From
+  Task 48", „Evidence (GUI acceptance)", Changelog — synchron.
+- Task-Datei `48-split-pane-plot.md` mit Abschluss gelöscht.
 
 ### 47 — `.tran`-Analyse + Plot-Fenster
 2026-12-10 17:58 — `.tran`-Transientenanalyse + SVG-Plot-Fenster

@@ -1,12 +1,13 @@
 /**
- * Unit tests for the worker-backed `simulateOpCollect` (`wasm.ts`).
+ * Unit tests for the worker-backed `simulateOpProgress` (`wasm.ts`).
  *
  * jsdom has no `Worker`: a fake worker class is injected into
  * `globalThis` and replies with canned messages — the real WASM is
  * never loaded. The module state (the shared worker + the request-id
  * counter) persists across the tests of this file.
  */
-import { simulateOpCollect } from './wasm';
+import { simulateOpProgress } from './wasm';
+import type { SimProgress } from './types/sim';
 
 // jsdom may not implement `URL.createObjectURL`; the worker path only
 // needs it to produce the blob URL handed to the (fake) Worker.
@@ -49,7 +50,7 @@ function lastWorker(): FakeWorker {
   return FakeWorker.instances[FakeWorker.instances.length - 1];
 }
 
-describe('simulateOpCollect (simulation worker)', () => {
+describe('simulateOpProgress (simulation worker)', () => {
   beforeEach(() => {
     // NOTE: the worker is module state shared across the tests (that is
     // the point) — `instances` must NOT be reset, `lastWorker()` then
@@ -62,32 +63,56 @@ describe('simulateOpCollect (simulation worker)', () => {
   });
 
   it('posts {id, netlist} to the blob module worker and resolves on {ok, json}', async () => {
-    const run = simulateOpCollect('V1 1 0 5\n.op');
+    const run = simulateOpProgress('webspice\nV1 1 0 5\n.tran 0 1m');
     const worker = lastWorker();
     expect(worker).toBeDefined();
     expect(worker.posted).toHaveLength(1);
-    expect(worker.posted[0].netlist).toBe('V1 1 0 5\n.op');
+    expect(worker.posted[0].netlist).toBe('webspice\nV1 1 0 5\n.tran 0 1m');
     expect(typeof worker.posted[0].id).toBe('number');
     worker.reply({ ok: true, id: worker.posted[0].id, json: '{"title":null}' });
     await expect(run).resolves.toBe('{"title":null}');
   });
 
-  it('rejects with the errors array (error contract)', async () => {
-    const run = simulateOpCollect('bad deck');
+  it('progress replies forward to onProgress; the run stays pending', async () => {
+    const samples: SimProgress[] = [];
+    const run = simulateOpProgress('nl-tran', (p) => samples.push(p));
+    const worker = lastWorker();
+    const id = worker.posted[worker.posted.length - 1].id;
+    // Intermediate samples (rgspice R22 contract: first at t = 0).
+    worker.reply({ ok: true, id, progress: { time: 0, tstop: 1e-3, points: 0 } });
+    worker.reply({ ok: true, id, progress: { time: 5e-4, tstop: 1e-3, points: 50 } });
+    // The run is still pending — no resolution yet.
+    expect(samples).toEqual([
+      { time: 0, tstop: 1e-3, points: 0 },
+      { time: 5e-4, tstop: 1e-3, points: 50 },
+    ]);
+    let settled = false;
+    void run.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    // The final message resolves it.
+    worker.reply({ ok: true, id, json: 'OK' });
+    await expect(run).resolves.toBe('OK');
+  });
+
+  it('rejects with the single fail-fast error string', async () => {
+    const run = simulateOpProgress('bad deck');
     const worker = lastWorker();
     const msg = worker.posted[worker.posted.length - 1];
-    worker.reply({ ok: false, id: msg.id, errors: ['simulation: a', 'simulation: b'] });
-    await expect(run).rejects.toEqual(['simulation: a', 'simulation: b']);
+    worker.reply({ ok: false, id: msg.id, error: 'simulation: no analysis' });
+    await expect(run).rejects.toBe('simulation: no analysis');
   });
 
   it('worker error event: pending run rejects, next run recreates the worker', async () => {
-    const first = simulateOpCollect('nl-1');
+    const first = simulateOpProgress('nl-1');
     const worker = lastWorker();
     worker.fail();
     await expect(first).rejects.toThrow('simulation worker failed');
     expect(worker.terminated).toBe(true);
     // A fresh worker serves the next run (the old one is gone).
-    const second = simulateOpCollect('nl-2');
+    const second = simulateOpProgress('nl-2');
     const worker2 = lastWorker();
     expect(worker2).not.toBe(worker);
     expect(worker2.posted).toHaveLength(1);
@@ -97,8 +122,8 @@ describe('simulateOpCollect (simulation worker)', () => {
   });
 
   it('overlapping runs resolve independently by id (out-of-order replies)', async () => {
-    const a = simulateOpCollect('nl-a');
-    const b = simulateOpCollect('nl-b');
+    const a = simulateOpProgress('nl-a');
+    const b = simulateOpProgress('nl-b');
     const worker = lastWorker();
     const last = worker.posted.slice(-2);
     expect(last.map((m) => m.netlist)).toEqual(['nl-a', 'nl-b']);
@@ -109,6 +134,18 @@ describe('simulateOpCollect (simulation worker)', () => {
     await expect(b).resolves.toBe('B');
   });
 
+  it('progress of an already-settled run is ignored (stale id)', async () => {
+    const run = simulateOpProgress('nl-x');
+    const worker = lastWorker();
+    const id = worker.posted[worker.posted.length - 1].id;
+    worker.reply({ ok: true, id, json: 'X' });
+    await expect(run).resolves.toBe('X');
+    // A late progress message for the settled id must not throw.
+    const samples: SimProgress[] = [];
+    void samples;
+    worker.reply({ ok: true, id, progress: { time: 1, tstop: 2, points: 3 } });
+  });
+
   it('no Worker (test env / old browser): falls back to the main-thread path', async () => {
     // Clear the shared worker first (its error path resets the module
     // state), then remove the constructor: the next run must take the
@@ -117,6 +154,6 @@ describe('simulateOpCollect (simulation worker)', () => {
     setWorkerConstructor(undefined);
     // The fallback resolves via `ensureWasm` — the runtime glue URL does
     // not exist in the test environment, so the call rejects there.
-    await expect(simulateOpCollect('nl')).rejects.toThrow();
+    await expect(simulateOpProgress('nl')).rejects.toThrow();
   });
 });

@@ -49,6 +49,7 @@
 import { deflateRawSync } from 'zlib';
 import { newSpecPage, SpecPage } from '@stencil/core/testing';
 import { AsySymbol, Schematic } from '../../../types/ast';
+import { SimProgress } from '../../../types/sim';
 import {
   LibraryMeta,
   StoredSymbol,
@@ -219,26 +220,43 @@ const REFERENCE_SIM_JSON = JSON.stringify({
 const simState: {
   ast: Schematic;
   result: string;
-  error: string | string[] | undefined;
+  error: string | undefined;
   calls: string[];
   /**
-   * 2026-12-07: optional hold gate — while set, `simulateOpCollect`
+   * Task 50: `.tran` progress samples the mock forwards to `onProgress`
+   * before the run settles (empty = no samples, e.g. `.op` runs).
+   */
+  progress: SimProgress[];
+  /**
+   * 2026-12-07: optional hold gate — while set, `simulateOpProgress`
    * waits for `promise` before settling (lets tests close the dialog
    * mid-run; the live-timer interval then keeps ticking).
    */
   hold: { promise: Promise<void>; release: () => void } | null;
-} = { ast: REFERENCE_AST, result: REFERENCE_SIM_JSON, error: undefined, calls: [], hold: null };
+} = {
+  ast: REFERENCE_AST,
+  result: REFERENCE_SIM_JSON,
+  error: undefined,
+  calls: [],
+  progress: [],
+  hold: null,
+};
 
 wasmExports.parseAsc = (): Promise<string> =>
   Promise.resolve(JSON.stringify(simState.ast));
-wasmExports.simulateOpCollect = (netlist: string): Promise<string> => {
+wasmExports.simulateOpProgress = (
+  netlist: string,
+  onProgress?: (progress: SimProgress) => void,
+): Promise<string> => {
   simState.calls.push(netlist);
+  // Task 50 (rgspice R22): the samples arrive before the run settles —
+  // the mock forwards them synchronously, like the worker does.
+  for (const sample of simState.progress) onProgress?.(sample);
   const settle = async (): Promise<string> => {
     if (simState.hold !== null) await simState.hold.promise;
-    // Error contract of the WASM side (Task 40): `simulate_op_collect`
-    // throws a JS **array** of display strings (each `simulation: …`, like
-    // `JsValue::from(Vec<String>)`). A plain string throw models the
-    // non-array path (e.g. a `JSON.parse` failure in the simulation path).
+    // Error contract of the WASM side (Task 50, fail-fast): a single
+    // `simulation: …` display string — the Task-40 multi-error array is
+    // gone for run errors (generator errors keep their list).
     if (simState.error !== undefined) throw simState.error;
     return simState.result;
   };
@@ -3769,6 +3787,7 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     simState.result = REFERENCE_SIM_JSON;
     simState.error = undefined;
     simState.calls.length = 0;
+    simState.progress.length = 0;
     simState.hold = null;
   });
 
@@ -3811,8 +3830,8 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     expect(overlay.querySelector('[data-sim-row]')).toBeNull();
     expect(simDurationOf(p)?.textContent).toMatch(/^Dauer: \d+,\d s$/);
     expect(simOkOf(p).hidden).toBe(false);
-    // Netlist contract: generator output passed exactly to `simulateOp`.
-    expect(simState.calls).toEqual(['V1 1 0 5\nR1 1 0 1k\n.op']);
+    // Netlist contract: generator output passed exactly to the run.
+    expect(simState.calls).toEqual(['webspice\nV1 1 0 5\nR1 1 0 1k\n.op']);
   });
 
   it('success: operating-point report `[data-sim-report]` in the dialog — V/I lines from the result, heading "Operating Point", not red (user request 2026-12-07)', async () => {
@@ -3936,7 +3955,7 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     menuTitleOf(p, 'simulate').click();
     await flush();
     simEntryOf(p).click();
-    // The run is held in `simulateOpCollect` — the 100 ms interval
+    // The run is held in `simulateOpProgress` — the 100 ms interval
     // gets at least two ticks within ~300 ms.
     await flush(300);
     const timer = simTimerOf(p);
@@ -4042,8 +4061,8 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     await flush();
     await loadAst(p);
     await runSimulation(p);
-    // Netlist contract: synthesized line passed exactly to `simulateOp`.
-    expect(simState.calls).toEqual(['V1 1 0 5\nR1 1 0 2k\n.op']);
+    // Netlist contract: synthesized line passed exactly to the run.
+    expect(simState.calls).toEqual(['webspice\nV1 1 0 5\nR1 1 0 2k\n.op']);
     // Success keeps the dialog open (2026-12-07: Dauer + „OK").
     expect(simOverlayOf(p).open).toBe(true);
   });
@@ -4095,7 +4114,7 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     expect(simState.calls).toHaveLength(0); // no WASM call on generator error
   });
 
-  it('rgspice error: non-array throw (single string) stays a single block verbatim (starts with `simulation: …`)', async () => {
+  it('rgspice error: fail-fast single string shown verbatim (starts with `simulation: …`, Task 50)', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -4109,29 +4128,28 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     );
     expect(overlay.querySelector('[data-sim-errors]')).toBeNull();
     expect(overlay.querySelector('[data-sim-table]')).toBeNull();
+    expect(simState.calls).toHaveLength(1); // netlist went to the run
   });
 
-  it('rgspice error (Task 40): array throw (2 entries) → "Simulation errors (2)" with list in the window, order as in the array', async () => {
+  it('fail-fast (Task 50): the Task-40 multi-error path is gone — a non-string throw becomes one single block, no error list', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
     await loadAst(p);
-    simState.error = [
+    // A non-string throw (e.g. an accidental array) is stringified —
+    // the run path no longer distinguishes arrays (`Array.isArray` gone).
+    simState.error = String([
       "simulation: invalid value '320V' (line 510)",
       "simulation: unknown subcircuit 'pot_log'",
-    ];
+    ]) as unknown as string;
     await runSimulation(p);
     const overlay = simOverlayOf(p);
     expect(overlay.open).toBe(true);
     const block = overlay.querySelector('[data-sim-error]');
-    expect(block?.querySelector('h3')?.textContent).toBe('Simulations-Fehler (2)');
-    const lines = Array.from(
-      block?.querySelectorAll('[data-sim-errors] li[data-sim-error-line]') ?? [],
-    ).map((li) => li.textContent);
-    expect(lines).toEqual([
-      "simulation: invalid value '320V' (line 510)",
-      "simulation: unknown subcircuit 'pot_log'",
-    ]);
+    expect(block?.textContent).toBe(
+      "simulation: invalid value '320V' (line 510),simulation: unknown subcircuit 'pot_log'"
+    );
+    expect(overlay.querySelector('[data-sim-errors]')).toBeNull();
     expect(overlay.querySelector('[data-sim-table]')).toBeNull();
     expect(simState.calls).toHaveLength(1); // netlist went to the WASM call
   });
@@ -4141,8 +4159,8 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     const p = await page();
     await flush();
     await loadAst(p);
-    // 1st run: rgspice error → error block in the (open) dialog.
-    simState.error = ['simulation: erster Fehler'];
+    // 1st run: rgspice error (fail-fast, Task 50) → error block.
+    simState.error = 'simulation: erster Fehler';
     await runSimulation(p);
     expect(simOverlayOf(p).open).toBe(true);
     expect(simOverlayOf(p).querySelector('[data-sim-error]')).not.toBeNull();
@@ -4345,13 +4363,31 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     expect(simLabelTextsOf(p)).toEqual(['???']);
   });
 
-  /* ---- Task 47: `.tran` flow + plot window (`[data-plot]`) ---- */
+  /* ---- Task 47/48: `.tran` flow + plot pane (`[data-plot-pane]`) ---- */
 
-  /** Plot window overlay (Task 47, `[data-plot]`). */
-  function plotOf(p: SpecPage): OverlayEl {
-    const el = shadowOf(p).querySelector<OverlayEl>('[data-plot]');
-    if (el === null) throw new Error('plot window (`[data-plot]`) not found');
+  /** Plot pane (Task 48, `[data-plot-pane]` — split pane, no dialog). */
+  function plotPaneOf(p: SpecPage): HTMLElement {
+    const el = shadowOf(p).querySelector<HTMLElement>('[data-plot-pane]');
+    if (el === null) throw new Error('plot pane (`[data-plot-pane]`) not found');
     return el;
+  }
+
+  /** Curve names of the plot pane (Task 48; `polyline[data-curve]`). */
+  function plotCurvesOf(p: SpecPage): string[] {
+    const svg = plotPaneOf(p).querySelector<SVGSVGElement>('[data-plot-svg]');
+    if (svg === null) throw new Error('plot SVG (`[data-plot-svg]`) not found');
+    return Array.from(svg.querySelectorAll('polyline[data-curve]')).map(
+      (curve) => curve.getAttribute('data-curve') ?? ''
+    );
+  }
+
+  /** Click on a hit-layer target (Task 48: net selection in the plot). */
+  function clickSimHit(p: SpecPage, net: string): void {
+    const hits = canvasShadowOf(p).querySelector('[data-sim-hits]');
+    if (hits === null) throw new Error('hit layer (`[data-sim-hits]`) not found');
+    const target = hits.querySelector(`[data-net="${net}"]`);
+    if (target === null) throw new Error(`hit target for net ${net} not found`);
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   }
 
   /** Schematic declaring a transient analysis (`!.tran 0 1m` TEXT). */
@@ -4374,7 +4410,7 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     warnings: [],
   });
 
-  it('.tran flow (Task 47): netlist keeps `.tran` (no `.op`), plot window opens above the simulation dialog (which stays open with duration + OK, no report)', async () => {
+  it('.tran flow (Task 47/48): netlist keeps `.tran` (no `.op`), plot pane opens EMPTY (click hint), simulation dialog stays open with duration + OK, no report', async () => {
     await seedReferenceLibrary();
     simState.ast = TRAN_AST;
     simState.result = TRAN_SIM_JSON;
@@ -4382,22 +4418,119 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     await flush();
     await loadAst(p);
     await runSimulation(p);
-    // Netlist contract: `.tran` passes through, no `.op` appended.
-    expect(simState.calls).toEqual(['V1 1 0 5\nR1 1 0 1k\n.tran 0 1m']);
-    // Plot window opens **above** the still-open simulation dialog.
-    expect(plotOf(p).open).toBe(true);
+    // Netlist contract: title line + `.tran` passes through, no `.op` appended.
+    expect(simState.calls).toEqual(['webspice\nV1 1 0 5\nR1 1 0 1k\n.tran 0 1m']);
+    // Plot pane (split pane — parallel to the schematic, no dialog).
+    expect(plotPaneOf(p).hidden).toBe(false);
+    // Empty: click hint (i18n `plotHint`), no curves until a net click.
+    expect(plotCurvesOf(p)).toEqual([]);
+    const svg = plotPaneOf(p).querySelector<SVGSVGElement>('[data-plot-svg]');
+    expect(svg!.querySelector('[data-plot-empty]')?.textContent).toBe(
+      'Netz in der Skematik anklicken'
+    );
+    // Simulation dialog stays open with duration + OK.
     expect(simOverlayOf(p).open).toBe(true);
     expect(simDurationOf(p)).not.toBeNull();
     expect(simOkOf(p).hidden).toBe(false);
     // The operating-point report is `.op`-specific → not in the dialog.
     expect(simOverlayOf(p).querySelector('[data-sim-report]')).toBeNull();
-    // Plot title (de, `plotTitle`).
+    // Pane title (de, `plotTitle`).
     expect(
-      plotOf(p).shadowRoot!.querySelector('.dialog-title')?.textContent?.trim()
+      plotPaneOf(p).querySelector('.plot-pane-title')?.textContent?.trim()
     ).toBe('Transientanalyse');
   });
 
-  it('.tran flow (Task 47): plot SVG carries one polyline per waveform + legend entries; `.op` flow leaves the plot closed', async () => {
+  it('progress (Task 50): `.tran` samples switch the running state to simulated time — determinate bar (inline width) + `t = …` text, wall clock stops', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    // rgspice R22 contract: first sample at t = 0, then throttled ones.
+    simState.progress = [
+      { time: 0, tstop: 1e-3, points: 0 },
+      { time: 5e-4, tstop: 1e-3, points: 500 },
+    ];
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    simState.hold = { promise, release };
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    // Start the run via the menu (held, so the running state persists).
+    menuTitleOf(p, 'simulate').click();
+    await flush();
+    simEntryOf(p).click();
+    await flush(50);
+    // The last sample won: simulated time in the timer span (de locale:
+    // decimal comma, unit scaled from `Tstop` = 1 ms).
+    expect(simTimerOf(p)?.textContent).toBe('t = 0,5 / 1 ms');
+    // Bar fill is determinate with the inline width `time / tstop`.
+    const fill = shadowOf(p).querySelector<HTMLElement>('.sim-busy-bar-fill');
+    expect(fill).not.toBeNull();
+    expect(fill!.classList.contains('sim-busy-bar-fill--determinate')).toBe(
+      true
+    );
+    expect(fill!.style.width).toBe('50%');
+    // The wall clock stopped: the text does not change over ticks.
+    await flush(200);
+    expect(simTimerOf(p)?.textContent).toBe('t = 0,5 / 1 ms');
+    release();
+    await flush(100);
+    expect(simDurationOf(p)).not.toBeNull();
+  });
+
+  it('progress (Task 50): unit scaling from `Tstop` (ns below 1 µs) and reset on the next run (`.op` → wall clock + indeterminate again)', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    simState.progress = [{ time: 4e-9, tstop: 8e-9, points: 3 }];
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    simState.hold = { promise, release };
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    menuTitleOf(p, 'simulate').click();
+    await flush();
+    simEntryOf(p).click();
+    await flush(50);
+    // `Tstop` = 8 ns → ns unit (below the 1 µs threshold).
+    expect(simTimerOf(p)?.textContent).toBe('t = 4 / 8 ns');
+    expect(
+      shadowOf(p)
+        .querySelector<HTMLElement>('.sim-busy-bar-fill')!
+        .style.width
+    ).toBe('50%');
+    release();
+    await flush(100);
+    // Second run without samples (`.op`-style): the running state resets
+    // to wall clock + indeterminate bar (`simProgressActive` reset).
+    simState.progress = [];
+    simState.ast = REFERENCE_AST;
+    simState.result = REFERENCE_SIM_JSON;
+    let release2!: () => void;
+    const promise2 = new Promise<void>((resolve) => {
+      release2 = resolve;
+    });
+    simState.hold = { promise: promise2, release: release2 };
+    menuTitleOf(p, 'simulate').click();
+    await flush();
+    simEntryOf(p).click();
+    await flush(150);
+    const fill = shadowOf(p).querySelector<HTMLElement>('.sim-busy-bar-fill');
+    expect(
+      fill!.classList.contains('sim-busy-bar-fill--determinate')
+    ).toBe(false);
+    expect(fill!.style.width).toBe('');
+    expect(simTimerOf(p)?.textContent).toMatch(/^\d+,\d s$/);
+    release2();
+    await flush(100);
+  });
+
+  it('plot pane (Task 48): net click adds the curve, re-click removes it (toggle); ✕ closes, a net click re-opens', async () => {
     await seedReferenceLibrary();
     simState.ast = TRAN_AST;
     simState.result = TRAN_SIM_JSON;
@@ -4405,25 +4538,63 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     await flush();
     await loadAst(p);
     await runSimulation(p);
-    const svg = plotOf(p).querySelector<SVGSVGElement>('[data-plot-svg]');
-    expect(svg).not.toBeNull();
-    const curves = svg!.querySelectorAll('polyline[data-curve]');
-    expect(Array.from(curves).map((c) => c.getAttribute('data-curve'))).toEqual([
-      'v(1)',
-      'v(0)',
-    ]);
-    const legendTexts = Array.from(
-      svg!.querySelectorAll('[data-plot-legend] text'),
-    ).map((t) => t.textContent);
-    expect(legendTexts).toEqual(['v(1)', 'v(0)']);
+    // Click wire net `1` → curve v(1) + legend entry.
+    clickSimHit(p, '1');
+    expect(plotCurvesOf(p)).toEqual(['v(1)']);
+    const svg = plotPaneOf(p).querySelector<SVGSVGElement>('[data-plot-svg]')!;
+    expect(
+      Array.from(svg.querySelectorAll('[data-plot-legend] text')).map(
+        (t) => t.textContent
+      )
+    ).toEqual(['v(1)']);
+    // Click FLAG net `0` → second curve (shared y scale).
+    clickSimHit(p, '0');
+    expect(plotCurvesOf(p)).toEqual(['v(1)', 'v(0)']);
+    // Toggle: re-click net `1` removes its curve again.
+    clickSimHit(p, '1');
+    expect(plotCurvesOf(p)).toEqual(['v(0)']);
+    // ✕ (top right) closes the pane.
+    plotPaneOf(p).querySelector<HTMLButtonElement>('[data-plot-close]')!.click();
+    await flush();
+    expect(plotPaneOf(p).hidden).toBe(true);
+    // A net click re-opens the pane (`.tran` result present): the
+    // selection kept v(0); adding v(1) → both curves (result order).
+    clickSimHit(p, '1');
+    await flush();
+    expect(plotPaneOf(p).hidden).toBe(false);
+    expect(plotCurvesOf(p)).toEqual(['v(1)', 'v(0)']);
+  });
+
+  it('plot pane (Task 48): `.op` flow — pane stays closed, net clicks do nothing; a new run resets the pane (closed + selection cleared)', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    clickSimHit(p, '1');
+    expect(plotCurvesOf(p)).toEqual(['v(1)']);
     // `.op` flow (reference AST: no analysis declared → `.op` appended):
-    // report in the dialog, plot window stays closed.
+    // report in the dialog, pane stays closed, net clicks do nothing.
     simState.ast = REFERENCE_AST;
     simState.result = REFERENCE_SIM_JSON;
     await loadAst(p);
     await runSimulation(p);
     expect(simOverlayOf(p).querySelector('[data-sim-report]')).not.toBeNull();
-    expect(plotOf(p).open).toBe(false);
+    expect(plotPaneOf(p).hidden).toBe(true);
+    // Net click without a `.tran` result: nothing happens (the hidden
+    // pane may still hold the previous run's SVG — it re-renders when
+    // the pane opens).
+    clickSimHit(p, '1');
+    expect(plotPaneOf(p).hidden).toBe(true);
+    // Next `.tran` run: pane opens empty again (selection was cleared).
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    await loadAst(p);
+    await runSimulation(p);
+    expect(plotPaneOf(p).hidden).toBe(false);
+    expect(plotCurvesOf(p)).toEqual([]);
   });
 
   it('.tran DATAFLAG label (Task 47): the **last** sample of the multi-sample result (`2.5 V`, not the first)', async () => {
@@ -4436,10 +4607,10 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     await runSimulation(p);
     // Net `1` at (100, 120): last v(1) sample 2.501 → round(25.01)/10 = 2.5.
     expect(simLabelTextsOf(p)).toEqual(['2.5 V']);
-    expect(plotOf(p).open).toBe(true);
+    expect(plotPaneOf(p).hidden).toBe(false);
   });
 
-  it('Escape chain (Task 47): plot on top — first Escape closes the plot (simulation stays), „Schließen" closes only the plot', async () => {
+  it('Escape chain (Task 48): the plot pane left the chain — the first Escape closes the simulation dialog, the pane stays', async () => {
     await seedReferenceLibrary();
     simState.ast = TRAN_AST;
     simState.result = TRAN_SIM_JSON;
@@ -4447,19 +4618,12 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     await flush();
     await loadAst(p);
     await runSimulation(p);
-    expect(plotOf(p).open).toBe(true);
+    expect(plotPaneOf(p).hidden).toBe(false);
     expect(simOverlayOf(p).open).toBe(true);
     pressEscape();
     await flush();
-    expect(plotOf(p).open).toBe(false);
-    expect(simOverlayOf(p).open).toBe(true);
-    // Footer button „Schließen" (plotClose): closes the plot only.
-    await runSimulation(p);
-    expect(plotOf(p).open).toBe(true);
-    buttonIn(plotOf(p), 'Schließen').click();
-    await flush();
-    expect(plotOf(p).open).toBe(false);
-    expect(simOverlayOf(p).open).toBe(true);
+    expect(simOverlayOf(p).open).toBe(false);
+    expect(plotPaneOf(p).hidden).toBe(false);
   });
 });
 

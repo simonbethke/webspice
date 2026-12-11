@@ -22,3 +22,7 @@ rgspice-sim = { git = "https://github.com/simonbethke/rgspice", branch = "main",
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
+# Task 50: `js_sys::Function` for the `simulate_op_progress` callback
+# parameter (wasm-bindgen cannot marshal a bare `dyn FnMut`). js-sys
+# uses the 0.3 series; 0.3.107 pins wasm-bindgen =0.2.130 exactly.
+js-sys = "0.3"
