@@ -702,16 +702,23 @@ decision: no entry dialog, parameters come from the schematic).
   back to the synchronous main-thread call. Parsing (`parse`/`parse_asy`)
   and netlist generation stay on the main thread (fast); no Rust/JSON
   contract change.
-- **Known limitation (rgspice, 2026-12-10):** transient runs of stiff
-  circuits with large inductances can fail in rgspice with
-  `simulation: timestep too small during '.tran' — …` even though the
-  schematic is valid. Real example: `Lumex.asc` (1600 H output-transformer
-  windings) — LTspice XVII completes the same netlist, rgspice diverges
-  after ~50 ms of simulated time; no `.tran`-parameter or `.options`
-  workaround found. Recorded as an open investigation item in rgspice
-  `docs/open-tasks.md` (R20). Note: rgspice does not stamp `K` lines at
-  all (rgspice R11/R16 — validation only), so coupled transformers
-  simulate decoupled regardless.
+- **Known limitation (rgspice, 2026-12-10; updated 2026-12-11):**
+  transient runs of stiff circuits with large inductances can fail in
+  rgspice with `simulation: timestep too small during '.tran' — …`
+  even though the schematic is valid. Real example: `Lumex.asc`
+  (1600 H output-transformer windings) — LTspice XVII completes the
+  same netlist, rgspice diverges after ~50 ms of simulated time; no
+  `.tran`-parameter or `.options` workaround found. Recorded as an open
+  investigation item in rgspice `docs/open-tasks.md` (R20). The
+  2026-12-11 R20 root-cause fix (non-sticky `eval_error`, rgspice
+  `bec4610`) does **not** close the deck: an end-to-end browser run of
+  the full `Lumex.asc` `.tran` (wasm `2d990bc7`) still fails, with an
+  unchanged failure boundary (`0.05 s` completes, `0.1 s` fails); the
+  deeper mechanism (trap ringing / Newton-expression breakdown on large
+  swings) stays under investigation in R20. Note: since rgspice `R21`
+  (`2d990bc7`) `K` lines **are** stamped in `.tran` (pairwise,
+  C-faithful), coupled transformers no longer simulate decoupled — the
+  earlier „validation only" state (R11/R16) is obsolete.
 
 ### Result Display on the Schematic (2026-12-06, user request)
 The `.op` result **no longer** appears as a table in the
@@ -4062,6 +4069,29 @@ max. 75 % Höhe"):**
   fallback to the main-thread `ensureWasm` path.
 
 ### Changelog
+- 2026-12-11 - rgspice updated to `2d990bc7` (R19 Tstep=0 + R20
+      sticky-eval fix + R21 `K` stamping) via `cargo update -p rgspice-sim`
+      + `npm run build-wasm` + `npm run build` (wasm 546,925 bytes,
+      SHA-256 `2625c3f5…` hash-verified in the browser), then the
+      `Lumex.asc` `.tran` deck run end-to-end in the browser with the
+      model store loaded (`MaxTubes.lib` + `pot`/`pot_log`, 3 models):
+      **R19 verified** (`.tran 0 5 4995m` accepted, run starts — no
+      TSTEP error); **the full deck still fails** with `timestep too
+      small` (21.8 s wall for Tstep=0, 34.9 s for the `100u` baseline —
+      pre-fix ~8 s, so the fix changes the trajectory but does not close
+      the deck); the failure point is **unchanged** (`.tran 100u 0.05 0`
+      completes in 11.2 s, `.tran 100u 0.1 0` fails — same late-onset
+      boundary as the pre-fix T-bisection). R20 therefore stays open
+      (rgspice `docs/open-tasks.md` R20 entry updated with the
+      verification); R21 remains verified by its unit tests only (the
+      full deck never completes, so no end-to-end `v(OUT1)`/`v(OUT2)`
+      check). Also: `Lumex.asc` re-repaired — the 2026-12-10 repair had
+      been lost (the file is local-only/git-ignored and got re-corrupted;
+      HEAD never contained it): 7× U+FFFD in `SYMATTR Value` lines
+      replaced with ASCII `u` (robust under the app's UTF-8 decode path,
+      verified by the runs above). `jtk3.asc` still carries 22× U+FFFD
+      (text/labels only, no values; the desktop reference copy is
+      corrupted too — repair needs the user's intact original).
 - 2026-12-10 - Simulation runs in a Web Worker (user request: the
      simulation dialog's live timer should keep ticking during a run):
      `web/src/wasm.ts` now executes `simulate_op_collect` in a module

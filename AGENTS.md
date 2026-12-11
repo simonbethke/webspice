@@ -129,10 +129,13 @@ TypeScript (`web/`):
 - Ask before: adding dependencies, changing the public API or the JSON/WASM contract,
   changing documented semantics.
 - No unrelated refactoring.
-- The companion project rgspice (`D:\rust\rgspice`, path dependency) is read-only from
-  this project: never implement anything there. Requirements for rgspice (e.g. new
-  device support) must be documented in rgspice's own docs (`docs/open-tasks.md`,
-  `docs/netlist-subset.md`) instead.
+- The companion project rgspice is consumed as a Cargo **git dependency**
+  (`https://github.com/simonbethke/rgspice`, branch `main`). The latest version of the
+  project is the local checkout `D:\rust\rgspice` and may be ahead of the pinned
+  dependency; local rgspice changes reach webspice only after push + `npm run build-wasm`.
+  Work in rgspice only when the user explicitly asks (then follow rgspice's own
+  `AGENTS.md`); requirements (e.g. new device support) are documented in rgspice's own
+  docs (`docs/open-tasks.md`, `docs/netlist-subset.md`).
 
 ## Communication
 - Communicate with the user in the user's language (e.g. German if the user writes German).

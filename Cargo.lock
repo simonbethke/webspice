@@ -47,12 +47,12 @@ dependencies = [
 [[package]]
 name = "rgspice-core"
 version = "0.1.0"
-source = "git+https://github.com/simonbethke/rgspice?branch=main#915aba287383033aa0f2896dbeeaed1bf7e8d236"
+source = "git+https://github.com/simonbethke/rgspice?branch=main#2d990bc750037a6e74f3cfb0bf8ed58bf09fe49c"
 
 [[package]]
 name = "rgspice-sim"
 version = "0.1.0"
-source = "git+https://github.com/simonbethke/rgspice?branch=main#915aba287383033aa0f2896dbeeaed1bf7e8d236"
+source = "git+https://github.com/simonbethke/rgspice?branch=main#2d990bc750037a6e74f3cfb0bf8ed58bf09fe49c"
 dependencies = [
  "rgspice-core",
 ]
