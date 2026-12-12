@@ -10,7 +10,7 @@
  * exponent is < −4 or ≥ 6, exponent zero-padded to 3 digits.
  */
 
-import { formatOpNumber, formatOpReport } from './op-report';
+import { formatOpNumber, formatOpReport, formatTranCsv } from './op-report';
 import type { SimulationResult } from '../types/sim';
 
 describe('formatOpNumber', () => {
@@ -117,5 +117,49 @@ describe('formatOpReport', () => {
 
   it('no waveforms → empty string', () => {
     expect(formatOpReport(result([]))).toBe('');
+  });
+});
+
+describe('formatTranCsv', () => {
+  /** `.tran` result shape (spec `TRAN_SIM_JSON`: 3 samples, 2 waves). */
+  const tranResult = (
+    times: number[],
+    waveforms: SimulationResult['waveforms'],
+  ): SimulationResult => ({ title: null, times, waveforms, warnings: [] });
+
+  it('header `time,<names>` + one row per sample (numbers via String())', () => {
+    const csv = formatTranCsv(
+      tranResult([0, 0.0005, 0.001], [
+        { name: 'v(1)', points: [5, 4.2, 2.501] },
+        { name: 'v(0)', points: [0, 0, 0] },
+      ]),
+    );
+    expect(csv).toBe(
+      ['time,v(1),v(0)', '0,5,0', '0.0005,4.2,0', '0.001,2.501,0'].join('\n'),
+    );
+  });
+
+  it('waveforms without samples are skipped (not in the header either)', () => {
+    const csv = formatTranCsv(
+      tranResult([0, 1], [
+        { name: 'v(1)', points: [] },
+        { name: 'i(R1)', points: [1, 2] },
+      ]),
+    );
+    expect(csv).toBe(['time,i(R1)', '0,1', '1,2'].join('\n'));
+  });
+
+  it('missing samples → empty cell (defensive)', () => {
+    const csv = formatTranCsv(
+      tranResult([0, 1, 2], [{ name: 'v(1)', points: [7] }]),
+    );
+    expect(csv).toBe(['time,v(1)', '0,7', '1,', '2,'].join('\n'));
+  });
+
+  it('empty `times` → header line only', () => {
+    const csv = formatTranCsv(
+      tranResult([], [{ name: 'v(1)', points: [1] }]),
+    );
+    expect(csv).toBe('time,v(1)');
   });
 });

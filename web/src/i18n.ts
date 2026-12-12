@@ -97,6 +97,8 @@ export interface Translations {
   simBusy: string;
   simDuration: string;
   simOk: string;
+  simCopyResult: string;
+  simCopied: string;
   plotTitle: string;
   plotHint: string;
   // Export window (Task 36)
@@ -199,6 +201,8 @@ export const translations: Record<Language, Translations> = {
     simBusy: 'rechne …',
     simDuration: 'Dauer: {time}',
     simOk: 'OK',
+    simCopyResult: 'Ergebnis kopieren',
+    simCopied: 'Kopiert',
     plotTitle: 'Transientanalyse',
     plotHint: 'Netz in der Skematik anklicken',
     exportTitle: 'Bibliothek exportieren',
@@ -299,6 +303,8 @@ export const translations: Record<Language, Translations> = {
     simBusy: 'calculating…',
     simDuration: 'Duration: {time}',
     simOk: 'OK',
+    simCopyResult: 'Copy result',
+    simCopied: 'Copied',
     plotTitle: 'Transient analysis',
     plotHint: 'Click a net in the schematic',
     exportTitle: 'Export library',

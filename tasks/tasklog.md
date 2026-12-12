@@ -24,6 +24,58 @@ Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Completed
 
+### 51 — Lumex-Baseline & Layer-Isolation
+2026-12-12 10:09 — Reine Messung (kein Code-Change): die fünf
+User-Report-Probleme nach der R24-Verifikation (2026-12-12) gemessen
+und einem Layer zugeordnet. Ergebnis: **kein webspice-Fix nötig** —
+Generator und Plot sind korrekt; die offenen Punkte liegen in rgspice
+(R25 PWRS-Wertsemantik → R26 Trajektorie → R27 Punkt-Dichte, R24
+Wall-Time). Messungen:
+- **B1 (Netlist-Generator-Hypothese) widerlegt:** generierte Netlist
+  (Auto-Namen) ist topologie-identisch zur LTspice-Batch-Netlist
+  (`XVIIx64.exe -netlist`; 0 Diffs über 104 Komponenten / 67 Netze);
+  `.op` auto vs. edited (explizite Namen): alle 91 Spannungen + 290
+  Ströme identisch → Solver-Ausgabe namensorientiert unempfindlich.
+  Der Zusatzbefund „einige Netze fälschlich auf 0 V" **reproduziert
+  nicht** (einzige 0-V-Netze sind legal: `IN`, `0`, `OUT1`/`OUT2`) —
+  Wahrscheinlich veralteter Stand zum Beobachtungszeitpunkt.
+- **B2/B4 (Browser-`.tran` vs. nativer rgspice-Lauf, dieselbe
+  generierte Netlist, Revision `69a8c53`):** Problem 4 (Auflösung)
+  **bestätigt** — 51 Zeitpunkte im Fenster [4,995; 5], uniform
+  1·10⁻⁴ s ≈ 5 Punkte pro 1-kHz-Periode → „eckig" liegt in den Daten
+  (rgspice `Tstep=0` → auto = Fenster/50); Layer rgspice-Ausgabe
+  (R27). Problem 1 (negative Spannungen) reproduziert **nicht** (51/91
+  Netze negativ). Native **Determinismus bestätigt** (zweiter Lauf
+  bit-identisch, SHA-256) → Browser-vs-Nativ-Divergenz = Plattform-FP
+  (wasm32 vs. x86_64), kein webspice-/Determinismus-Problem. Problem 5
+  (~4× langsamer) = rgspice-Solver-Geschwindigkeit: nativ 303,2 s,
+  App/Browser 394,9 s → nur 1,3× wasm-Overhead; der 4×-Faktor passt zu
+  R24s nativ-vs-C (288,5 vs. 64,3 s) → R24-Rest-Acceptance.
+- **B3 (C-Referenz im Anzeigefenster:** ngspice `.tran 1e-4 5 4.995`,
+  66 Top-Level-Netze, Fixture-Edits semantics-erhaltend wie R24**):
+  Problem 3 („Kondensatoren lassen DC durch") **widerlegt** — DC-Mittel
+  stimmen mit C auf allen 20 geprüften Koppel-Cap-/Plate-/Summen-Netzen
+  (`TONE_SUM` 176,5 V beide, `V1a_IN` ≈ 0 V beide); die „hunderte Volt"
+  sind der korrekte Betriebspunkt, den C zeigt. Problem 1 auch gegen C
+  widerlegt (C selbst: 36 Netze negativ, Browser folgt). Problem 2
+  quantifiziert: Median RMS **0,16 V** über 66 Netze (Kleinsignal
+  stimmt, Phase aligned); Divergenz nur Endstufe (Transformator-Primär
+  RMS 57–60 V bei ~600-V-Swing) = R24s chaotischer Drift, größer im
+  Anzeigefenster → R25/R26.
+- **Verifikation:** kein Code-Change (temporärer B4-Harness
+  `tests/task51-native-tran.rs` entfernt); `cargo clippy … -D warnings`,
+  `cargo fmt --all`, `cargo test -q` (96+1+20+1) sauber; kein Web-/
+  WASM-Change → `npm run test` entfällt. Scaffolding entfernt:
+  `tmp/task51/*` (inkl. 9,3-GB-ngspice-Log), `web/tmp-measure/`,
+  `web/www/tmp-measure/`, `Lumex_edited.net`; `Lumex.net` (getrackt,
+  vom `-netlist`-Lauf nur in der `.tran`-Zeile verändert) auf
+  Commit-Stand zurückgesetzt. `Lumex.log`/`Lumex.op.raw`/`Lumex.raw`
+  (Änderungen aus der Vor-Session, 00:26 Uhr) unberührt gelassen.
+- **rgspice:** `docs/open-tasks.md` R25 (Probleme 1/3 + 0-V-Befund
+  widerlegt, Isolation complete), R26 (B4-Plattform-FP + B3-C-Zahlen),
+  R27 (Problem 4 bestätigt + Problem-5-Zuordnung) aktualisiert —
+  uncommitted. Task-Datei mit Abschluss gelöscht.
+
 ### 50 — Simulations-Fortschritt: determinierter Balken + simulierte Zeit
 2026-12-11 14:43 — `.tran`-Läufe zeigen jetzt den echten
 Simulations-Fortschritt statt nur der Wanduhr (User-Request

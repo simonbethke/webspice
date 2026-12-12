@@ -187,6 +187,25 @@ describe('plot.ts renderPlot (Task 47)', () => {
     expect(rects[1]).toEqualAttribute('fill', config.plotColors[1]);
   });
 
+  it('legend entries are clickable: `[data-legend-entry]` per curve with `data-curve` + pointer cursor', () => {
+    const svg = svgHost();
+    renderPlot(tranResult(['v(1)', 'v(2)', 'i(R1)']), svg, config, 'leer');
+    const entries = Array.from(svg.querySelectorAll('[data-legend-entry]'));
+    expect(entries).toHaveLength(3);
+    expect(entries.map((entry) => entry.getAttribute('data-curve'))).toEqual([
+      'v(1)',
+      'v(2)',
+      'i(R1)',
+    ]);
+    for (const entry of entries) {
+      // Swatch + name live inside the entry; the pointer cursor is the
+      // interaction affordance (user request 2026-12-12).
+      expect(entry.querySelector('rect')).not.toBeNull();
+      expect(entry.querySelector('text')).not.toBeNull();
+      expect(entry.getAttribute('style')).toContain('cursor: pointer');
+    }
+  });
+
   it('grid/axes/labels use the config colors and font size', () => {
     const svg = svgHost();
     renderPlot(tranResult(['v(1)']), svg, config, 'leer');

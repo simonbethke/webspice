@@ -3755,6 +3755,40 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     return btn;
   }
 
+  /** „Copy result" footer button (`[data-sim-copy]`, 2026-12-12). */
+  function simCopyOf(p: SpecPage): HTMLButtonElement {
+    const btn = shadowOf(p).querySelector<HTMLButtonElement>('[data-sim-copy]');
+    if (btn === null) throw new Error('"Copy result" button (`[data-sim-copy]`) not found');
+    return btn;
+  }
+
+  /**
+   * Stubs `navigator.clipboard.writeText` (jsdom has no clipboard) and
+   * records the written text. `restore()` removes the stub again.
+   */
+  function stubClipboard(): { text: () => string; restore: () => void } {
+    const written: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: (text: string): Promise<void> => {
+          written.push(text);
+          return Promise.resolve();
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+    return {
+      text: (): string => {
+        if (written.length === 0) throw new Error('clipboard write not called');
+        return written[written.length - 1];
+      },
+      restore: (): void => {
+        Reflect.deleteProperty(navigator, 'clipboard');
+      },
+    };
+  }
+
   /** Dispatches a pointer event on the n-th hit target of `[data-sim-hits]`
    *  (inside the `<ws-canvas>` viewport `<g>`, Task 45). */
   function hoverSimHit(p: SpecPage, index: number, type: 'pointermove' | 'pointerout'): void {
@@ -4565,6 +4599,45 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     expect(plotCurvesOf(p)).toEqual(['v(1)', 'v(0)']);
   });
 
+  it('plot pane: legend entry click removes the curve (2026-12-12); last removal re-shows the hint; clicks outside entries are a no-op', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    clickSimHit(p, '1');
+    clickSimHit(p, '0');
+    expect(plotCurvesOf(p)).toEqual(['v(1)', 'v(0)']);
+    const svg = plotPaneOf(p).querySelector<SVGSVGElement>('[data-plot-svg]')!;
+    const clickLegend = (curve: string): void => {
+      const entry = svg.querySelector(
+        `[data-legend-entry][data-curve="${curve}"]`
+      );
+      if (entry === null) throw new Error(`legend entry ${curve} not found`);
+      entry.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    };
+    // Legend entry click removes the curve (same toggle as the net
+    // re-click on the schematic).
+    clickLegend('v(1)');
+    expect(plotCurvesOf(p)).toEqual(['v(0)']);
+    // Re-clicking net `1` in the schematic re-adds it.
+    clickSimHit(p, '1');
+    expect(plotCurvesOf(p)).toEqual(['v(1)', 'v(0)']);
+    // Removing the last curve via the legend: pane stays open, the
+    // click hint re-appears.
+    clickLegend('v(0)');
+    clickLegend('v(1)');
+    expect(plotCurvesOf(p)).toEqual([]);
+    expect(plotPaneOf(p).hidden).toBe(false);
+    expect(svg.querySelector('[data-plot-empty]')).not.toBeNull();
+    // Clicks elsewhere in the plot SVG do nothing.
+    svg.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(plotCurvesOf(p)).toEqual([]);
+    expect(svg.querySelector('[data-plot-empty]')).not.toBeNull();
+  });
+
   it('plot pane (Task 48): `.op` flow — pane stays closed, net clicks do nothing; a new run resets the pane (closed + selection cleared)', async () => {
     await seedReferenceLibrary();
     simState.ast = TRAN_AST;
@@ -4624,6 +4697,80 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     await flush();
     expect(simOverlayOf(p).open).toBe(false);
     expect(plotPaneOf(p).hidden).toBe(false);
+  });
+
+  it('copy result (2026-12-12): `.op` success shows `[data-sim-copy]`; the click copies the report text and the label becomes „Kopiert"', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const copy = simCopyOf(p);
+    expect(copy.hidden).toBe(false);
+    const clip = stubClipboard();
+    copy.click();
+    await flush(10);
+    // The clipboard receives the operating-point report text (same
+    // content as `[data-sim-report]`).
+    expect(clip.text()).toBe(
+      [
+        'V(1): 5.001 voltage',
+        'V(0): 0 voltage',
+        'I(R1): 0.005 device_current',
+        'I(V1): -0.005 device_current',
+      ].join('\n'),
+    );
+    expect(copy.textContent).toBe('Kopiert');
+    clip.restore();
+  });
+
+  it('copy result (2026-12-12): `.tran` success copies the waveforms as CSV (header + one row per sample)', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const copy = simCopyOf(p);
+    expect(copy.hidden).toBe(false);
+    const clip = stubClipboard();
+    copy.click();
+    await flush(10);
+    expect(clip.text()).toBe(
+      ['time,v(1),v(0)', '0,5,0', '0.0005,4.2,0', '0.001,2.501,0'].join('\n'),
+    );
+    clip.restore();
+  });
+
+  it('copy result (2026-12-12): hidden while the run is going and after an error; a following successful run shows it again', async () => {
+    await seedReferenceLibrary();
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    simState.hold = { promise, release };
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    // Running state: the button is hidden until the result exists.
+    menuTitleOf(p, 'simulate').click();
+    await flush();
+    simEntryOf(p).click();
+    await flush(50);
+    expect(simCopyOf(p).hidden).toBe(true);
+    release();
+    await flush(100);
+    // Error run: no result → the button stays hidden.
+    simState.hold = null;
+    simState.error = 'simulation: erster Fehler';
+    await runSimulation(p);
+    expect(simOverlayOf(p).querySelector('[data-sim-error]')).not.toBeNull();
+    expect(simCopyOf(p).hidden).toBe(true);
+    // Successful run afterwards: the button returns.
+    simState.error = undefined;
+    await runSimulation(p);
+    expect(simCopyOf(p).hidden).toBe(false);
   });
 });
 

@@ -3,14 +3,18 @@
  * „Ergebnis-Darstellung auf dem Plan" → „Operating-Point-Report im
  * Simulations-Dialog"). PURE module — no browser globals, no DOM.
  *
- * Formats the `.op` result (`SimulationResult` from rgspice) like the
- * LTspice error-log report (`Lumex_op_ltspice.txt`): one line per
- * waveform, `V(<node>): <value> voltage` / `I(<name>): <value>
- * device_current`, with the waveform name capitalized (rgspice emits
- * `v(…)`/`i(…)` lowercase). Number format follows the LTspice report:
- * up to 6 significant digits with trailing zeros stripped, exponential
- * form when the decimal exponent is < −4 or ≥ 6 (the C `%g` rule),
- * exponent zero-padded to at least 3 digits.
+ * Two formatters for the simulation dialog's „Copy result" button
+ * (2026-12-12): `formatOpReport` (the `.op` report text, LTspice
+ * error-log style) and `formatTranCsv` (the `.tran` waveforms as CSV).
+ *
+ * `formatOpReport` formats the `.op` result (`SimulationResult` from
+ * rgspice) like the LTspice error-log report (`Lumex_op_ltspice.txt`):
+ * one line per waveform, `V(<node>): <value> voltage` / `I(<name>):
+ * <value> device_current`, with the waveform name capitalized (rgspice
+ * emits `v(…)`/`i(…)` lowercase). Number format follows the LTspice
+ * report: up to 6 significant digits with trailing zeros stripped,
+ * exponential form when the decimal exponent is < −4 or ≥ 6 (the C `%g`
+ * rule), exponent zero-padded to at least 3 digits.
  */
 
 import type { SimulationResult } from '../types/sim';
@@ -83,4 +87,27 @@ export function formatOpReport(result: SimulationResult): string {
     lines.push(line);
   }
   return lines.join('\n');
+}
+
+/**
+ * Builds a CSV export of a `.tran` result for the „Copy result" button
+ * (2026-12-12, docs „Behavior of `<app-root>`" → „Copy result button").
+ * Header `time,<waveform names>` (rgspice order), then one row per time
+ * sample of `times`. Numbers use `String(value)` — decimal **point**,
+ * locale-independent (spreadsheet-friendly). Waveforms without samples
+ * are skipped (never in the header); a waveform with fewer samples than
+ * `times` gets an empty cell for the missing rows (defensive). Empty
+ * `times` → header line only (never throws).
+ */
+export function formatTranCsv(result: SimulationResult): string {
+  const waveforms = result.waveforms.filter((w) => w.points.length > 0);
+  const rows: string[] = [['time', ...waveforms.map((w) => w.name)].join(',')];
+  for (let i = 0; i < result.times.length; i++) {
+    const cells: string[] = [String(result.times[i])];
+    for (const waveform of waveforms) {
+      cells.push(i < waveform.points.length ? String(waveform.points[i]) : '');
+    }
+    rows.push(cells.join(','));
+  }
+  return rows.join('\n');
 }

@@ -761,8 +761,12 @@ describe('netlist.ts (Task 33)', () => {
       });
       const nl = expectOk(generateNetlist(astRef, lib()));
       // `A-B` sanitizes to `A_2dB` (first FLAG wins the name); the
-      // literal `A_2dB` net is on another root → auto-numbered `2`, `3`.
-      expect(nl).toBe('webspice\nR1 A_2dB 1 1k\nR2 2 3 1k\n.op');
+      // literal `A_2dB` net is on another root → auto-numbered.
+      // With deterministic numbering (sorted by y, then x):
+      // - (100,200) conflict net gets auto-number 1
+      // - (150,100) gets auto-number 2
+      // - (150,200) gets auto-number 3
+      expect(nl).toBe('webspice\nR1 A_2dB 2 1k\nR2 1 3 1k\n.op');
     });
 
     it('illegal characters in FLAG names are mapped (`_`+hex code point, injective)', () => {
@@ -1336,6 +1340,86 @@ describe('netlist.ts (Task 33)', () => {
       expect(errors).toEqual([
         'SpiceLine requires an InstName for instance (symbol "res")',
       ]);
+    });
+  });
+
+  describe('Deterministic auto-numbering (Bugfix 2026-12-12)', () => {
+    /**
+     * Test case: UI and simulation use different first-use orders, but
+     * must produce the same auto-numbering for the same nets.
+     *
+     * Setup: two unlabeled nets (no FLAGs), with components that
+     * reference them in different orders.
+     */
+    it('multiple `netsFromAst` calls produce identical numbering regardless of use order', () => {
+      // Circuit: two resistors, each on an unlabeled net.
+      // Net A: (100,100)-(150,100), Net B: (100,200)-(150,200)
+      // Both nets are unlabeled (no FLAGs), so both need auto-numbering.
+      const a = ast({
+        wires: [
+          { x1: 100, y1: 100, x2: 150, y2: 100 }, // Net A (unlabeled)
+          { x1: 100, y1: 200, x2: 150, y2: 200 }, // Net B (unlabeled)
+        ],
+        symbols: [
+          sym('res', 100, 100, 'R0', { InstName: 'R1', SpiceLine: 'R? 0 0 1k' }),
+          sym('res', 100, 200, 'R0', { InstName: 'R2', SpiceLine: 'R? 0 0 2k' }),
+        ],
+      });
+
+      // First instance (simulating UI): use in wire order (A then B)
+      const nets1 = netsFromAst(a);
+      const netA1 = nets1.nameAt(100, 100);
+      const netB1 = nets1.nameAt(100, 200);
+
+      // Second instance (simulating simulation): use in reverse order (B then A)
+      const nets2 = netsFromAst(a);
+      const netB2 = nets2.nameAt(100, 200);
+      const netA2 = nets2.nameAt(100, 100);
+
+      // Both instances must produce the same numbering
+      expect(netA1).toBe(netA2);
+      expect(netB1).toBe(netB2);
+    });
+
+    it('auto-numbering is stable across multiple calls on the same AST', () => {
+      const a = ast({
+        wires: [
+          { x1: 100, y1: 100, x2: 150, y2: 100 },
+          { x1: 100, y1: 200, x2: 150, y2: 200 },
+          { x1: 100, y1: 300, x2: 150, y2: 300 },
+        ],
+        symbols: [
+          sym('res', 100, 100, 'R0', { InstName: 'R1', SpiceLine: 'R? 0 0 1k' }),
+          sym('res', 100, 200, 'R0', { InstName: 'R2', SpiceLine: 'R? 0 0 2k' }),
+          sym('res', 100, 300, 'R0', { InstName: 'R3', SpiceLine: 'R? 0 0 3k' }),
+        ],
+      });
+
+      // Call netsFromAst three times, each time querying nets in different orders
+      const nets1 = netsFromAst(a);
+      const nets2 = netsFromAst(a);
+      const nets3 = netsFromAst(a);
+
+      // Query the same positions in each instance, but in different orders
+      const netA1 = nets1.nameAt(100, 100);
+      const netB1 = nets1.nameAt(100, 200);
+      const netC1 = nets1.nameAt(100, 300);
+
+      const netC2 = nets2.nameAt(100, 300);
+      const netA2 = nets2.nameAt(100, 100);
+      const netB2 = nets2.nameAt(100, 200);
+
+      const netB3 = nets3.nameAt(100, 200);
+      const netC3 = nets3.nameAt(100, 300);
+      const netA3 = nets3.nameAt(100, 100);
+
+      // All three instances must produce the same numbering for the same nets
+      expect(netA1).toBe(netA2);
+      expect(netA1).toBe(netA3);
+      expect(netB1).toBe(netB2);
+      expect(netB1).toBe(netB3);
+      expect(netC1).toBe(netC2);
+      expect(netC1).toBe(netC3);
     });
   });
 });

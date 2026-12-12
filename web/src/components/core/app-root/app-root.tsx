@@ -26,7 +26,7 @@ import { AsySymbol, Schematic } from '../../../types/ast';
 import type { SimulationResult, SimProgress } from '../../../types/sim';
 import { generateNetlist, hasTranDirective, netsFromAst, Nets } from '../../../sim/netlist';
 import { extractBlockSubckts } from '../../../sim/block-extract';
-import { formatOpReport } from '../../../sim/op-report';
+import { formatOpReport, formatTranCsv } from '../../../sim/op-report';
 import { renderPlot } from '../../../sim/plot';
 import {
   dataFlagTextAnchor,
@@ -307,6 +307,14 @@ export class AppRoot {
    * `<app-root>`" → „Simulations-Dialog").
    */
   private simOkEl: HTMLElement | null = null;
+  /**
+   * „Copy result" footer button (2026-12-12, `[data-sim-copy]`): hidden
+   * while the run is going and on errors, shown on success (docs
+   * „Behavior of `<app-root>`" → „Copy result button").
+   */
+  private simCopyEl: HTMLElement | null = null;
+  /** Pending label restore of the copy feedback („Kopiert" → original). */
+  private simCopyRestoreHandle: number | null = null;
   /**
    * Run bookkeeping of the simulation dialog (2026-12-07): start
    * timestamp (`performance.now()`), the live-timer interval handle
@@ -610,9 +618,14 @@ export class AppRoot {
     this.simBodyEl = root.querySelector('[data-sim-body]');
     // 2026-12-07: „OK" footer button; hover hint + canvas positioning ref.
     this.simOkEl = root.querySelector('[data-sim-ok]') as HTMLElement | null;
+    // 2026-12-12: „Copy result" footer button (docs „Copy result button").
+    this.simCopyEl = root.querySelector('[data-sim-copy]') as HTMLElement | null;
     // Task 47: plot window (transient results).
     this.plotPaneEl = root.querySelector('[data-plot-pane]');
     this.plotSvgEl = root.querySelector('svg[data-plot-svg]');
+    // 2026-12-12: delegated legend click (user request: clicking a
+    // legend entry removes the curve; docs „Plot pane (Task 48)").
+    this.plotSvgEl?.addEventListener('click', this.onPlotLegendClick);
     this.simHintEl = root.querySelector('[data-sim-hint]');
     this.canvasEl = root.querySelector('.canvas');
     // Task 45: the drawing area — `<ws-canvas>` (ref callback also sets
@@ -1493,6 +1506,8 @@ export class AppRoot {
     run.append(line, bar);
     body.append(run);
     if (this.simOkEl !== null) this.simOkEl.hidden = true;
+    // 2026-12-12: the copy button appears with the result (success only).
+    if (this.simCopyEl !== null) this.simCopyEl.hidden = true;
     overlay.open = true;
     this.syncEscapeTargets();
     this.startSimTimer();
@@ -1648,6 +1663,8 @@ export class AppRoot {
     pre.textContent = formatOpReport(result);
     reportSection.append(reportHeading, pre);
     body.append(reportSection);
+    // 2026-12-12: success → „Copy result" (copies the report text).
+    if (this.simCopyEl !== null) this.simCopyEl.hidden = false;
   }
 
   /**
@@ -1668,6 +1685,8 @@ export class AppRoot {
       body.innerHTML = '';
       this.appendSimWarnings(body, result.warnings);
     }
+    // 2026-12-12: success → „Copy result" (copies the waveforms as CSV).
+    if (this.simCopyEl !== null) this.simCopyEl.hidden = false;
     this.openPlotPane();
   }
 
@@ -1734,6 +1753,30 @@ export class AppRoot {
   };
 
   /**
+   * Delegated click on a plot legend entry (2026-12-12, user request;
+   * docs „Plot pane (Task 48)"): removes that curve — the same toggle
+   * as a re-click on the net in the schematic. Clicks elsewhere in
+   * the plot SVG do nothing. Same duck-typed cast as the hit-layer
+   * handler (`instanceof Element` is unavailable in the spec
+   * mock-doc environment).
+   */
+  private onPlotLegendClick = (ev: Event): void => {
+    const target = ev.target as Element | null;
+    const entry = target?.closest?.('[data-legend-entry]');
+    if (entry === null || entry === undefined) return;
+    const curveName = entry.getAttribute('data-curve');
+    if (curveName === null || curveName === undefined || curveName === '')
+      return;
+    // The selection stores net names; the waveform name is `v(<net>)`.
+    const idx = this.plotSelection.findIndex(
+      (net) => `v(${net})` === curveName
+    );
+    if (idx < 0) return;
+    this.plotSelection.splice(idx, 1);
+    this.renderPlotPane();
+  };
+
+  /**
    * Resolves after the browser had the chance to paint (double
    * `requestAnimationFrame`), with a `setTimeout(0)` fallback so the
    * promise always resolves — including in jsdom/spec runs without rAF.
@@ -1764,6 +1807,8 @@ export class AppRoot {
     error.setAttribute('data-sim-error', '');
     error.textContent = message;
     body.append(error);
+    // 2026-12-12: no result → no copy button (stale result hidden).
+    if (this.simCopyEl !== null) this.simCopyEl.hidden = true;
   }
 
   /**
@@ -1792,7 +1837,70 @@ export class AppRoot {
     }
     error.append(heading, list);
     body.append(error);
+    // 2026-12-12: no result → no copy button (stale result hidden).
+    if (this.simCopyEl !== null) this.simCopyEl.hidden = true;
   }
+  /**
+   * „Copy result" (2026-12-12, user request; docs „Behavior of
+   * `<app-root>`" → „Copy result button"): copies the finished run's
+   * result to the clipboard — `.op`: the operating-point report text;
+   * `.tran`: all waveforms as CSV (`formatTranCsv`). Feedback: the
+   * button label switches to „Kopiert"/„Copied" (`simCopied`) for 1.5 s.
+   */
+  private onSimCopy = (): void => {
+    const result = this.simResult;
+    const button = this.simCopyEl;
+    if (result === null || button === null) return;
+    const text = this.tranResultAvailable
+      ? formatTranCsv(result)
+      : formatOpReport(result);
+    void this.writeClipboard(text).then((ok: boolean): void => {
+      if (!ok || button !== this.simCopyEl) return;
+      if (this.simCopyRestoreHandle !== null) {
+        window.clearTimeout(this.simCopyRestoreHandle);
+      }
+      const original = button.textContent ?? this.tr('simCopyResult');
+      button.textContent = this.tr('simCopied');
+      this.simCopyRestoreHandle = window.setTimeout(() => {
+        this.simCopyRestoreHandle = null;
+        if (button === this.simCopyEl) button.textContent = original;
+      }, 1500);
+    });
+  };
+
+  /**
+   * Clipboard write with fallback (2026-12-12): Web Clipboard API first;
+   * on rejection/absence (permissions, non-secure context) a temporary
+   * textarea + `execCommand('copy')`. Resolves `false` when neither
+   * works (no feedback then).
+   */
+  private async writeClipboard(text: string): Promise<boolean> {
+    const clip = navigator.clipboard;
+    if (clip !== undefined && typeof clip.writeText === 'function') {
+      try {
+        await clip.writeText(text);
+        return true;
+      } catch {
+        // Fall through to the legacy path.
+      }
+    }
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.append(area);
+    area.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    area.remove();
+    return ok;
+  }
+
   /** "Close" (simulation dialog, ✕ + footer "OK"). */
   private onSimClose = (): void => {
     this.closeSim();
@@ -3071,6 +3179,17 @@ export class AppRoot {
         >
             <div class="sim-body" data-sim-body></div>
             <div class="sim-footer" slot="footer">
+              {/* 2026-12-12: „Copy result" (user request; docs „Copy
+                  result button") — shown on success only. */}
+              <ws-button
+                class="sim-copy"
+                data-sim-copy
+                data-i18n="simCopyResult"
+                hidden
+                onClick={this.onSimCopy}
+              >
+                {this.tr('simCopyResult')}
+              </ws-button>
               <ws-button
                 class="sim-close"
                 data-sim-ok

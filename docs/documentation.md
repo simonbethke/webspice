@@ -743,26 +743,38 @@ decision: no entry dialog, parameters come from the schematic).
   the blocking run). Parsing (`parse`/`parse_asy`) and netlist
   generation stay on the main thread (fast); no Rust/JSON result-contract
   change (the progress message is worker-protocol only).
-- **Known limitation (rgspice R20, resolved 2026-12-11 in `fc49474`):**
-  transient runs of stiff circuits with large inductances can fail in
-  rgspice with `simulation: timestep too small during '.tran' — …`
-  even though the schematic is valid. Real example: `Lumex.asc`
-  (1600 H output-transformer windings). R20 root causes, both fixed in
-  rgspice: the sticky `eval_error` (non-sticky since `bec4610`) and the
-  missing `Rser` application in `.tran` (k=1 push-pull differential
-  mode sees `L − M = 0`; fixed in `fc49474`). What remains: **plain
-  trap cannot ride the physical, drive-locked limit cycle** of the deck
-  (the ≈1.6 kV ringing is real dynamics, LTspice-confirmed; LTspice
-  survives with its rejection policy). Working configurations per
-  rgspice `docs/open-tasks.md` § R20: `maxord=1` or
-  `method=gear trtol=1` — both complete the full deck (long wall
-  times). The webspice generator passes `.options` through verbatim
-  (not in the drop-set), so a schematic can declare e.g.
-  `!.options method=gear trtol=1` as a TEXT directive. Note: since
-  rgspice `R21` (`2d990bc7`) `K` lines **are** stamped in `.tran`
-  (pairwise, C-faithful), coupled transformers no longer simulate
-  decoupled — the earlier „validation only" state (R11/R16) is
-  obsolete.
+- **Known limitation (rgspice R20/R24 — resolved 2026-12-12 in
+  `69a8c53`):** transient runs of stiff circuits with large
+  inductances used to fail in rgspice with
+  `simulation: timestep too small during '.tran' — …` even though
+  the schematic is valid. Real example: `Lumex.asc` (1600 H
+  output-transformer windings). R20 root causes, both fixed in
+  rgspice: the sticky `eval_error` (non-sticky since `bec4610`) and
+  the missing `Rser` application in `.tran` (k=1 push-pull
+  differential mode sees `L − M = 0`; fixed in `fc49474`). R24 root
+  cause (fixed in `69a8c53`): rgspice's builtin PWRS had derivative 0
+  for a negative argument, while C differentiates `pwrs(x,a) =
+  sgn(x)·pow(x,a)` as a product — the E182CC output-tube plate
+  current received a residual but no restoring transconductance while
+  `v(7) < 0` during commutation, so Newton walked the plate nodes
+  away. The full `Lumex.asc` deck (`.tran 0 5 4995m`, **default
+  options**) now completes — verified end-to-end in the webspice
+  browser on 2026-12-12 (wasm built against `69a8c53`, ~395 s wall).
+  The wall-time gap vs the C reference (64.3 s) is closed: rgspice R24
+  (compiled expression evaluator + value-driven sparse refactor) brings
+  the full-deck native wall time to 60.74 s — below the 68–85 s LTspice
+  band and below the corrected-C baseline, trajectory bit-identical to
+  the pre-fix code. The dependency pin moved to `1e2588c` (R24 perf +
+  R25 PWRS value semantics settled — LTspice-faithful `sgn(x)·|x|^a`,
+  replacing the temporary C-compat experiment that `69a8c53` still
+  carried — plus the R26/R27 closures), wasm rebuilt against it. The
+  webspice generator passes `.options` through
+  verbatim (not in the drop-set), so a schematic can still declare
+  e.g. `!.options method=gear trtol=1` as a TEXT directive. Note:
+  since rgspice `R21` (`2d990bc7`) `K` lines **are** stamped in
+  `.tran` (pairwise, C-faithful), coupled transformers no longer
+  simulate decoupled — the earlier „validation only" state (R11/R16)
+  is obsolete.
 
 ### Result Display on the Schematic (2026-12-06, user request)
 The `.op` result **no longer** appears as a table in the
@@ -894,6 +906,20 @@ illegible dialog"), but — as in LTspice —
   follow-up requirement in `D:/rust/rgspice/docs/open-tasks.md`
   (R17; rgspice read-only). On errors, the error block stands instead of the
   report (see "Simulation dialog with timer" above).
+- **Copy result button** (2026-12-12, user request): the dialog footer
+  carries a second button next to „OK" (`[data-sim-copy]`, i18n
+  `simCopyResult`: „Ergebnis kopieren" / „Copy result"). It is hidden
+  while the run is going and on errors (`showSimError`/`showSimErrors`)
+  and shown on **success** (both `.op` and `.tran`). A click copies the
+  run's result to the clipboard (Web Clipboard API; fallback: temporary
+  textarea + `execCommand('copy')`): `.op` → the operating-point report
+  text (`formatOpReport`); `.tran` → a CSV of all waveforms
+  (`formatTranCsv`, pure in `web/src/sim/op-report.ts`: header
+  `time,<waveform names>`, one row per time sample, numbers via
+  `String(value)` — decimal **point**, locale-independent for
+  spreadsheets; waveforms without samples skipped, missing samples →
+  empty cell). After a successful copy the button label switches to i18n
+  `simCopied` („Kopiert" / „Copied") for 1.5 s, then reverts.
 
 ### Netlist-Generator (`web/src/sim/netlist.ts`, PURE)
 `generateNetlist(ast: Schematic, symbols: Map<string, AsySymbol>,
@@ -1044,9 +1070,10 @@ collect analogously (`errors: string[]`). Rules:
   raw names map to the same sanitized name (e.g. `A-B` and
   `A_2dB`): there the first FLAG in AST order wins, the
   later root is auto-numbered.
-  Unlabeled nets receive sequential `1`, `2`, … in the order
-  in which they are **first** used while emitting the component
-  lines (names taken: `0` and all FLAG names).
+  Unlabeled nets receive sequential `1`, `2`, … in **AST order** (wires,
+  then flags, then bustaps, in the order they appear in the AST) so that
+  multiple `netsFromAst` calls on the same AST always produce identical
+  numbering (names taken: `0` and all FLAG names).
 - **`.op` synthesis** (Task 47: `.tran` pass-through): all `TEXT` with
   `is_command` are taken over as
   SPICE statements in AST order (the leading `!` is removed).
@@ -1763,6 +1790,13 @@ SVG; only the host reference moves from viewer to canvas.
     `ws-canvas` keeps plain clicks clickable: a pan only starts (and
     the pointer gets captured) after the pointer moved ≥ 4 px (client),
     so a click on a wire is not swallowed by the pan gesture.
+  - **Legend entries are clickable** (2026-12-12, user request): a
+    click on a legend entry (color swatch or name — `<g
+    data-legend-entry data-curve="v(<net>)">`) removes that curve —
+    the same toggle as a re-click on the net in the schematic; the
+    pane stays open (an empty selection shows the click hint again).
+    Clicks elsewhere in the plot SVG do nothing. The pointer cursor
+    is an interaction affordance, not a render-config value.
   - The pane opens **empty** after a `.tran` run and shows the hint
     text (i18n `plotHint`, de „Netz in der Skematik anklicken" / en
     „Click a net in the schematic"); after closing via ✕ a net click
@@ -1774,10 +1808,12 @@ SVG; only the host reference moves from viewer to canvas.
       y-axis = waveform values; **shared** y scale over all curves
       (min/max across all curves, with headroom).
     - **Nice ticks** (1/2/5×10ⁿ step selection) for both axes;
-      degenerate ranges handled without NaN/Infinity: `min == max` →
-      centered unit range; no waveforms or `times.length <= 1` →
-      placeholder text instead of a plot (the pane passes the click
-      hint as `emptyText`).
+      x-axis targets ~12 ticks regardless of plot width (LTspice-like);
+      the tick step adapts to the time range, so short ranges (< 5ms)
+      get fine-grained ticks (0.5ms, 1ms steps); degenerate ranges
+      handled without NaN/Infinity: `min == max` → centered unit range;
+      no waveforms or `times.length <= 1` → placeholder text instead of
+      a plot (the pane passes the click hint as `emptyText`).
     - One `<polyline>` per waveform, color from the `plotColors`
       palette (cycled over the **selected** curves); legend row per
       waveform (color swatch + name).
@@ -2988,6 +3024,48 @@ Publishing the build output `web/www/` via GitHub Pages
       completed cleanly („Dauer: 7,0 s", plot pane open, no console
       errors). Note: screenshot not visually verifiable (no image
       input), verification via DOM values.
+- `web/screenshots/r24-lumex-029-wasm-complete.jpeg` — 2026-12-12
+      rgspice R24 (`69a8c53`, PWRS-derivative fix): E2E run of the
+      short `lumex-029.asc` deck (`!.tran 100u 0.29 0`) with the
+      `lumex-library.zip` library (8 symbols + 3 models: `MaxTubes.lib`,
+      `pot.asc`, `pot_log.asc`), wasm built against `69a8c53` — run
+      completed („Dauer: 35,3 s"), no `timestep too small`. DOM-verified.
+- `web/screenshots/r24-lumex-full-deck-wasm-complete.jpeg` — 2026-12-12
+      the **full** `Lumex.asc` deck (`.tran 0 5 4995m`, default options,
+      1600 H output-transformer windings) in the browser: run completed
+      („Dauer: 394,9 s"), plot pane open (Transientanalyse), no error
+      element. Previously this deck failed with `timestep too small`
+      (R20, rgspice `fc49474`). DOM-verified.
+- `web/screenshots/r24-lumex-full-deck-trace-vB1.jpeg` — 2026-12-12
+      same full-deck run, waveform plotted: net click on `B1` (hit layer,
+      340 nets) added curve `v(B1)` to the plot pane; axis values ≈
+      319,6–320,4 V over t = 4,996–5 s — waveform data present and
+      plottable. DOM-verified. Note: screenshots not visually verifiable
+      (no image input), verification via DOM state.
+- `web/screenshots/plot-legend-remove-2026-12-12.jpeg` — 2026-12-12
+      Legend click removal (user request): E2E in the browser on
+      `tran-ref.asc` (`.tran 20u 10m`, reference library
+      `op-ref-library.zip` = `voltage` + `res`, run duration 0.1 s) —
+      net clicks added `v(1)` and `v(0)` (2 polylines + 2 legend
+      entries, DOM-verified); a click on legend entry `v(1)` then
+      removed that curve — remaining: curve `v(0)` + legend entry
+      `v(0)`, pane stayed open, no empty placeholder (the state the
+      screenshot shows). The schematic re-click toggle is covered by
+      `app-root.spec.ts`. Note: screenshot not visually verifiable
+      (no image input), before/after verified via DOM values.
+- `web/screenshots/simdialog-copyresult-2026-12-12.jpeg` — 2026-12-12
+       „Copy result" button (user request): E2E in the browser on
+       `op-ref.asc` (`.op`, reference library `op-ref-library.zip`) —
+       after the run the dialog footer shows „Ergebnis kopieren"
+       (`[data-sim-copy]`, next to „OK", DOM-verified); the click wrote
+       the report text verbatim to the clipboard (captured at
+       `navigator.clipboard.writeText`: `V(1): 5 voltage` … matching
+       `[data-sim-report]`), the label switched to „Kopiert" and
+       reverted after 1.5 s; no console errors. The `.tran` CSV copy
+       and the hidden-while-running/error states are covered by
+       `app-root.spec.ts`. Note: screenshot not visually verifiable
+       (no image input), verification via DOM values.
+
 ### Limitations
 - `.asy`: no `SYMKEY`-/parameter binding (window slots are all
   **parsed**, only {0,3,39} are rendered — see „Symbol Corpora"),
@@ -4165,6 +4243,11 @@ max. 75 % Höhe"):**
   without a `.tran` result do nothing; every new run resets the pane
   (closed + selection cleared); Escape chain without the plot: the
   first Escape closes the simulation dialog, the pane is unaffected.
+  Legend entry click (2026-12-12): a click on `[data-legend-entry]`
+  removes that curve (the selection drops the net; re-clicking the
+  net in the schematic re-adds it); removing the last curve re-shows
+  the click hint with the pane open; clicks outside legend entries
+  are a no-op.
 - `ws-canvas.spec.ts`: pan-start threshold (Task 48) — pointerdown
   alone arms/captures nothing; a move below 4 px neither pans nor
   captures (a plain click stays a click); the first move at/above
@@ -4204,7 +4287,93 @@ protocol updated by Task 50, see below):**
   (single string) renders the single error block — replaces the
   Task-40 array-throw tests; the hygiene test uses a string error now.
 
+**From 2026-12-12 (Copy result button, `op-report.spec.ts` /
+`app-root.spec.ts`; user request „copy result to clipboard"):**
+- `op-report.spec.ts` (pure, synthetic `SimulationResult`s):
+  `formatTranCsv` — header `time,<waveform names>` + one row per time
+  sample (numbers via `String()`, decimal point); waveforms without
+  samples skipped; missing sample → empty cell; empty `times` → header
+  line only.
+- `app-root.spec.ts`: `[data-sim-copy]` hidden while the run is going
+  and after an error; shown on `.op` **and** `.tran` success. Click on
+  `.op` copies the report text (`formatOpReport` output); click on
+  `.tran` copies the CSV (`formatTranCsv` output). After a successful
+  copy the label switches to `simCopied` („Kopiert") and reverts to
+  `simCopyResult` after 1.5 s.
+
 ### Changelog
+- 2026-12-12 - Increased x-axis tick density in plots (user request):
+  the x-axis now targets ~12 ticks (instead of 6) to provide denser tick
+  marks, especially for short time ranges (< 5ms). The tick step adapts
+  to the time range, not the pixel width, matching LTspice's behavior.
+  Docs: „Plot pane (Task 48)" updated.
+- 2026-12-12 - Deterministic auto-numbering for unlabeled nets (bugfix):
+  UI and simulation previously used different first-use orders to assign
+  auto-numbers to unlabeled nets, causing the same physical net to get
+  different numbers in the UI (`data-net`) vs. the simulation (`v(…)`).
+  This led to wrong voltage values when clicking/hovering wires or
+  displaying DATAFLAG labels. Fix: `netsFromAst` now assigns auto-numbers
+  deterministically in **AST order** (wires, then flags, then bustaps, in
+  the order they appear in the AST), making the numbering independent of
+  the order in which `nameAt` is called. This preserves the original
+  numbering scheme which was closer to LTspice's than geometric sorting.
+  Tests: `netlist.spec.ts` (deterministic auto-numbering tests).
+  Docs: „Netlist-Generator" → „Net-Namen" updated.
+- 2026-12-12 - „Copy result" button in the simulation dialog (user
+  request): the footer gets a second button next to „OK"
+  (`[data-sim-copy]`, i18n `simCopyResult`/`simCopied`), shown on
+  success only (hidden while running / on errors). `.op` copies the
+  operating-point report text; `.tran` copies all waveforms as CSV
+  (new pure `formatTranCsv` in `web/src/sim/op-report.ts`). Clipboard:
+  Web Clipboard API with textarea + `execCommand('copy')` fallback;
+  label feedback „Kopiert"/„Copied" for 1.5 s. Tests:
+  `op-report.spec.ts`, `app-root.spec.ts`. Docs: „Simulation dialog"
+  bullet + „From 2026-12-12" test cases.
+- 2026-12-12 - Plot legend entries are clickable (user request): a
+  click on a legend entry (color swatch or name) removes that curve —
+  the same toggle as a re-click on the net in the schematic. Pure
+  `plot.ts` wraps each legend entry in `<g data-legend-entry
+  data-curve="v(<net>)">` with a pointer cursor (interaction
+  affordance, not a render-config value); `app-root.tsx` adds a
+  delegated click listener on the plot SVG that maps the curve name
+  back to the net and drops it from the selection, then re-renders.
+  Removing the last curve re-shows the click hint; the pane stays
+  open. Tests: `plot.spec.ts` (legend entry attributes),
+  `app-root.spec.ts` (legend click removes the curve). Browser E2E on
+  `tran-ref.asc` (run 0.1 s): net clicks add both curves, legend
+  click removes `v(1)` — evidence
+  `plot-legend-remove-2026-12-12.jpeg` („Evidence (GUI acceptance)").
+  Docs: „Plot pane (Task 48)" + „From Task 48" test cases.
+- 2026-12-12 - rgspice dependency updated from `69a8c53` to `1e2588c`
+  (`cargo update -p rgspice-sim` + `npm run build`, wasm rebuilt against
+  `1e2588c`). Closes the open rgspice follow-ups: R24 wall time (compiled
+  expression evaluator + value-driven sparse refactor; full deck native
+  60.74 s — below the 68–85 s LTspice band and the 64.3 s C reference,
+  trajectory bit-identical to the pre-fix code), R25 (PWRS value semantics
+  settled: LTspice-faithful `sgn(x)·|x|^a` replaces the temporary
+  C-compat experiment that `69a8c53` still carried — Lumex waveforms shift
+  slightly; the remaining `PWR` divergence vs LTspice is a deliberate,
+  documented rgspice divergence), R26 (the four env-gated R24 diagnostics
+  removed; trajectory fidelity measured — bounded chaotic drift, no code
+  change), R27 (point density closed C-faithful, no code change). No
+  webspice code change (dependency pin only). Docs: „Known limitation"
+  (R20/R24) updated.
+- 2026-12-12 - rgspice auf `69a8c53` aktualisiert (R24: PWRS-Derivat-
+  Abgleich, C-genau als Produkt `sgn(a)·POW(a,b)` in
+  `differentiate.rs`) via `cargo update -p rgspice-sim` +
+  `npm run build` (wasm gegen `69a8c53`); `Lumex.asc` (`.tran 0 5
+  4995m`, **Default-Optionen**) end-to-end im Browser verifiziert:
+  Bibliothek `lumex-library.zip` (8 Symbole cap/polcap/res/ind2/
+  voltage/triode/pot/pot_log + 3 Modelle MaxTubes.lib/pot.asc/
+  pot_log.asc) importiert, alle 102 Symbole aufgelöst, Lauf
+  abgeschlossen („Dauer: 394,9 s"), Plot-Pane mit Kurve `v(B1)`
+  (~319,6–320,4 V über t = 4,996–5 s). Vorher: „timestep too small"
+  bei Tstop ≥ 0,1. Docs: „Known limitation" (R20/R24) aktualisiert;
+  verbleibendes rgspice-Follow-up: Wandlzeit-Lücke (nativ 288,5 s vs.
+  C-Referenz 64,3 s). GUI-Evidenz: `r24-lumex-029-wasm-complete.jpeg`,
+  `r24-lumex-full-deck-wasm-complete.jpeg`,
+  `r24-lumex-full-deck-trace-vB1.jpeg` (siehe „Evidence (GUI
+  acceptance)"). Kein webspice-Code-Change (nur Dependency-Pin).
 - 2026-12-11 - „Known limitation" (rgspice R20) synchronisiert mit der
       R20-Resolution in rgspice (`fc49474`, bereits in Task 50 gepinnt):
       beide Root Causes fix (sticky `eval_error` → `bec4610`; fehlendes

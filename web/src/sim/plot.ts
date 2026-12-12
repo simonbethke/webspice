@@ -126,10 +126,15 @@ export function buildPlotModel(result: SimulationResult, config: RenderConfig): 
     yMax += pad;
   }
 
+  // Tick density: target ~10-12 ticks regardless of plot width (LTspice-like).
+  // The tick STEP adapts to the time range, not the pixel width.
+  // For short ranges (< 5ms), this gives fine-grained ticks (0.5ms, 1ms steps).
+  const targetTickCount = 12;
+  
   return {
     drawn: true,
     times,
-    xTicks: niceTicks(xMin, xMax),
+    xTicks: niceTicks(xMin, xMax, targetTickCount),
     yTicks: niceTicks(yMin, yMax),
     xMin,
     xMax,
@@ -347,6 +352,11 @@ export function renderPlot(
   host.appendChild(curveGroup);
 
   // --- Legend (top row: color swatch + waveform name per curve) --------------
+  // Each entry is a clickable `<g data-legend-entry data-curve>` (user
+  // request 2026-12-12): the caller removes the curve on a click
+  // (delegated listener in the app root; docs „Plot pane"). The
+  // pointer cursor is an interaction affordance, not a render-config
+  // value (docs „Render configuration").
   const legend = el('g', { 'data-plot-legend': '' });
   let lx = margins.left;
   const swatch = Math.max(8, fontSize * 0.8);
@@ -354,7 +364,12 @@ export function renderPlot(
   for (const curve of model.curves) {
     const textWidth = curve.name.length * charWidth + 8;
     if (lx + swatch + 4 + textWidth > width - margins.right) break; // overflow → clipped
-    legend.appendChild(
+    const entry = el('g', {
+      'data-legend-entry': '',
+      'data-curve': curve.name,
+      style: 'cursor: pointer',
+    });
+    entry.appendChild(
       el('rect', {
         x: String(lx),
         y: String(margins.top - fontSize - 10 + fontSize / 4),
@@ -371,7 +386,8 @@ export function renderPlot(
       'font-family': config.fontFamily,
     });
     text.textContent = curve.name;
-    legend.appendChild(text);
+    entry.appendChild(text);
+    legend.appendChild(entry);
     lx += swatch + 4 + textWidth + 12;
   }
   host.appendChild(legend);

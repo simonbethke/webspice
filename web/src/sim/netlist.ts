@@ -325,16 +325,67 @@ export function netsFromAst(ast: Schematic): Nets {
     flagNames.push(sanitized);
   }
 
-  // --- Auto numbers for unlabeled nets ----------------------------------
+  // --- Deterministic auto numbers for unlabeled nets --------------------
+  // Collect all roots that have points (from wires, flags, bustaps)
+  // and assign numbers in AST order (not geometric order) to match
+  // the old UI numbering which was closer to LTspice's scheme.
+  const rootOrder: string[] = [];
+  const seenRoots = new Set<string>();
+  
+  // Process wires in AST order
+  for (const w of ast.wires) {
+    const root1 = uf.find(pointKey(w.x1, w.y1));
+    const root2 = uf.find(pointKey(w.x2, w.y2));
+    if (!seenRoots.has(root1)) {
+      seenRoots.add(root1);
+      rootOrder.push(root1);
+    }
+    if (!seenRoots.has(root2)) {
+      seenRoots.add(root2);
+      rootOrder.push(root2);
+    }
+  }
+  
+  // Process flags in AST order
+  for (const f of ast.flags) {
+    const root = uf.find(pointKey(f.x, f.y));
+    if (!seenRoots.has(root)) {
+      seenRoots.add(root);
+      rootOrder.push(root);
+    }
+  }
+  
+  // Process bustaps in AST order
+  for (const b of ast.bustaps) {
+    const root = uf.find(pointKey(b.x, b.y));
+    if (!seenRoots.has(root)) {
+      seenRoots.add(root);
+      rootOrder.push(root);
+    }
+  }
+
+  // Assign numbers in AST order
   const used = new Set<string>(nameToRoot.keys());
   used.add('0');
   let next = 1;
   const auto = new Map<string, string>();
+  for (const root of rootOrder) {
+    // Skip roots that already have a name from flags
+    if (rootToName.has(root)) continue;
+    
+    while (used.has(String(next))) next += 1;
+    const num = String(next);
+    used.add(num);
+    auto.set(root, num);
+  }
+
+  // Fallback for nets without points (isolated pins) - use lazy numbering
   const nameFor = (root: string): string => {
     const named = rootToName.get(root);
     if (named !== undefined) return named;
     const cached = auto.get(root);
     if (cached !== undefined) return cached;
+    // Fallback: isolated pin net, use lazy numbering
     while (used.has(String(next))) next += 1;
     const num = String(next);
     used.add(num);
