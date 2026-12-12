@@ -49,7 +49,7 @@
 import { deflateRawSync } from 'zlib';
 import { newSpecPage, SpecPage } from '@stencil/core/testing';
 import { AsySymbol, Schematic } from '../../../types/ast';
-import { SimProgress } from '../../../types/sim';
+import { SimJob, SimProgress } from '../../../types/sim';
 import {
   LibraryMeta,
   StoredSymbol,
@@ -61,6 +61,7 @@ import { AppRoot } from './app-root';
 import { WsButton } from '../ws-button/ws-button';
 import { WsCanvas } from '../ws-canvas/ws-canvas';
 import { WsDialog } from '../ws-dialog/ws-dialog';
+import { TaskbarJob, WsTaskbar } from '../ws-taskbar/ws-taskbar';
 import { WsToolbar } from '../ws-toolbar/ws-toolbar';
 
 /** State + private handlers of <app-root> (private, typed here). */
@@ -98,7 +99,7 @@ function canvasShadowOf(page: SpecPage): ShadowRoot {
 
 async function page(): Promise<SpecPage> {
   return newSpecPage({
-    components: [AppRoot, WsButton, WsCanvas, WsDialog, WsToolbar],
+    components: [AppRoot, WsButton, WsCanvas, WsDialog, WsTaskbar, WsToolbar],
     html: `<app-root></app-root>`,
   });
 }
@@ -599,11 +600,13 @@ function splashOf(p: SpecPage): OverlayEl {
   return shadowOf(p).querySelector<OverlayEl>('[data-splash]')!;
 }
 
-/** „Bibliothek einrichten" (Splash, Task 25, `[data-splash-setup]`). */
-function setupBtnOf(p: SpecPage): HTMLButtonElement {
-  const el = splashOf(p).querySelector<HTMLButtonElement>('[data-splash-setup]');
+/** Splash footer primary „Schematic öffnen" (Task 54: `.splash-primary`,
+ *  footer right; hidden while no library is loaded — the former setup
+ *  button `[data-splash-setup]` is gone entirely). */
+function splashPrimaryOf(p: SpecPage): HTMLElement {
+  const el = splashOf(p).querySelector<HTMLElement>('.splash-primary');
   if (el === null) {
-    throw new Error('"Set up library" button (`data-splash-setup`) not found');
+    throw new Error('splash primary (`.splash-primary`) not found');
   }
   return el;
 }
@@ -811,9 +814,10 @@ describe('<app-root> Task 25: start experience (Splash + Setup Wizard + No-File)
       expect(hero.hidden).toBe(false);
       expect(hero.querySelector('.splash-hero-img')?.getAttribute('src')).toBe('splash/splash.png');
     }
-    // Primary CTA + setup button (empty DB → visible) + "Later" (footer).
-    expect(buttonIn(splash, 'Schematic öffnen').tagName.toLowerCase()).toBe('ws-button');
-    expect(setupBtnOf(p).hidden).toBe(false);
+    // Task 54 (no library): neither the footer primary „Schematic
+    // öffnen" (hidden) nor a setup button appears — only „Später".
+    expect(splash.querySelector('[data-splash-setup]')).toBeNull();
+    expect(splashPrimaryOf(p).hidden).toBe(true);
     expect(buttonIn(splash, 'Später')).toBeInstanceOf(HTMLButtonElement);
     expect(statusOf(p).hidden).toBe(false);
     expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
@@ -955,13 +959,15 @@ describe('<app-root> Task 25: start experience (Splash + Setup Wizard + No-File)
     expect(wizardOf(p).open).toBe(true);
     expect(step3.hidden).toBe(false);
     // „Fertig" closes **only** the wizard (splash stays visible);
-    // watermark stays away (splash still open); „Bibliothek einrichten"
-    // is hidden (`syncSetupButton`, `libraryMeta !== null`).
+    // watermark stays away (splash still open); the splash footer's
+    // „Schematic öffnen" becomes visible (`syncSplashOpen`,
+    // `libraryMeta !== null`; Task 54 — the setup button is gone).
     if (fertig !== null) fertig.click();
     await flush();
     expect(wizardOf(p).open).toBe(false);
     expect(splashOf(p).open).toBe(true);
-    expect(setupBtnOf(p).hidden).toBe(true);
+    expect(splashOf(p).querySelector('[data-splash-setup]')).toBeNull();
+    expect(splashPrimaryOf(p).hidden).toBe(false);
     expect(noFileOf(p).hidden).toBe(true);
     expect(statusOf(p).textContent).toBe('Bibliothek: mylib · 2 Symbole');
     const load = await loadLibrary();
@@ -1153,12 +1159,15 @@ describe('<app-root> Task 25: start experience (Splash + Setup Wizard + No-File)
     await flush(1500);
     expect(splashOf(p).open).toBe(true);
     expect(wizardOf(p).open).toBe(true);
-    // „Fertig" closes **only** the wizard (splash stays visible).
+    // „Fertig" closes **only** the wizard (splash stays visible); the
+    // splash footer's „Schematic öffnen" becomes visible (`syncSplashOpen`,
+    // Task 54 — the setup button is gone).
     if (fertig !== null) fertig.click();
     await flush();
     expect(wizardOf(p).open).toBe(false);
     expect(splashOf(p).open).toBe(true);
-    expect(setupBtnOf(p).hidden).toBe(true);
+    expect(splashOf(p).querySelector('[data-splash-setup]')).toBeNull();
+    expect(splashPrimaryOf(p).hidden).toBe(false);
     expect(noFileOf(p).hidden).toBe(true);
     expect(statusOf(p).textContent).toBe('Bibliothek: mylib.zip · 2 Symbole');
     const load = await loadLibrary();
@@ -1175,7 +1184,7 @@ describe('<app-root> Task 25: start experience (Splash + Setup Wizard + No-File)
   });
 
   it('pre-populated library DB (`meta` + symbols) → Splash **visible** (new trigger, Task 25); ' +
-     'Wizard hidden, "Set up library" hidden (test (f))', async () => {
+     'Wizard hidden, footer primary „Schematic öffnen" visible (test (f))', async () => {
     await mergeLibrary(
       [ storedEntry('diode', 'korpus', 1), storedEntry('cap', 'korpus', 1) ],
       [],
@@ -1185,9 +1194,11 @@ describe('<app-root> Task 25: start experience (Splash + Setup Wizard + No-File)
     await flush();
     // Task 25: The splash always shows on start — even with a library.
     expect(splashOf(p).open).toBe(true);
-    // With library: no wizard, no setup button on the splash.
+    // With library: no wizard; the setup button is gone entirely
+    // (Task 54) and the footer primary is visible (`syncSplashOpen`).
     expect(wizardOf(p).open).toBe(false);
-    expect(setupBtnOf(p).hidden).toBe(true);
+    expect(splashOf(p).querySelector('[data-splash-setup]')).toBeNull();
+    expect(splashPrimaryOf(p).hidden).toBe(false);
     // Status shows the library; no errors; watermark off (no ast, but
     // start experience still open → showNoFile-Guard).
     expect(statusOf(p).textContent).toBe('Bibliothek: korpus · 2 Symbole');
@@ -1202,9 +1213,9 @@ describe('<app-root> Task 25: start experience (Splash + Setup Wizard + No-File)
     // `currentPicker === null` → shim refuses with `AbortError`.
     const p = await page();
     await flush();
-    // Open wizard → step 1 → step 2.
-    buttonIn(splashOf(p), 'Bibliothek einrichten').click();
-    await flush();
+    // No library → the wizard opens automatically (step 1; Task 54: the
+    // setup button is gone) → step 2.
+    expect(wizardOf(p).open).toBe(true);
     buttonIn(wizardStepOf(p, 1), 'Weiter').click();
     await flush();
     // Cancel directory picker: silent cancel refusal.
@@ -1226,10 +1237,17 @@ describe('<app-root> Task 25: start experience (Splash + Setup Wizard + No-File)
     expect(load.symbols).toEqual([]);
   });
 
-  it('"Open schematic" (splash) clicks the hidden `.asc` input (File→"Open…" path) (test (h))', async () => {
+  it('"Open schematic" (splash footer, visible with a library) clicks the hidden `.asc` input (File→"Open…" path) (test (h))', async () => {
+    // Task 54: the footer primary is visible only with a library → seed one.
+    await mergeLibrary(
+      [storedEntry('diode', 'korpus', 1)],
+      [],
+      metaFor('korpus', 1, 1, 1, 0),
+    );
     const p = await page();
     await flush();
     expect(splashOf(p).open).toBe(true);
+    expect(splashPrimaryOf(p).hidden).toBe(false);
     const input = ascInputOf(p);
     expect(ascInputRef(p)).toBe(input);
     // The splash button may drive the normal File→„Open…" path:
@@ -1241,13 +1259,14 @@ describe('<app-root> Task 25: start experience (Splash + Setup Wizard + No-File)
     spy.mockRestore();
     // The click opens no picker-shim effect (mocked); splash stays open.
     expect(splashOf(p).open).toBe(true);
-    expect(statusOf(p).textContent).toBe('keine Symbol-Bibliothek');
+    expect(statusOf(p).textContent).toBe('Bibliothek: korpus · 1 Symbole');
     expect(errorPanelOf(p).hidden).toBe(true);
   });
 
   it('no auto-reopen: "Later" + "Remove library" (settings) → IDB empty, splash stays hidden; ' +
-     'setup button visible again; watermark stays on (test (i))', async () => {
-    // Preloaded library → splash visible on start, wizard absent, setup hidden.
+     'footer primary hidden again; watermark stays on (test (i))', async () => {
+    // Preloaded library → splash visible on start, wizard absent, footer
+    // primary visible (Task 54: no setup button anymore).
     await mergeLibrary(
       [storedEntry('diode', 'korpus', 1)],
       [],
@@ -1257,7 +1276,7 @@ describe('<app-root> Task 25: start experience (Splash + Setup Wizard + No-File)
     await flush();
     expect(splashOf(p).open).toBe(true);
     expect(wizardOf(p).open).toBe(false);
-    expect(setupBtnOf(p).hidden).toBe(true);
+    expect(splashPrimaryOf(p).hidden).toBe(false);
     // "Later" closes the start experience; ast === null → watermark visible.
     buttonIn(splashOf(p), 'Später').click();
     await flush();
@@ -1271,12 +1290,13 @@ describe('<app-root> Task 25: start experience (Splash + Setup Wizard + No-File)
     expect(settingsOf(p).open).toBe(true);
     buttonIn(settingsOf(p), 'Bibliothek entfernen').click();
     await flush();
-    // IDB is empty, status `Bibliothek entfernt`, setup button visible again.
+    // IDB is empty, status `Bibliothek entfernt`; the splash footer's
+    // primary is hidden again (no library, `syncSplashOpen` — Task 54).
     const load = await loadLibrary();
     expect(load.meta).toBeNull();
     expect(load.symbols).toEqual([]);
     expect(statusOf(p).textContent).toBe('Bibliothek entfernt');
-    expect(setupBtnOf(p).hidden).toBe(false);
+    expect(splashPrimaryOf(p).hidden).toBe(true);
     // No auto-reopen: although the DB is now empty, the splash stays off,
     // the wizard is absent, the watermark stays on, no errors.
     expect(splashOf(p).open).toBe(false);
@@ -1310,21 +1330,24 @@ describe('<app-root> Task 25: start experience (Splash + Setup Wizard + No-File)
     buttonIn(wizardStepOf(p, 1), 'Später').click();
     await flush();
     expect(wizardOf(p).open).toBe(false);
-    // Reopen (splash „Bibliothek einrichten") → step 2 shows only
-    // the placeholder again (openWizard resets the label).
-    setupBtnOf(p).click();
+    // Reopen (Task 54: the setup button is gone — only Settings →
+    // „Verzeichnis…" reopens the wizard, at step 2 with the chosen
+    // source preselected; `openWizard` sets the label fresh).
+    menuTitleOf(p, 'file').click();
     await flush();
-    expect(wizardStepOf(p, 1).hidden).toBe(false);
-    buttonIn(wizardStepOf(p, 1), 'Weiter').click();
+    buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
     await flush();
+    buttonIn(settingsOf(p), 'Verzeichnis…').click();
+    await flush();
+    expect(wizardOf(p).open).toBe(true);
+    expect(wizardStepOf(p, 2).hidden).toBe(false);
     expect(
-      wizardSourceLinesOf(p).every((el) => el.textContent === 'Noch keine Quelle gewählt')
+      wizardSourceLinesOf(p).every((el) => el.textContent === 'Quelle: mylib')
     ).toBe(true);
-    // „Import starten" is disabled again after the reopen
-    // (no source chosen).
+    // „Import starten" is enabled with the preselected source.
     const start = wizardStepOf(p, 2).querySelector<HTMLButtonElement>('[data-wizard-start]');
     expect(start !== null).toBe(true);
-    if (start !== null) expect(start.disabled).toBe(true);
+    if (start !== null) expect(start.disabled).toBe(false);
   });
 
   it('throbber (Task 26 (2), Task 36): `.is-active` exactly at step 3 + running ' +
@@ -3002,10 +3025,10 @@ describe('<app-root> Task 28: dialog header (drag + ✕)', () => {
     x.click();
     await flush();
     expect(overlay.open).toBe(false);
-    // Wizard (no footer "Close" — there are "Later"/"Continue" & co.)
+    // Wizard (no footer "Close" — there are "Later"/"Continue" & co.;
+    // Task 54: no setup button — the wizard opens automatically when no
+    // library exists).
     p = await page();
-    await flush();
-    setupBtnOf(p).click();
     await flush();
     overlay = wizardOf(p);
     header = dialogHeaderOf(overlay);
@@ -3039,12 +3062,11 @@ describe('<app-root> Task 28: dialog header (drag + ✕)', () => {
     buttonIn(infoOf(p), 'Schließen').click();
     await flush();
     expect(infoOf(p).open).toBe(false);
-    // Wizard: ✕ closes only the wizard — the splash stays open (Task 26).
+    // Wizard: ✕ closes only the wizard — the splash stays open (Task 26;
+    // Task 54: the wizard opens automatically when no library exists).
     p = await page();
     await flush();
     expect(splashOf(p).open).toBe(true);
-    setupBtnOf(p).click();
-    await flush();
     expect(wizardOf(p).open).toBe(true);
     closeXOf(wizardOf(p)).click();
     await flush();
@@ -3619,10 +3641,11 @@ describe('<app-root> since Task 31: i18n (German + English)', () => {
 });
 
 /* ------------------------------------------------------------------ *
- * Task 33: Simulation (`.op` analysis via `rgspice`, WASM `simulateOp`)
+ * Task 52: async simulation jobs (job queue + result tabs + error
+ * dialog; replaces the Task 33 simulation-dialog suite)
  * ------------------------------------------------------------------ */
 
-describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () => {
+describe('<app-root> since Task 52: async simulation jobs', () => {
   const prevIndexedDB = (globalThis as unknown as { indexedDB?: unknown }).indexedDB;
 
   /** Library entry with pins + optional `SpiceLine` (keys lowercased). */
@@ -3704,13 +3727,6 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     await flush();
   }
 
-  /** Simulation window (Task 33, `data-sim`). */
-  function simOverlayOf(p: SpecPage): OverlayEl {
-    const overlay = shadowOf(p).querySelector<OverlayEl>('[data-sim]');
-    if (overlay === null) throw new Error('simulation window (`data-sim`) not found');
-    return overlay;
-  }
-
   /** Simulation menu entry (the only `button.menu-item` in the panel). */
   function simEntryOf(p: SpecPage): HTMLButtonElement {
     const btn = menuPanelOf(p, 'simulate').querySelector<HTMLButtonElement>('button.menu-item');
@@ -3718,93 +3734,133 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     return btn;
   }
 
-  /** DATAFLAG label texts of `[data-sim-labels]` (2026-12-06) — inside
-   *  the `<ws-canvas>` viewport `<g>` (Task 45). */
-  function simLabelTextsOf(p: SpecPage): string[] {
-    const group = canvasShadowOf(p).querySelector('[data-sim-labels]');
-    if (group === null) throw new Error('label layer (`[data-sim-labels]`) not found');
-    return Array.from(group.querySelectorAll('text')).map((t) => t.textContent ?? '');
+  /** Job queue state of the viewer (Task 52; private, typed here, no `any`). */
+  interface SimViewer {
+    jobQueue: { jobs: readonly SimJob[] };
+    resultTabs: Array<{ jobId: string }>;
+    activeTab: string;
   }
 
-  /** Hover hint (`[data-sim-hint]`, 2026-12-06). */
-  function simHintOf(p: SpecPage): HTMLElement {
-    const hint = shadowOf(p).querySelector<HTMLElement>('[data-sim-hint]');
-    if (hint === null) throw new Error('hover hint (`[data-sim-hint]`) not found');
-    return hint;
+  /** Viewer with the Task-52 job state (private fields via cast). */
+  function simViewer(p: SpecPage): SimViewer {
+    return p.rootInstance as unknown as SimViewer;
   }
 
-  /** Sim run state inside the dialog (`.sim-run`, 2026-12-07). */
-  function simRunOf(p: SpecPage): HTMLElement | null {
-    return shadowOf(p).querySelector<HTMLElement>('.sim-run');
+  /** Error dialog (Task 52, `[data-sim-error-dialog]`). */
+  function simErrorOf(p: SpecPage): OverlayEl {
+    const overlay = shadowOf(p).querySelector<OverlayEl>('[data-sim-error-dialog]');
+    if (overlay === null) throw new Error('error dialog (`[data-sim-error-dialog]`) not found');
+    return overlay;
   }
 
-  /** Live timer of the run state (`[data-sim-timer]`, 2026-12-07). */
-  function simTimerOf(p: SpecPage): HTMLElement | null {
-    return shadowOf(p).querySelector<HTMLElement>('[data-sim-timer]');
+  /** Completion toast (Task 54, `[data-toast]`). */
+  function toastOf(p: SpecPage): HTMLElement {
+    const el = shadowOf(p).querySelector<HTMLElement>('[data-toast]');
+    if (el === null) throw new Error('toast (`[data-toast]`) not found');
+    return el;
   }
 
-  /** Duration line of the finished run (`[data-sim-duration]`). */
-  function simDurationOf(p: SpecPage): HTMLElement | null {
-    return shadowOf(p).querySelector<HTMLElement>('[data-sim-duration]');
+  /** Tab bar (Task 52, `[data-tab-bar]`). */
+  function tabBarOf(p: SpecPage): HTMLElement {
+    const bar = shadowOf(p).querySelector<HTMLElement>('[data-tab-bar]');
+    if (bar === null) throw new Error('tab bar (`[data-tab-bar]`) not found');
+    return bar;
   }
 
-  /** „OK" footer button of the dialog (`[data-sim-ok]`, 2026-12-07). */
-  function simOkOf(p: SpecPage): HTMLButtonElement {
-    const btn = shadowOf(p).querySelector<HTMLButtonElement>('[data-sim-ok]');
-    if (btn === null) throw new Error('"OK" button (`[data-sim-ok]`) not found');
-    return btn;
+  /** Tab `id` of the tab bar (main tab: `id = 'main'`). */
+  function tabOf(p: SpecPage, id: string): HTMLElement {
+    const tab = tabBarOf(p).querySelector<HTMLElement>(`[data-tab="${id}"]`);
+    if (tab === null) throw new Error(`tab "${id}" not found`);
+    return tab;
   }
 
-  /** „Copy result" footer button (`[data-sim-copy]`, 2026-12-12). */
-  function simCopyOf(p: SpecPage): HTMLButtonElement {
-    const btn = shadowOf(p).querySelector<HTMLButtonElement>('[data-sim-copy]');
-    if (btn === null) throw new Error('"Copy result" button (`[data-sim-copy]`) not found');
-    return btn;
+  /** Result panel of job `jobId` (`[data-result-panel]`, Task 52). */
+  function resultPanelOf(p: SpecPage, jobId: string): HTMLElement {
+    const panel = shadowOf(p).querySelector<HTMLElement>(`[data-result-panel="${jobId}"]`);
+    if (panel === null) throw new Error(`result panel "${jobId}" not found`);
+    return panel;
   }
 
-  /**
-   * Stubs `navigator.clipboard.writeText` (jsdom has no clipboard) and
-   * records the written text. `restore()` removes the stub again.
-   */
-  function stubClipboard(): { text: () => string; restore: () => void } {
-    const written: string[] = [];
-    Object.defineProperty(navigator, 'clipboard', {
-      value: {
-        writeText: (text: string): Promise<void> => {
-          written.push(text);
-          return Promise.resolve();
-        },
-      },
-      configurable: true,
-      writable: true,
-    });
-    return {
-      text: (): string => {
-        if (written.length === 0) throw new Error('clipboard write not called');
-        return written[written.length - 1];
-      },
-      restore: (): void => {
-        Reflect.deleteProperty(navigator, 'clipboard');
-      },
-    };
+  /** The `.canvas` wrapper — hidden while a result tab is active. */
+  function canvasOf(p: SpecPage): HTMLElement {
+    const el = shadowOf(p).querySelector<HTMLElement>('.canvas');
+    if (el === null) throw new Error('`.canvas` not found');
+    return el;
   }
 
-  /** Dispatches a pointer event on the n-th hit target of `[data-sim-hits]`
-   *  (inside the `<ws-canvas>` viewport `<g>`, Task 45). */
-  function hoverSimHit(p: SpecPage, index: number, type: 'pointermove' | 'pointerout'): void {
-    const target = canvasShadowOf(p)
-      .querySelector('[data-sim-hits]')!
-      .querySelectorAll('line, circle')[index];
-    if (target === undefined) throw new Error(`hit target ${index} not found`);
-    target.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 20, clientY: 20 }));
-  }
-
-  /** Start the simulation via the menu (title → entry). */
+  /** Start the simulation via the menu (title → entry). The task bar
+   *  props are set imperatively (`syncTaskbar`) — `waitForChanges`
+   *  drains the Stencil render queue afterwards (plain `flush()` does
+   *  not), like in `loadAst`. */
   async function runSimulation(p: SpecPage): Promise<void> {
     menuTitleOf(p, 'simulate').click();
     await flush();
     simEntryOf(p).click();
     await flush(100);
+    await p.waitForChanges();
+  }
+
+  /** Taskbar host (Task 52, `<ws-taskbar>`; props typed here, no `any`). */
+  interface TaskbarHost {
+    jobs: TaskbarJob[];
+    activeText: string;
+    timerText: string;
+    progress?: number | null;
+    pctText: string;
+    listAria: string;
+    resultText: string;
+  }
+
+  function taskbarOf(p: SpecPage): TaskbarHost & HTMLElement {
+    const el = shadowOf(p).querySelector<HTMLElement>('ws-taskbar');
+    if (el === null) throw new Error('taskbar (`ws-taskbar`) not found');
+    return el as TaskbarHost & HTMLElement;
+  }
+
+  function taskbarShadowOf(p: SpecPage): ShadowRoot {
+    const root = taskbarOf(p).shadowRoot;
+    if (root === null) throw new Error('taskbar shadow root not found');
+    return root;
+  }
+
+  /** `.taskbar` — present only while at least one job exists. */
+  function taskbarBoxOf(p: SpecPage): HTMLElement | null {
+    return taskbarShadowOf(p).querySelector('.taskbar');
+  }
+
+  /** Opens the drop-up list (icon click; the toggle re-renders the bar —
+   *  `waitForChanges` drains the render queue). */
+  async function openTaskList(p: SpecPage): Promise<void> {
+    taskbarShadowOf(p)
+      .querySelector<HTMLButtonElement>('.taskbar-icon')!
+      .click();
+    await flush();
+    await p.waitForChanges();
+  }
+
+  /** Result button of job `jobId` — in the drop-up list (row; Task 54:
+   *  the bar itself carries no result button). */
+  function taskResultOf(p: SpecPage, jobId: string): HTMLButtonElement {
+    const btn = taskbarShadowOf(p).querySelector<HTMLButtonElement>(
+      `.taskbar-row-result[data-job-id="${jobId}"]`
+    );
+    if (btn === null) {
+      throw new Error(`result button for "${jobId}" not found (list)`);
+    }
+    return btn;
+  }
+
+  /** Clicks the result button of a job: opens the drop-up list when it
+   *  is closed (Task 54: the result buttons live only in the rows) and
+   *  lets the app root react (`waitForChanges` drains the render
+   *  queue). */
+  async function clickTaskResult(p: SpecPage, jobId: string): Promise<void> {
+    if (taskbarShadowOf(p).querySelector('.taskbar-list') === null) {
+      await openTaskList(p);
+    }
+    taskResultOf(p, jobId).click();
+    await flush();
+    await p.waitForChanges();
   }
 
   beforeAll((): void => {
@@ -3850,36 +3906,191 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     expect(simEntryOf(p).hasAttribute('disabled')).toBe(false);
   });
 
-  it('reference result (open dialog since 2026-12-07): no `[data-sim-table]`, duration line + "OK" visible; netlist `V1 1 0 5\nR1 1 0 1k\n.op` to rgspice', async () => {
+  it('submit: „Analyse starten" creates a job (netlist + deep-copied snapshot); the task bar shows the running state (busy text + wall clock + indeterminate), then „Fertig" + duration — no result tab opens by itself', async () => {
     await seedReferenceLibrary();
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    simState.hold = { promise, release };
     const p = await page();
     await flush();
     await loadAst(p);
-    await runSimulation(p);
-    const overlay = simOverlayOf(p);
-    // Success keeps the dialog open (2026-12-07, User-Request) — with
-    // the duration line and the „OK" button; no results table.
-    expect(overlay.open).toBe(true);
-    expect(overlay.querySelector('[data-sim-table]')).toBeNull();
-    expect(overlay.querySelector('[data-sim-row]')).toBeNull();
-    expect(simDurationOf(p)?.textContent).toMatch(/^Dauer: \d+,\d s$/);
-    expect(simOkOf(p).hidden).toBe(false);
+    // No job yet → the task bar is hidden.
+    expect(taskbarBoxOf(p)).toBeNull();
+    menuTitleOf(p, 'simulate').click();
+    await flush();
+    simEntryOf(p).click();
+    await flush(50);
+    await p.waitForChanges();
+    // Running state: bar visible, busy text + indeterminate fill (no
+    // inline width); Task 54: NO timer text while running.
+    expect(simViewer(p).jobQueue.jobs[0].status).toBe('running');
+    expect(taskbarBoxOf(p)).not.toBeNull();
+    expect(taskbarOf(p).activeText).toBe('Rechnet …');
+    expect(taskbarOf(p).progress).toBeNull();
+    expect(taskbarOf(p).timerText).toBe('');
+    const fill = taskbarShadowOf(p).querySelector<HTMLElement>(
+      '.taskbar-progress-fill'
+    );
+    expect(fill).not.toBeNull();
+    expect(
+      fill!.classList.contains('taskbar-progress-fill--determinate')
+    ).toBe(false);
+    expect(fill!.style.width).toBe('');
+    // The bar stays timer-free past ~300 ms (no ticking text).
+    await flush(300);
+    expect(taskbarOf(p).timerText).toBe('');
+    expect(taskbarShadowOf(p).querySelector('.taskbar-timer')).toBeNull();
+    release();
+    await flush(100);
+    await p.waitForChanges();
+    // Finished state: „Fertig" + duration slot; the progress track is
+    // hidden (no job running). Task 54: the result button lives in the
+    // drop-up row, not in the bar.
+    expect(simViewer(p).jobQueue.jobs[0].status).toBe('done');
+    expect(taskbarOf(p).activeText).toBe('Fertig');
+    expect(taskbarOf(p).timerText).toMatch(/^Dauer: \d+,\d s$/);
+    expect(taskbarOf(p).progress).toBeUndefined();
+    expect(taskbarShadowOf(p).querySelector('.taskbar-progress')).toBeNull();
+    expect(taskbarShadowOf(p).querySelector('.taskbar-bar-result')).toBeNull();
+    await openTaskList(p);
+    expect(taskResultOf(p, 'job-1')).not.toBeNull();
     // Netlist contract: generator output passed exactly to the run.
     expect(simState.calls).toEqual(['webspice\nV1 1 0 5\nR1 1 0 1k\n.op']);
+    const jobs = simViewer(p).jobQueue.jobs;
+    expect(jobs).toHaveLength(1);
+    const job = jobs[0];
+    expect(job.id).toBe('job-1');
+    expect(typeof job.createdAt).toBe('number');
+    expect(job.netlist).toBe('webspice\nV1 1 0 5\nR1 1 0 1k\n.op');
+    // Snapshot: deep copy of the AST at job time (not the live object).
+    expect(job.snapshot).not.toBe(viewer(p).ast);
+    expect(job.snapshot).toEqual(REFERENCE_AST);
+    expect(job.result).toBeDefined();
+    // No result tab opens by itself — the result button opens it.
+    expect(tabBarOf(p).querySelector('[data-tab="job-1"]')).toBeNull();
+    expect(simViewer(p).activeTab).toBe('main');
   });
 
-  it('success: operating-point report `[data-sim-report]` in the dialog — V/I lines from the result, heading "Operating Point", not red (user request 2026-12-07)', async () => {
+  it('queue (FIFO, serial): a held run keeps the next job `queued` (list shows „Wartend", no result button); the finished job does not block the queue', async () => {
     await seedReferenceLibrary();
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    simState.hold = { promise, release };
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    menuTitleOf(p, 'simulate').click();
+    await flush();
+    simEntryOf(p).click();
+    await flush(50);
+    await p.waitForChanges();
+    // Second submit while the first run is held → queued.
+    menuTitleOf(p, 'simulate').click();
+    await flush();
+    simEntryOf(p).click();
+    await flush(50);
+    await p.waitForChanges();
+    const jobs = simViewer(p).jobQueue.jobs;
+    expect(jobs).toHaveLength(2);
+    expect(jobs[0].status).toBe('running');
+    expect(jobs[1].status).toBe('queued');
+    // List (newest first): job-2 „Wartend" (no result button), job-1
+    // „Rechnet …".
+    await openTaskList(p);
+    const rows = Array.from(
+      taskbarShadowOf(p).querySelectorAll('.taskbar-row')
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0].querySelector('.taskbar-label')?.textContent).toBe(
+      'Auftrag 2'
+    );
+    expect(rows[0].querySelector('.taskbar-status')?.textContent).toBe(
+      'Wartend'
+    );
+    expect(rows[0].querySelector('.taskbar-row-result')).toBeNull();
+    expect(rows[1].querySelector('.taskbar-status')?.textContent).toBe(
+      'Rechnet …'
+    );
+    release();
+    await flush(100);
+    // job-1 done → job-2 starts automatically (the queue pumps on).
+    const finished = simViewer(p).jobQueue.jobs;
+    expect(finished[0].status).toBe('done');
+    expect(finished[1].status).toBe('done');
+    expect(simState.calls).toHaveLength(2);
+  });
+
+  it('`.op` result tab: DATAFLAG labels with value + anchor, hover hints, OP report, warnings', async () => {
+    await seedReferenceLibrary();
+    simState.result = JSON.stringify({
+      title: null,
+      times: [0],
+      waveforms: [
+        { name: 'v(1)', points: [5.001] },
+        { name: 'v(0)', points: [0] },
+        { name: 'i(R1)', points: [0.005] },
+        { name: 'i(V1)', points: [-0.005] },
+      ],
+      warnings: ['erste Warnung', 'zweite Warnung'],
+    });
     const p = await page();
     await flush();
     await loadAst(p);
     await runSimulation(p);
-    const overlay = simOverlayOf(p);
-    // The successful run shows the LTspice-style operating-point report
-    // (one line per waveform, rgspice order, names capitalized) under
-    // the duration line — replacing the earlier netlist box (which is
-    // gone: `[data-sim-netlist]` no longer exists).
-    const pre = overlay.querySelector('[data-sim-report]');
+    // The result button of the done job opens the read-only tab.
+    await clickTaskResult(p, 'job-1');
+    expect(tabOf(p, 'job-1').querySelector('.tab-label')?.textContent).toBe(
+      'Ergebnis 1'
+    );
+    expect(tabOf(p, 'job-1').classList.contains('tab--active')).toBe(true);
+    // The result button of an OPEN job focuses the existing tab — no
+    // duplicate (docs „Tab-Modell").
+    await clickTaskResult(p, 'job-1');
+    expect(simViewer(p).resultTabs).toHaveLength(1);
+    expect(simViewer(p).activeTab).toBe('job-1');
+    const panel = resultPanelOf(p, 'job-1');
+    // DATAFLAG labels (moved from the plan into the result tab): net `1`
+    // at (100,120): v(1) = 5.001 → round(50.01)/10 = 5 → `5 V`.
+    const labels = panel.querySelector('[data-result-labels]');
+    expect(labels).not.toBeNull();
+    expect(
+      Array.from(labels!.querySelectorAll('text')).map((t) => t.textContent)
+    ).toEqual(['5 V']);
+    // Anchor (2026-12-06, User-Request): the wire at (100, 120) is
+    // vertical → `middle` (docs „Label-Ausrichtung").
+    expect(labels!.querySelector('text')!.getAttribute('text-anchor')).toBe(
+      'middle'
+    );
+    // Hover hints: hit layer (one line per wire + one circle per FLAG)
+    // with `data-net`; the hint shows net name + voltage.
+    const hits = panel.querySelector('[data-result-hits]');
+    expect(hits).not.toBeNull();
+    expect(hits!.querySelectorAll('line')).toHaveLength(3);
+    expect(hits!.querySelectorAll('circle')).toHaveLength(2);
+    // First wire (100,100)→(100,150) carries FLAG `1` → net `1`.
+    expect(hits!.querySelectorAll('line')[0].getAttribute('data-net')).toBe('1');
+    const hint = panel.querySelector<HTMLElement>('.sim-hint');
+    expect(hint).not.toBeNull();
+    expect(hint!.hidden).toBe(true);
+    hits!.querySelectorAll('line')[0].dispatchEvent(
+      new MouseEvent('pointermove', { bubbles: true, clientX: 20, clientY: 20 })
+    );
+    expect(hint!.hidden).toBe(false);
+    expect(hint!.querySelector('.sim-hint-net')?.textContent).toBe('1');
+    expect(hint!.querySelector('.sim-hint-value')?.textContent).toBe(
+      'v(1) = 5.001 V'
+    );
+    hits!.querySelectorAll('line')[0].dispatchEvent(
+      new MouseEvent('pointerout', { bubbles: true })
+    );
+    expect(hint!.hidden).toBe(true);
+    // Operating-point report (moved from the old simulation dialog):
+    // one line per waveform, rgspice order, names capitalized.
+    const pre = panel.querySelector('[data-sim-report]');
     expect(pre).not.toBeNull();
     expect(pre?.textContent).toBe(
       [
@@ -3889,36 +4100,21 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
         'I(V1): -0.005 device_current',
       ].join('\n'),
     );
-    expect(
-      pre?.closest('section')?.querySelector('h3')?.textContent,
-    ).toBe('Operating Point');
-    expect(overlay.querySelector('[data-sim-netlist]')).toBeNull();
+    expect(pre?.closest('section')?.querySelector('h3')?.textContent).toBe(
+      'Operating Point'
+    );
     // Not red: the report is no error block.
-    expect(overlay.querySelector('.sim-error')).toBeNull();
-    expect(pre?.classList.contains('sim-error')).toBe(false);
+    expect(panel.querySelector('.sim-error')).toBeNull();
+    // Warnings section (shared by `.op`/`.tran` result tabs).
+    const warnings = panel.querySelector<HTMLElement>('[data-sim-warnings]');
+    expect(warnings).not.toBeNull();
+    expect(warnings!.querySelector('h3')?.textContent).toBe('Warnungen');
+    expect(
+      Array.from(warnings!.querySelectorAll('li')).map((li) => li.textContent)
+    ).toEqual(['erste Warnung', 'zweite Warnung']);
   });
 
-  it('DATAFLAG plan labels (2026-12-06): `???` before the run, value with ` V` suffix after; anchor per wire direction', async () => {
-    await seedReferenceLibrary();
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    // Label layer exists in the viewport `<g>`, one `???` per DATAFLAG.
-    expect(simLabelTextsOf(p)).toEqual(['???']);
-    // Anchor (2026-12-06, User-Request): the wire at (100, 120) is
-    // vertical → `middle` (docs „Label-Ausrichtung").
-    const label = canvasShadowOf(p)
-      .querySelector('[data-sim-labels]')!
-      .querySelector('text')!;
-    expect(label.getAttribute('text-anchor')).toBe('middle');
-    await runSimulation(p);
-    // Net `1` at (100, 120): v(1) = 5.001 → round(50.01)/10 = 5 → `5 V`.
-    expect(simLabelTextsOf(p)).toEqual(['5 V']);
-    // Success keeps the dialog open (2026-12-07: Dauer + „OK").
-    expect(simOverlayOf(p).open).toBe(true);
-  });
-
-  it('DATAFLAG in the middle of a wire (bugfix 2026-12-07): label gets the segment net → value after the run', async () => {
+  it('DATAFLAG in the middle of a wire: label gets the segment net → value in the result tab', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -3930,12 +4126,16 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     };
     await loadAst(p);
     await runSimulation(p);
+    await clickTaskResult(p, 'job-1');
     // Wire-Endpunkt (100,100) → Netz `1` (FLAG (100,120) per
     // `pointOnWire` geattached): v(1) = 5.001 → `5 V`.
-    expect(simLabelTextsOf(p)).toEqual(['5 V']);
+    const labels = resultPanelOf(p, 'job-1').querySelector('[data-result-labels]');
+    expect(
+      Array.from(labels!.querySelectorAll('text')).map((t) => t.textContent)
+    ).toEqual(['5 V']);
   });
 
-  it('AST without `extras` (`?? []` guard): empty label layer, run without exception', async () => {
+  it('AST without `extras` (`?? []` guard): panel without labels, run without exception', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
@@ -3943,126 +4143,14 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     // Older payloads may lack `extras` entirely.
     delete (simState.ast as Partial<Schematic>).extras;
     await loadAst(p);
-    expect(simLabelTextsOf(p)).toEqual([]);
     await runSimulation(p);
-    expect(simLabelTextsOf(p)).toEqual([]);
-    expect(simOverlayOf(p).open).toBe(true);
+    await clickTaskResult(p, 'job-1');
+    const labels = resultPanelOf(p, 'job-1').querySelector('[data-result-labels]');
+    expect(labels).not.toBeNull();
+    expect(labels!.querySelectorAll('text')).toHaveLength(0);
   });
 
-  it('sim dialog running state (2026-12-07): busy text + live timer + bar while running; end → duration + "OK", running state gone', async () => {
-    await seedReferenceLibrary();
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    expect(simOverlayOf(p).open).toBe(false);
-    menuTitleOf(p, 'simulate').click();
-    await flush();
-    simEntryOf(p).click();
-    // `openSimRun()` runs synchronously before the first `await`.
-    expect(simOverlayOf(p).open).toBe(true);
-    const run = simRunOf(p);
-    expect(run).not.toBeNull();
-    expect(run?.querySelector('.sim-busy-text')?.textContent).toBe('rechne …');
-    expect(run?.querySelector('.sim-busy-bar-fill')).not.toBeNull();
-    expect(simTimerOf(p)?.textContent).toMatch(/^\d+,\d s$/);
-    // „OK" stays hidden while the run is going.
-    expect(simOkOf(p).hidden).toBe(true);
-    await flush(100);
-    // Run end: running state replaced by the duration line + „OK".
-    expect(simRunOf(p)).toBeNull();
-    expect(simDurationOf(p)?.textContent).toMatch(/^Dauer: \d+,\d s$/);
-    expect(simOkOf(p).hidden).toBe(false);
-    // The dialog itself stays open (User-Request).
-    expect(simOverlayOf(p).open).toBe(true);
-  });
-
-  it('timer tick (2026-12-07): during a run (mock `hold` ~300 ms) `[data-sim-timer]` counts past `0,0 s`', async () => {
-    await seedReferenceLibrary();
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    let release!: () => void;
-    const promise = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    simState.hold = { promise, release };
-    menuTitleOf(p, 'simulate').click();
-    await flush();
-    simEntryOf(p).click();
-    // The run is held in `simulateOpProgress` — the 100 ms interval
-    // gets at least two ticks within ~300 ms.
-    await flush(300);
-    const timer = simTimerOf(p);
-    expect(timer).not.toBeNull();
-    const seconds = Number.parseFloat(
-      (timer?.textContent ?? '0,0').replace(',', '.'),
-    );
-    expect(seconds).toBeGreaterThanOrEqual(0.2);
-    release();
-    await flush(100);
-    // End: timer gone, final duration shown, interval stopped.
-    expect(simTimerOf(p)).toBeNull();
-    expect(simDurationOf(p)?.textContent).toMatch(/^Dauer: \d+,\d s$/);
-  });
-
-  it('close during the run (2026-12-07): ✕ → the dialog stays closed at the end; a new run opens it again', async () => {
-    await seedReferenceLibrary();
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    let release!: () => void;
-    const promise = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    simState.hold = { promise, release };
-    menuTitleOf(p, 'simulate').click();
-    await flush();
-    simEntryOf(p).click();
-    await flush(10);
-    expect(simOverlayOf(p).open).toBe(true);
-    // Dismiss mid-run (✕): `closeSim` marks the dialog dismissed.
-    closeXOf(simOverlayOf(p)).click();
-    await flush();
-    expect(simOverlayOf(p).open).toBe(false);
-    release();
-    await flush(100);
-    // The run end does not re-open the dismissed dialog.
-    expect(simOverlayOf(p).open).toBe(false);
-    // A new run opens it again (dismiss flag cleared).
-    simState.hold = null;
-    await runSimulation(p);
-    expect(simOverlayOf(p).open).toBe(true);
-    expect(simDurationOf(p)).not.toBeNull();
-  });
-
-  it('hover hints (2026-12-06): hit layer with `data-net`; no result → no hint, then `v(1) = 5.001 V`', async () => {
-    await seedReferenceLibrary();
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    // Hit layer: one line per wire + one circle per FLAG (3 + 2 = 5).
-    const hits = canvasShadowOf(p).querySelector('[data-sim-hits]');
-    expect(hits).not.toBeNull();
-    expect(hits!.querySelectorAll('line')).toHaveLength(3);
-    expect(hits!.querySelectorAll('circle')).toHaveLength(2);
-    // First wire (100,100)→(100,150) carries FLAG `1` → net `1`.
-    expect(hits!.querySelectorAll('line')[0].getAttribute('data-net')).toBe('1');
-    // Without a result: no hint (hidden), also on hover.
-    expect(simHintOf(p).hidden).toBe(true);
-    hoverSimHit(p, 0, 'pointermove');
-    expect(simHintOf(p).hidden).toBe(true);
-    await runSimulation(p);
-    hoverSimHit(p, 0, 'pointermove');
-    const hint = simHintOf(p);
-    expect(hint.hidden).toBe(false);
-    expect(hint.querySelector('.sim-hint-net')?.textContent).toBe('1');
-    expect(hint.querySelector('.sim-hint-value')?.textContent).toBe('v(1) = 5.001 V');
-    // Pointer-out hides the hint again.
-    hoverSimHit(p, 0, 'pointerout');
-    expect(simHintOf(p).hidden).toBe(true);
-  });
-
-  it('synthesis (Task 34): `res` without SpiceLine (InstName + Value attribute) → netlist `V1 1 0 5` + `R1 1 0 2k` to rgspice', async () => {
+  it('synthesis (Task 34): `res` without SpiceLine (InstName + Value attribute) → netlist `V1 1 0 5` + `R1 1 0 2k` on the job', async () => {
     await mergeLibrary(
       [
         refSymbol('res', undefined, [
@@ -4097,118 +4185,69 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     await runSimulation(p);
     // Netlist contract: synthesized line passed exactly to the run.
     expect(simState.calls).toEqual(['webspice\nV1 1 0 5\nR1 1 0 2k\n.op']);
-    // Success keeps the dialog open (2026-12-07: Dauer + „OK").
-    expect(simOverlayOf(p).open).toBe(true);
+    const jobs = simViewer(p).jobQueue.jobs;
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].netlist).toBe('webspice\nV1 1 0 5\nR1 1 0 2k\n.op');
   });
 
-  it('warnings (2026-12-06): section "Warnings" in the (open) dialog — one line per entry, no table, duration above', async () => {
-    await seedReferenceLibrary();
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    simState.result = JSON.stringify({
-      title: null,
-      times: [0],
-      waveforms: [{ name: 'v(1)', points: [5] }],
-      warnings: ['erste Warnung', 'zweite Warnung'],
-    });
-    await runSimulation(p);
-    // The dialog is open (run start, 2026-12-07) with the warnings section.
-    expect(simOverlayOf(p).open).toBe(true);
-    expect(simOverlayOf(p).querySelector('[data-sim-table]')).toBeNull();
-    const warnings = simOverlayOf(p).querySelector<HTMLElement>('[data-sim-warnings]')!;
-    expect(warnings.hidden).toBe(false);
-    expect(warnings.querySelector('h3')?.textContent).toBe('Warnungen');
-    const items = Array.from(warnings.querySelectorAll('li')).map((li) => li.textContent);
-    expect(items).toEqual(['erste Warnung', 'zweite Warnung']);
-    // Duration line sits above the warnings section (2026-12-07): first
-    // child of the dialog body.
-    expect(
-      simOverlayOf(p)
-        .querySelector('[data-sim-body]')
-        ?.firstElementChild?.matches('[data-sim-duration]'),
-    ).toBe(true);
-  });
-
-  it('generator error (missing InstName in synthesis) → error block "Netlist errors (1)" with error list in the window, no exception', async () => {
-    await setupGeneratorError();
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    await runSimulation(p);
-    const overlay = simOverlayOf(p);
-    expect(overlay.open).toBe(true);
-    const block = overlay.querySelector('[data-sim-error]');
-    expect(block?.querySelector('h3')?.textContent).toBe('Netlist-Fehler (1)');
-    const lines = Array.from(
-      block?.querySelectorAll('[data-sim-errors] li[data-sim-error-line]') ?? [],
-    ).map((li) => li.textContent);
-    expect(lines).toEqual(['SpiceLine requires an InstName for instance (symbol "res")']);
-    expect(overlay.querySelector('[data-sim-table]')).toBeNull();
-    expect(simState.calls).toHaveLength(0); // no WASM call on generator error
-  });
-
-  it('rgspice error: fail-fast single string shown verbatim (starts with `simulation: …`, Task 50)', async () => {
+  it('run error: job status `error` → the task bar shows „Fehler" (no dialog opens by itself); the result button opens the error dialog with the verbatim fail-fast string', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
     await loadAst(p);
     simState.error = "simulation: no analysis specified — only '.op' is supported";
     await runSimulation(p);
-    const overlay = simOverlayOf(p);
+    // The job exists with status `error` + the message.
+    const jobs = simViewer(p).jobQueue.jobs;
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].status).toBe('error');
+    expect(jobs[0].error).toBe(
+      "simulation: no analysis specified — only '.op' is supported"
+    );
+    // Bar: status „Fehler"; NO error dialog opens by itself, and a
+    // failed job opens no result tab. Task 54: the result button lives
+    // in the drop-up row (not in the bar).
+    expect(taskbarOf(p).activeText).toBe('Fehler');
+    expect(simErrorOf(p).open).toBe(false);
+    expect(tabBarOf(p).querySelector('[data-tab="job-1"]')).toBeNull();
+    await openTaskList(p);
+    expect(taskResultOf(p, 'job-1')).not.toBeNull();
+    // The result button of the failed job opens the error dialog: the
+    // fail-fast message, verbatim, in one error block (no list).
+    await clickTaskResult(p, 'job-1');
+    const overlay = simErrorOf(p);
     expect(overlay.open).toBe(true);
     expect(overlay.querySelector('[data-sim-error]')?.textContent).toBe(
       "simulation: no analysis specified — only '.op' is supported"
     );
     expect(overlay.querySelector('[data-sim-errors]')).toBeNull();
-    expect(overlay.querySelector('[data-sim-table]')).toBeNull();
     expect(simState.calls).toHaveLength(1); // netlist went to the run
   });
 
-  it('fail-fast (Task 50): the Task-40 multi-error path is gone — a non-string throw becomes one single block, no error list', async () => {
-    await seedReferenceLibrary();
+  it('generator error (missing InstName in synthesis): error dialog with the error list, NO job created, no WASM call', async () => {
+    await setupGeneratorError();
     const p = await page();
     await flush();
     await loadAst(p);
-    // A non-string throw (e.g. an accidental array) is stringified —
-    // the run path no longer distinguishes arrays (`Array.isArray` gone).
-    simState.error = String([
-      "simulation: invalid value '320V' (line 510)",
-      "simulation: unknown subcircuit 'pot_log'",
-    ]) as unknown as string;
     await runSimulation(p);
-    const overlay = simOverlayOf(p);
+    const overlay = simErrorOf(p);
     expect(overlay.open).toBe(true);
     const block = overlay.querySelector('[data-sim-error]');
-    expect(block?.textContent).toBe(
-      "simulation: invalid value '320V' (line 510),simulation: unknown subcircuit 'pot_log'"
-    );
-    expect(overlay.querySelector('[data-sim-errors]')).toBeNull();
-    expect(overlay.querySelector('[data-sim-table]')).toBeNull();
-    expect(simState.calls).toHaveLength(1); // netlist went to the WASM call
+    expect(block?.querySelector('h3')?.textContent).toBe('Netlist-Fehler (1)');
+    const lines = Array.from(
+      block?.querySelectorAll('[data-sim-errors] li[data-sim-error-line]') ?? [],
+    ).map((li) => li.textContent);
+    expect(lines).toEqual([
+      'SpiceLine requires an InstName for instance (symbol "res")',
+    ]);
+    // Generator errors create no job and never reach the WASM side.
+    expect(simViewer(p).jobQueue.jobs).toHaveLength(0);
+    expect(simState.calls).toHaveLength(0);
+    // No job → the task bar stays hidden.
+    expect(taskbarBoxOf(p)).toBeNull();
   });
 
-  it('hygiene (2026-12-07): after a failed run a successful run cleans up the dialog body (no stale `[data-sim-error]`; only duration line)', async () => {
-    await seedReferenceLibrary();
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    // 1st run: rgspice error (fail-fast, Task 50) → error block.
-    simState.error = 'simulation: erster Fehler';
-    await runSimulation(p);
-    expect(simOverlayOf(p).open).toBe(true);
-    expect(simOverlayOf(p).querySelector('[data-sim-error]')).not.toBeNull();
-    // 2nd run: success without warnings → dialog stays open, body only
-    //    from the duration line (no error block, no running state).
-    simState.error = undefined;
-    await runSimulation(p);
-    expect(simOverlayOf(p).open).toBe(true);
-    expect(simOverlayOf(p).querySelector('[data-sim-error]')).toBeNull();
-    expect(simRunOf(p)).toBeNull();
-    expect(simDurationOf(p)).not.toBeNull();
-  });
-
-  it('generator error (Task 39): all errors as a list (heading "Netlist errors (2)", one line per error, AST order)', async () => {
+  it('generator error (two errors): all lines in AST order under the heading', async () => {
     // Library: `res` without `SpiceLine` (synthesis path), `volt` with SpiceLine.
     await mergeLibrary(
       [
@@ -4236,7 +4275,7 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     await flush();
     await loadAst(p);
     await runSimulation(p);
-    const overlay = simOverlayOf(p);
+    const overlay = simErrorOf(p);
     expect(overlay.open).toBe(true);
     const block = overlay.querySelector('[data-sim-error]');
     expect(block?.querySelector('h3')?.textContent).toBe('Netlist-Fehler (2)');
@@ -4247,11 +4286,13 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
       'SpiceLine requires an InstName for instance (symbol "res")',
       'unresolved symbol "foo" (instance "F1")',
     ]);
-    expect(overlay.querySelector('[data-sim-table]')).toBeNull();
-    expect(simState.calls).toHaveLength(0); // no WASM call on generator error
+    expect(simViewer(p).jobQueue.jobs).toHaveLength(0);
+    expect(simState.calls).toHaveLength(0);
+    // No job → the task bar stays hidden.
+    expect(taskbarBoxOf(p)).toBeNull();
   });
 
-  it('i18n (en, Task 39): heading "Netlist errors (2)" with all error lines', async () => {
+  it('i18n (en): menu "Simulate"/"Run analysis"; generator-error heading "Netlist errors (2)"; error dialog title "Simulation error"', async () => {
     Object.defineProperty(navigator, 'language', {
       configurable: true,
       value: 'en-US',
@@ -4280,9 +4321,18 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     };
     const p = await page();
     await flush();
+    const titles = Array.from(menubarOf(p).querySelectorAll('.menu-title')).map(
+      (b) => b.textContent?.trim()
+    );
+    expect(titles).toEqual(['File', 'Edit', 'View', 'Simulate', 'Help']);
+    expect(simEntryOf(p).textContent?.trim()).toBe('Run analysis');
     await loadAst(p);
     await runSimulation(p);
-    const overlay = simOverlayOf(p);
+    const overlay = simErrorOf(p);
+    expect(overlay.open).toBe(true);
+    expect(overlay.shadowRoot!.querySelector('.dialog-title')?.textContent).toBe(
+      'Simulation error'
+    );
     const block = overlay.querySelector('[data-sim-error]');
     expect(block?.querySelector('h3')?.textContent).toBe('Netlist errors (2)');
     const lines = Array.from(
@@ -4292,31 +4342,29 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
       'SpiceLine requires an InstName for instance (symbol "res")',
       'unresolved symbol "foo" (instance "F1")',
     ]);
+    expect(simViewer(p).jobQueue.jobs).toHaveLength(0);
     expect(simState.calls).toHaveLength(0);
+    // No job → the task bar stays hidden.
+    expect(taskbarBoxOf(p)).toBeNull();
   });
 
-  it('close via ✕, via footer "OK" and via Escape (Escape chain: topmost window = simulation dialog)', async () => {
+  it('error dialog is topmost in the Escape chain (first Escape closes it, the library stays)', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
     await loadAst(p);
-    // ✕
-    await runSimulation(p);
-    expect(simOverlayOf(p).open).toBe(true);
-    closeXOf(simOverlayOf(p)).click();
-    await flush();
-    expect(simOverlayOf(p).open).toBe(false);
-    // Footer "OK" (2026-12-07: replaces "Close")
-    await runSimulation(p);
-    buttonIn(simOverlayOf(p), 'OK').click();
-    await flush();
-    expect(simOverlayOf(p).open).toBe(false);
-    // Escape: simulation over library → Escape closes the simulation first.
     await openLibraryViaMenu(p);
+    simState.error = 'simulation: erster Fehler';
     await runSimulation(p);
+    // No auto-open — the result button of the failed job opens the dialog.
+    expect(simErrorOf(p).open).toBe(false);
+    await clickTaskResult(p, 'job-1');
+    expect(simErrorOf(p).open).toBe(true);
+    expect(libWindowOf(p).open).toBe(true);
+    // Escape closes the error dialog first (topmost of the chain).
     pressEscape();
     await flush();
-    expect(simOverlayOf(p).open).toBe(false);
+    expect(simErrorOf(p).open).toBe(false);
     expect(libWindowOf(p).open).toBe(true);
     // The second Escape then closes the library.
     pressEscape();
@@ -4324,105 +4372,107 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     expect(libWindowOf(p).open).toBe(false);
   });
 
-  it('i18n (en): title "Simulate"/"Run analysis", window title "Analysis", "OK", "Warnings", "Netlist errors (N)", "Duration: X.X s"', async () => {
-    Object.defineProperty(navigator, 'language', {
-      configurable: true,
-      value: 'en-US',
-    });
-    await setupGeneratorError();
-    const p = await page();
-    await flush();
-    const titles = Array.from(menubarOf(p).querySelectorAll('.menu-title')).map(
-      (b) => b.textContent?.trim()
-    );
-    expect(titles).toEqual(['File', 'Edit', 'View', 'Simulate', 'Help']);
-    expect(simEntryOf(p).textContent?.trim()).toBe('Run analysis');
-    await loadAst(p);
-    await runSimulation(p);
-    const overlay = simOverlayOf(p);
-    expect(overlay.shadowRoot!.querySelector('.dialog-title')?.textContent).toBe('Analysis');
-    const block = overlay.querySelector('[data-sim-error]');
-    expect(block?.querySelector('h3')?.textContent).toBe('Netlist errors (1)');
-    const lines = Array.from(
-      block?.querySelectorAll('[data-sim-errors] li[data-sim-error-line]') ?? [],
-    ).map((li) => li.textContent);
-    expect(lines).toEqual(['SpiceLine requires an InstName for instance (symbol "res")']);
-    expect(buttonIn(overlay, 'OK').tagName.toLowerCase()).toBe('ws-button');
-    // en duration format: dot as decimal separator (2026-12-07).
-    expect(simDurationOf(p)?.textContent).toMatch(/^Duration: \d+\.\d s$/);
-    closeXOf(overlay).click();
-    await flush();
-    expect(overlay.open).toBe(false);
-    // Success run: „Warnings" heading (en). The viewer caches `this.ast`
-    // from the first `loadAst` (generator-error AST) → reload after the swap.
-    simState.ast = REFERENCE_AST;
-    simState.result = JSON.stringify({
-      title: null,
-      times: [0],
-      waveforms: [{ name: 'v(1)', points: [5] }],
-      warnings: ['some warning'],
-    });
-    await loadAst(p);
-    await runSimulation(p);
-    expect(simOverlayOf(p).querySelector('[data-sim-warnings] h3')?.textContent).toBe('Warnings');
-  });
-
-  it('refresh (symbol-map change, Task 45): sim layers re-created in the canvas viewport `<g>`, transform preserved', async () => {
+  it('the main plan carries no sim layers after a run; the simulation dialog markup is gone', async () => {
     await seedReferenceLibrary();
     const p = await page();
     await flush();
     await loadAst(p);
-    // Zoom via the canvas public method (View menu delegates to it):
-    // k = 1.25, transform on the viewport `<g>`.
-    const canvasHost = shadowOf(p).querySelector('ws-canvas') as HTMLElement & {
-      zoomIn(): Promise<void>;
-    };
-    await canvasHost.zoomIn();
-    const vp = canvasShadowOf(p).querySelector('g.viewport')!;
-    const transformBefore = vp.getAttribute('transform');
-    expect(transformBefore).not.toBeNull();
-    expect(simLabelTextsOf(p)).toEqual(['???']);
-    // Refresh: re-render with the current symbol map (no `ast` change)
-    // + rebuild of the sim layers.
-    await (
-      p.rootInstance as unknown as { refreshSchematic(): Promise<void> }
-    ).refreshSchematic();
-    // Fresh viewport `<g>`, but the transform is preserved (`requestRender`).
-    const vp2 = canvasShadowOf(p).querySelector('g.viewport')!;
-    expect(vp2).not.toBe(vp);
-    expect(vp2.getAttribute('transform')).toBe(transformBefore);
-    // Sim layers re-created inside the new viewport `<g>`.
-    expect(vp2.querySelector('[data-sim-labels]')).not.toBeNull();
-    expect(vp2.querySelector('[data-sim-hits]')).not.toBeNull();
-    expect(simLabelTextsOf(p)).toEqual(['???']);
+    await runSimulation(p);
+    // The task bar (bottom right) shows the finished job.
+    expect(taskbarBoxOf(p)).not.toBeNull();
+    // No DATAFLAG labels / hover hints / hit layer in the canvas
+    // viewport `<g>` — the result display lives in the result tabs.
+    const vp = canvasShadowOf(p).querySelector('g.viewport');
+    expect(vp).not.toBeNull();
+    expect(vp!.querySelector('[data-sim-labels]')).toBeNull();
+    expect(vp!.querySelector('[data-sim-hits]')).toBeNull();
+    // The hover hint, the simulation dialog and the plot pane are gone
+    // from the markup (Task 52).
+    expect(shadowOf(p).querySelector('[data-sim-hint]')).toBeNull();
+    expect(shadowOf(p).querySelector('[data-sim]')).toBeNull();
+    expect(shadowOf(p).querySelector('[data-plot-pane]')).toBeNull();
   });
 
-  /* ---- Task 47/48: `.tran` flow + plot pane (`[data-plot-pane]`) ---- */
+  it('tab close: ✕ closes the result tab → back to the main tab; the job stays in the task list', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    // The result button of the done job opens its tab.
+    await clickTaskResult(p, 'job-1');
+    expect(tabOf(p, 'job-1')).not.toBeNull();
+    // ✕ closes the tab (list = source, tab = view).
+    tabBarOf(p)
+      .querySelector<HTMLButtonElement>('[data-tab-close="job-1"]')!
+      .click();
+    await flush();
+    expect(tabBarOf(p).querySelector('[data-tab="job-1"]')).toBeNull();
+    expect(shadowOf(p).querySelector('[data-result-panel="job-1"]')).toBeNull();
+    // Back to the main tab: canvas visible + active.
+    expect(tabOf(p, 'main').classList.contains('tab--active')).toBe(true);
+    expect(canvasOf(p).hidden).toBe(false);
+    expect(simViewer(p).activeTab).toBe('main');
+    // The job stays in the queue AND in the task list (list = source).
+    expect(simViewer(p).jobQueue.jobs).toHaveLength(1);
+    expect(taskbarBoxOf(p)).not.toBeNull();
+    // The list is already open (Task 54: `clickTaskResult` opened it);
+    // the row keeps its result button.
+    expect(taskResultOf(p, 'job-1')).not.toBeNull();
+  });
 
-  /** Plot pane (Task 48, `[data-plot-pane]` — split pane, no dialog). */
-  function plotPaneOf(p: SpecPage): HTMLElement {
-    const el = shadowOf(p).querySelector<HTMLElement>('[data-plot-pane]');
-    if (el === null) throw new Error('plot pane (`[data-plot-pane]`) not found');
-    return el;
-  }
+  it('submit only from the editable tab; two jobs → two result tabs (opened via the task bar) + tab switching (canvas hides)', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    // job-1 done — no tab opens by itself.
+    expect(simViewer(p).resultTabs).toHaveLength(0);
+    // The result button opens its tab → it is active.
+    await clickTaskResult(p, 'job-1');
+    expect(simViewer(p).activeTab).toBe('job-1');
+    // A menu run from a result tab submits nothing (read-only view).
+    menuTitleOf(p, 'simulate').click();
+    await flush();
+    simEntryOf(p).click();
+    await flush(100);
+    expect(simViewer(p).jobQueue.jobs).toHaveLength(1);
+    expect(simState.calls).toHaveLength(1);
+    // Back to the main tab → submit works (job-2).
+    tabOf(p, 'main').querySelector<HTMLButtonElement>('.tab-label')!.click();
+    await flush();
+    await runSimulation(p);
+    const jobs = simViewer(p).jobQueue.jobs;
+    expect(jobs).toHaveLength(2);
+    expect(jobs[1].id).toBe('job-2');
+    // The bar shows the last finished job (job-2); its result button
+    // opens the second tab.
+    expect(taskbarOf(p).activeText).toBe('Fertig');
+    await clickTaskResult(p, 'job-2');
+    expect(tabOf(p, 'job-1')).not.toBeNull();
+    expect(tabOf(p, 'job-2')).not.toBeNull();
+    expect(simViewer(p).activeTab).toBe('job-2');
+    expect(resultPanelOf(p, 'job-1').hidden).toBe(true);
+    expect(resultPanelOf(p, 'job-2').hidden).toBe(false);
+    expect(canvasOf(p).hidden).toBe(true);
+    // The list row of job-1 focuses its open tab (no duplicate; the
+    // list is already open — Task 54: `clickTaskResult` keeps it open).
+    await clickTaskResult(p, 'job-1');
+    expect(simViewer(p).resultTabs).toHaveLength(2);
+    expect(simViewer(p).activeTab).toBe('job-1');
+    // Switching: main tab → canvas back; job-2 tab → its panel.
+    tabOf(p, 'main').querySelector<HTMLButtonElement>('.tab-label')!.click();
+    await flush();
+    expect(canvasOf(p).hidden).toBe(false);
+    tabOf(p, 'job-2').querySelector<HTMLButtonElement>('.tab-label')!.click();
+    await flush();
+    expect(canvasOf(p).hidden).toBe(true);
+    expect(resultPanelOf(p, 'job-1').hidden).toBe(true);
+    expect(resultPanelOf(p, 'job-2').hidden).toBe(false);
+  });
 
-  /** Curve names of the plot pane (Task 48; `polyline[data-curve]`). */
-  function plotCurvesOf(p: SpecPage): string[] {
-    const svg = plotPaneOf(p).querySelector<SVGSVGElement>('[data-plot-svg]');
-    if (svg === null) throw new Error('plot SVG (`[data-plot-svg]`) not found');
-    return Array.from(svg.querySelectorAll('polyline[data-curve]')).map(
-      (curve) => curve.getAttribute('data-curve') ?? ''
-    );
-  }
-
-  /** Click on a hit-layer target (Task 48: net selection in the plot). */
-  function clickSimHit(p: SpecPage, net: string): void {
-    const hits = canvasShadowOf(p).querySelector('[data-sim-hits]');
-    if (hits === null) throw new Error('hit layer (`[data-sim-hits]`) not found');
-    const target = hits.querySelector(`[data-net="${net}"]`);
-    if (target === null) throw new Error(`hit target for net ${net} not found`);
-    target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  }
+  /* ---- Task 52: `.tran` result tab (plot + net-click toggle) ---- */
 
   /** Schematic declaring a transient analysis (`!.tran 0 1m` TEXT). */
   const TRAN_AST: Schematic = {
@@ -4432,8 +4482,7 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     ],
   };
 
-  /** `.tran` result (multi-sample; Task 47 contract: `times` per sample).
-   *  `v(1)` ends at 2.501 → DATAFLAG `round($*10)/10` → `2.5 V`. */
+  /** `.tran` result (multi-sample; Task 47 contract: `times` per sample). */
   const TRAN_SIM_JSON = JSON.stringify({
     title: null,
     times: [0, 0.0005, 0.001],
@@ -4444,7 +4493,7 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     warnings: [],
   });
 
-  it('.tran flow (Task 47/48): netlist keeps `.tran` (no `.op`), plot pane opens EMPTY (click hint), simulation dialog stays open with duration + OK, no report', async () => {
+  it('`.tran` result tab: netlist keeps `.tran` (no `.op`); plot empty → click hint; net-click toggle; legend-click removal', async () => {
     await seedReferenceLibrary();
     simState.ast = TRAN_AST;
     simState.result = TRAN_SIM_JSON;
@@ -4454,324 +4503,349 @@ describe('<app-root> since Task 33: simulation (.op analysis via rgspice)', () =
     await runSimulation(p);
     // Netlist contract: title line + `.tran` passes through, no `.op` appended.
     expect(simState.calls).toEqual(['webspice\nV1 1 0 5\nR1 1 0 1k\n.tran 0 1m']);
-    // Plot pane (split pane — parallel to the schematic, no dialog).
-    expect(plotPaneOf(p).hidden).toBe(false);
-    // Empty: click hint (i18n `plotHint`), no curves until a net click.
-    expect(plotCurvesOf(p)).toEqual([]);
-    const svg = plotPaneOf(p).querySelector<SVGSVGElement>('[data-plot-svg]');
-    expect(svg!.querySelector('[data-plot-empty]')?.textContent).toBe(
+    // The result button of the done job opens the read-only tab.
+    await clickTaskResult(p, 'job-1');
+    const panel = resultPanelOf(p, 'job-1');
+    // Plot section: empty → click hint (i18n `plotHint`), no curves.
+    const plot = panel.querySelector<SVGSVGElement>('[data-result-plot]');
+    expect(plot).not.toBeNull();
+    expect(plot!.querySelector('[data-plot-empty]')?.textContent).toBe(
       'Netz in der Skematik anklicken'
     );
-    // Simulation dialog stays open with duration + OK.
-    expect(simOverlayOf(p).open).toBe(true);
-    expect(simDurationOf(p)).not.toBeNull();
-    expect(simOkOf(p).hidden).toBe(false);
-    // The operating-point report is `.op`-specific → not in the dialog.
-    expect(simOverlayOf(p).querySelector('[data-sim-report]')).toBeNull();
-    // Pane title (de, `plotTitle`).
+    // The operating-point report is `.op`-specific → not in the tab.
+    expect(panel.querySelector('[data-sim-report]')).toBeNull();
+    // Snapshot schematic with hit layer (read-only view).
+    expect(panel.querySelector('[data-result-schematic]')).not.toBeNull();
+    const curves = (): string[] =>
+      Array.from(plot!.querySelectorAll('polyline[data-curve]')).map(
+        (curve) => curve.getAttribute('data-curve') ?? ''
+      );
+    const clickNet = (net: string): void => {
+      const target = panel.querySelector(
+        `[data-result-hits] [data-net="${net}"]`
+      );
+      if (target === null) throw new Error(`hit target for net ${net} not found`);
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    };
+    // Net click adds the curve + legend entry.
+    clickNet('1');
+    expect(curves()).toEqual(['v(1)']);
     expect(
-      plotPaneOf(p).querySelector('.plot-pane-title')?.textContent?.trim()
-    ).toBe('Transientanalyse');
+      Array.from(plot!.querySelectorAll('[data-legend-entry]')).map((entry) =>
+        entry.getAttribute('data-curve')
+      )
+    ).toEqual(['v(1)']);
+    // FLAG net `0` → second curve (shared y scale).
+    clickNet('0');
+    expect(curves()).toEqual(['v(1)', 'v(0)']);
+    // Toggle: re-click net `1` removes its curve again.
+    clickNet('1');
+    expect(curves()).toEqual(['v(0)']);
+    // Legend entry click removes the curve (same toggle).
+    const entry = plot!.querySelector('[data-legend-entry][data-curve="v(0)"]');
+    if (entry === null) throw new Error('legend entry v(0) not found');
+    entry.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(curves()).toEqual([]);
+    // Last removal re-shows the click hint.
+    expect(plot!.querySelector('[data-plot-empty]')).not.toBeNull();
   });
 
-  it('progress (Task 50): `.tran` samples switch the running state to simulated time — determinate bar (inline width) + `t = …` text, wall clock stops', async () => {
+  it('`.tran` progress: the first sample switches the bar to determinate (fill 50 % + `50 %` text, Task 54: no timer text); a run without samples stays indeterminate without percent', async () => {
     await seedReferenceLibrary();
     simState.ast = TRAN_AST;
     simState.result = TRAN_SIM_JSON;
-    // rgspice R22 contract: first sample at t = 0, then throttled ones.
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    simState.hold = { promise, release };
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    // First run: two progress samples arrive (the mock forwards them
+    // synchronously at run start, like the worker does).
     simState.progress = [
       { time: 0, tstop: 1e-3, points: 0 },
       { time: 5e-4, tstop: 1e-3, points: 500 },
     ];
-    let release!: () => void;
-    const promise = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    simState.hold = { promise, release };
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    // Start the run via the menu (held, so the running state persists).
     menuTitleOf(p, 'simulate').click();
     await flush();
     simEntryOf(p).click();
     await flush(50);
-    // The last sample won: simulated time in the timer span (de locale:
-    // decimal comma, unit scaled from `Tstop` = 1 ms).
-    expect(simTimerOf(p)?.textContent).toBe('t = 0,5 / 1 ms');
-    // Bar fill is determinate with the inline width `time / tstop`.
-    const fill = shadowOf(p).querySelector<HTMLElement>('.sim-busy-bar-fill');
+    await p.waitForChanges();
+    expect(simViewer(p).jobQueue.jobs[0].status).toBe('running');
+    // Determinate: ratio `time/tstop` = 0.5 → fill 50 % + percent text
+    // (Task 54: no `t = …` text, no wall clock).
+    expect(taskbarOf(p).progress).toBe(0.5);
+    expect(taskbarOf(p).timerText).toBe('');
+    const fill = taskbarShadowOf(p).querySelector<HTMLElement>(
+      '.taskbar-progress-fill'
+    );
     expect(fill).not.toBeNull();
-    expect(fill!.classList.contains('sim-busy-bar-fill--determinate')).toBe(
+    expect(fill!.classList.contains('taskbar-progress-fill--determinate')).toBe(
       true
     );
     expect(fill!.style.width).toBe('50%');
-    // The wall clock stopped: the text does not change over ticks.
-    await flush(200);
-    expect(simTimerOf(p)?.textContent).toBe('t = 0,5 / 1 ms');
-    release();
-    await flush(100);
-    expect(simDurationOf(p)).not.toBeNull();
-  });
-
-  it('progress (Task 50): unit scaling from `Tstop` (ns below 1 µs) and reset on the next run (`.op` → wall clock + indeterminate again)', async () => {
-    await seedReferenceLibrary();
-    simState.ast = TRAN_AST;
-    simState.result = TRAN_SIM_JSON;
-    simState.progress = [{ time: 4e-9, tstop: 8e-9, points: 3 }];
-    let release!: () => void;
-    const promise = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    simState.hold = { promise, release };
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    menuTitleOf(p, 'simulate').click();
-    await flush();
-    simEntryOf(p).click();
-    await flush(50);
-    // `Tstop` = 8 ns → ns unit (below the 1 µs threshold).
-    expect(simTimerOf(p)?.textContent).toBe('t = 4 / 8 ns');
+    expect(taskbarOf(p).pctText).toBe('50 %');
     expect(
-      shadowOf(p)
-        .querySelector<HTMLElement>('.sim-busy-bar-fill')!
-        .style.width
-    ).toBe('50%');
+      taskbarShadowOf(p).querySelector('.taskbar-pct')?.textContent
+    ).toBe('50 %');
+    // The bar stays stable past two 100 ms ticks (no timer anymore).
+    await flush(300);
+    expect(taskbarOf(p).timerText).toBe('');
+    expect(taskbarOf(p).pctText).toBe('50 %');
     release();
     await flush(100);
-    // Second run without samples (`.op`-style): the running state resets
-    // to wall clock + indeterminate bar (`simProgressActive` reset).
-    simState.progress = [];
-    simState.ast = REFERENCE_AST;
-    simState.result = REFERENCE_SIM_JSON;
+    await p.waitForChanges();
+    expect(simViewer(p).jobQueue.jobs[0].status).toBe('done');
+    // Second run WITHOUT samples → indeterminate again, no percent.
     let release2!: () => void;
     const promise2 = new Promise<void>((resolve) => {
       release2 = resolve;
     });
     simState.hold = { promise: promise2, release: release2 };
-    menuTitleOf(p, 'simulate').click();
-    await flush();
-    simEntryOf(p).click();
-    await flush(150);
-    const fill = shadowOf(p).querySelector<HTMLElement>('.sim-busy-bar-fill');
-    expect(
-      fill!.classList.contains('sim-busy-bar-fill--determinate')
-    ).toBe(false);
-    expect(fill!.style.width).toBe('');
-    expect(simTimerOf(p)?.textContent).toMatch(/^\d+,\d s$/);
-    release2();
-    await flush(100);
-  });
-
-  it('plot pane (Task 48): net click adds the curve, re-click removes it (toggle); ✕ closes, a net click re-opens', async () => {
-    await seedReferenceLibrary();
-    simState.ast = TRAN_AST;
-    simState.result = TRAN_SIM_JSON;
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    await runSimulation(p);
-    // Click wire net `1` → curve v(1) + legend entry.
-    clickSimHit(p, '1');
-    expect(plotCurvesOf(p)).toEqual(['v(1)']);
-    const svg = plotPaneOf(p).querySelector<SVGSVGElement>('[data-plot-svg]')!;
-    expect(
-      Array.from(svg.querySelectorAll('[data-plot-legend] text')).map(
-        (t) => t.textContent
-      )
-    ).toEqual(['v(1)']);
-    // Click FLAG net `0` → second curve (shared y scale).
-    clickSimHit(p, '0');
-    expect(plotCurvesOf(p)).toEqual(['v(1)', 'v(0)']);
-    // Toggle: re-click net `1` removes its curve again.
-    clickSimHit(p, '1');
-    expect(plotCurvesOf(p)).toEqual(['v(0)']);
-    // ✕ (top right) closes the pane.
-    plotPaneOf(p).querySelector<HTMLButtonElement>('[data-plot-close]')!.click();
-    await flush();
-    expect(plotPaneOf(p).hidden).toBe(true);
-    // A net click re-opens the pane (`.tran` result present): the
-    // selection kept v(0); adding v(1) → both curves (result order).
-    clickSimHit(p, '1');
-    await flush();
-    expect(plotPaneOf(p).hidden).toBe(false);
-    expect(plotCurvesOf(p)).toEqual(['v(1)', 'v(0)']);
-  });
-
-  it('plot pane: legend entry click removes the curve (2026-12-12); last removal re-shows the hint; clicks outside entries are a no-op', async () => {
-    await seedReferenceLibrary();
-    simState.ast = TRAN_AST;
-    simState.result = TRAN_SIM_JSON;
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    await runSimulation(p);
-    clickSimHit(p, '1');
-    clickSimHit(p, '0');
-    expect(plotCurvesOf(p)).toEqual(['v(1)', 'v(0)']);
-    const svg = plotPaneOf(p).querySelector<SVGSVGElement>('[data-plot-svg]')!;
-    const clickLegend = (curve: string): void => {
-      const entry = svg.querySelector(
-        `[data-legend-entry][data-curve="${curve}"]`
-      );
-      if (entry === null) throw new Error(`legend entry ${curve} not found`);
-      entry.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    };
-    // Legend entry click removes the curve (same toggle as the net
-    // re-click on the schematic).
-    clickLegend('v(1)');
-    expect(plotCurvesOf(p)).toEqual(['v(0)']);
-    // Re-clicking net `1` in the schematic re-adds it.
-    clickSimHit(p, '1');
-    expect(plotCurvesOf(p)).toEqual(['v(1)', 'v(0)']);
-    // Removing the last curve via the legend: pane stays open, the
-    // click hint re-appears.
-    clickLegend('v(0)');
-    clickLegend('v(1)');
-    expect(plotCurvesOf(p)).toEqual([]);
-    expect(plotPaneOf(p).hidden).toBe(false);
-    expect(svg.querySelector('[data-plot-empty]')).not.toBeNull();
-    // Clicks elsewhere in the plot SVG do nothing.
-    svg.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(plotCurvesOf(p)).toEqual([]);
-    expect(svg.querySelector('[data-plot-empty]')).not.toBeNull();
-  });
-
-  it('plot pane (Task 48): `.op` flow — pane stays closed, net clicks do nothing; a new run resets the pane (closed + selection cleared)', async () => {
-    await seedReferenceLibrary();
-    simState.ast = TRAN_AST;
-    simState.result = TRAN_SIM_JSON;
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    await runSimulation(p);
-    clickSimHit(p, '1');
-    expect(plotCurvesOf(p)).toEqual(['v(1)']);
-    // `.op` flow (reference AST: no analysis declared → `.op` appended):
-    // report in the dialog, pane stays closed, net clicks do nothing.
-    simState.ast = REFERENCE_AST;
-    simState.result = REFERENCE_SIM_JSON;
-    await loadAst(p);
-    await runSimulation(p);
-    expect(simOverlayOf(p).querySelector('[data-sim-report]')).not.toBeNull();
-    expect(plotPaneOf(p).hidden).toBe(true);
-    // Net click without a `.tran` result: nothing happens (the hidden
-    // pane may still hold the previous run's SVG — it re-renders when
-    // the pane opens).
-    clickSimHit(p, '1');
-    expect(plotPaneOf(p).hidden).toBe(true);
-    // Next `.tran` run: pane opens empty again (selection was cleared).
-    simState.ast = TRAN_AST;
-    simState.result = TRAN_SIM_JSON;
-    await loadAst(p);
-    await runSimulation(p);
-    expect(plotPaneOf(p).hidden).toBe(false);
-    expect(plotCurvesOf(p)).toEqual([]);
-  });
-
-  it('.tran DATAFLAG label (Task 47): the **last** sample of the multi-sample result (`2.5 V`, not the first)', async () => {
-    await seedReferenceLibrary();
-    simState.ast = TRAN_AST;
-    simState.result = TRAN_SIM_JSON;
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    await runSimulation(p);
-    // Net `1` at (100, 120): last v(1) sample 2.501 → round(25.01)/10 = 2.5.
-    expect(simLabelTextsOf(p)).toEqual(['2.5 V']);
-    expect(plotPaneOf(p).hidden).toBe(false);
-  });
-
-  it('Escape chain (Task 48): the plot pane left the chain — the first Escape closes the simulation dialog, the pane stays', async () => {
-    await seedReferenceLibrary();
-    simState.ast = TRAN_AST;
-    simState.result = TRAN_SIM_JSON;
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    await runSimulation(p);
-    expect(plotPaneOf(p).hidden).toBe(false);
-    expect(simOverlayOf(p).open).toBe(true);
-    pressEscape();
-    await flush();
-    expect(simOverlayOf(p).open).toBe(false);
-    expect(plotPaneOf(p).hidden).toBe(false);
-  });
-
-  it('copy result (2026-12-12): `.op` success shows `[data-sim-copy]`; the click copies the report text and the label becomes „Kopiert"', async () => {
-    await seedReferenceLibrary();
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    await runSimulation(p);
-    const copy = simCopyOf(p);
-    expect(copy.hidden).toBe(false);
-    const clip = stubClipboard();
-    copy.click();
-    await flush(10);
-    // The clipboard receives the operating-point report text (same
-    // content as `[data-sim-report]`).
-    expect(clip.text()).toBe(
-      [
-        'V(1): 5.001 voltage',
-        'V(0): 0 voltage',
-        'I(R1): 0.005 device_current',
-        'I(V1): -0.005 device_current',
-      ].join('\n'),
-    );
-    expect(copy.textContent).toBe('Kopiert');
-    clip.restore();
-  });
-
-  it('copy result (2026-12-12): `.tran` success copies the waveforms as CSV (header + one row per sample)', async () => {
-    await seedReferenceLibrary();
-    simState.ast = TRAN_AST;
-    simState.result = TRAN_SIM_JSON;
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    await runSimulation(p);
-    const copy = simCopyOf(p);
-    expect(copy.hidden).toBe(false);
-    const clip = stubClipboard();
-    copy.click();
-    await flush(10);
-    expect(clip.text()).toBe(
-      ['time,v(1),v(0)', '0,5,0', '0.0005,4.2,0', '0.001,2.501,0'].join('\n'),
-    );
-    clip.restore();
-  });
-
-  it('copy result (2026-12-12): hidden while the run is going and after an error; a following successful run shows it again', async () => {
-    await seedReferenceLibrary();
-    let release!: () => void;
-    const promise = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    simState.hold = { promise, release };
-    const p = await page();
-    await flush();
-    await loadAst(p);
-    // Running state: the button is hidden until the result exists.
+    simState.progress = [];
     menuTitleOf(p, 'simulate').click();
     await flush();
     simEntryOf(p).click();
     await flush(50);
-    expect(simCopyOf(p).hidden).toBe(true);
-    release();
+    await p.waitForChanges();
+    expect(simViewer(p).jobQueue.jobs[1].status).toBe('running');
+    expect(taskbarOf(p).progress).toBeNull();
+    expect(taskbarOf(p).timerText).toBe('');
+    expect(taskbarOf(p).pctText).toBe('');
+    const fill2 = taskbarShadowOf(p).querySelector<HTMLElement>(
+      '.taskbar-progress-fill'
+    );
+    expect(fill2).not.toBeNull();
+    expect(
+      fill2!.classList.contains('taskbar-progress-fill--determinate')
+    ).toBe(false);
+    expect(fill2!.style.width).toBe('');
+    expect(taskbarShadowOf(p).querySelector('.taskbar-pct')).toBeNull();
+    await flush(300);
+    expect(taskbarOf(p).timerText).toBe('');
+    release2();
     await flush(100);
-    // Error run: no result → the button stays hidden.
-    simState.hold = null;
-    simState.error = 'simulation: erster Fehler';
-    await runSimulation(p);
-    expect(simOverlayOf(p).querySelector('[data-sim-error]')).not.toBeNull();
-    expect(simCopyOf(p).hidden).toBe(true);
-    // Successful run afterwards: the button returns.
-    simState.error = undefined;
-    await runSimulation(p);
-    expect(simCopyOf(p).hidden).toBe(false);
+    await p.waitForChanges();
+    expect(simViewer(p).jobQueue.jobs[1].status).toBe('done');
+    // No job running → the progress track is hidden again.
+    expect(taskbarOf(p).progress).toBeUndefined();
+    expect(taskbarShadowOf(p).querySelector('.taskbar-progress')).toBeNull();
   });
+
+  /* ---- Task 53 follow-up: status bar + full-width plot ---- */
+
+  it('status bar (Task 53): the task bar docks inside `.status` (left), the parse data sits in `.status-data` (right); the i18n key moved to the span', async () => {
+    const p = await page();
+    await flush();
+    const status = statusOf(p);
+    // The task bar is a direct child of the status bar (left half).
+    expect(status.querySelector('ws-taskbar')).not.toBeNull();
+    // The parse data lives in the `.status-data` span (right half).
+    const data = status.querySelector<HTMLElement>('.status-data');
+    expect(data).not.toBeNull();
+    // `data-i18n="statusReady"` moved from the bar to the span (the bar
+    // now contains the task bar, whose texts must not be overwritten).
+    expect(data!.getAttribute('data-i18n')).toBe('statusReady');
+    expect(status.getAttribute('data-i18n')).toBeNull();
+    // The bar is visible once the first status rendered (componentDidLoad →
+    // applyLanguage → renderStatus → setStatus).
+    expect(status.hidden).toBe(false);
+    // The task bar host carries no light-DOM text → the bar's text is the
+    // status-data span's text.
+    expect(status.textContent).toBe(data!.textContent);
+    expect(data!.textContent.length).toBeGreaterThan(0);
+  });
+
+  it('plot renders at the full panel width (Task 53): jsdom fallback `PLOT_WIDTH` (720), measured width on re-render', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    await clickTaskResult(p, 'job-1');
+    const panel = resultPanelOf(p, 'job-1');
+    const plot = panel.querySelector<SVGSVGElement>('[data-result-plot]');
+    expect(plot).not.toBeNull();
+    // jsdom has no layout → `clientWidth` 0 → fallback `PLOT_WIDTH` (720).
+    expect(plot!.getAttribute('viewBox')).toBe('0 0 720 400');
+    // Measured width: stub `clientWidth`, re-render via a net click → the
+    // viewBox now matches the measured element width (no letterboxing).
+    Object.defineProperty(plot!, 'clientWidth', {
+      configurable: true,
+      value: 800,
+    });
+    const target = panel.querySelector('[data-result-hits] [data-net="1"]');
+    if (target === null) throw new Error('hit target for net 1 not found');
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(plot!.getAttribute('viewBox')).toBe('0 0 800 400');
+  });
+
+  /* ---- Task 54 follow-ups (UI; docs „From Task 54") ---- */
+
+  it('result tab open + switch to the main tab → `.result-panels` container hidden (Task 54: the canvas gets the full viewer again)', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const panels = shadowOf(p).querySelector<HTMLElement>('[data-result-panels]');
+    expect(panels).not.toBeNull();
+    // No result tab yet → the container is hidden (main tab active).
+    expect(panels!.hidden).toBe(true);
+    // Open the result tab → the container shows (active panel inside).
+    await clickTaskResult(p, 'job-1');
+    expect(panels!.hidden).toBe(false);
+    expect(simViewer(p).activeTab).toBe('job-1');
+    // Back to the main tab → the container hides again (before the
+    // fix it stayed displayed with `flex: 1` and occupied the top
+    // half of the viewer).
+    tabOf(p, 'main').querySelector<HTMLButtonElement>('.tab-label')!.click();
+    await flush();
+    expect(simViewer(p).activeTab).toBe('main');
+    expect(canvasOf(p).hidden).toBe(false);
+    expect(panels!.hidden).toBe(true);
+  });
+
+  it('task bar list rows carry the analysis text after the label (Task 54: `firstAnalysisLine` of the job netlist)', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    await openTaskList(p);
+    const row = taskbarShadowOf(p).querySelector<HTMLElement>('.taskbar-row')!;
+    expect(row.querySelector('.taskbar-label')?.textContent).toBe('Auftrag 1');
+    // The reference netlist ends with `.op` (synthesis).
+    expect(row.querySelector('.taskbar-analysis')?.textContent).toBe('.op');
+  });
+
+  it('completion toast (Task 54): `done` → visible with the job line; „Zeigen" opens the result tab; ✕ hides it; `error` → no toast', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    // Done → the toast is visible (bottom right) with heading + job line.
+    const toast = toastOf(p);
+    expect(toast.hidden).toBe(false);
+    expect(toast.querySelector('.toast-heading')?.textContent).toBe(
+      'Ergebnis fertig'
+    );
+    expect(toast.querySelector('[data-toast-job]')?.textContent).toBe(
+      'Auftrag 1 · .op'
+    );
+    // „Zeigen" opens (focuses) the result tab and hides the toast.
+    toast.querySelector<HTMLButtonElement>('.toast-show')!.click();
+    await flush();
+    await p.waitForChanges();
+    expect(simViewer(p).activeTab).toBe('job-1');
+    expect(tabOf(p, 'job-1')).not.toBeNull();
+    expect(toast.hidden).toBe(true);
+    // Menu runs only submit while the main tab is active → switch back.
+    tabOf(p, 'main').querySelector<HTMLButtonElement>('.tab-label')!.click();
+    await flush();
+    // ✕ hides the toast without jumping (fresh run + tab close state).
+    simState.error = 'simulation: kaputt';
+    menuTitleOf(p, 'simulate').click();
+    await flush();
+    simEntryOf(p).click();
+    await flush(100);
+    await p.waitForChanges();
+    // `error` → NO toast (errors stay reachable via the row button).
+    expect(toast.hidden).toBe(true);
+    simState.error = undefined;
+    menuTitleOf(p, 'simulate').click();
+    await flush();
+    simEntryOf(p).click();
+    await flush(100);
+    await p.waitForChanges();
+    expect(toast.hidden).toBe(false);
+    toast.querySelector<HTMLButtonElement>('.toast-close')!.click();
+    await flush();
+    expect(toast.hidden).toBe(true);
+    // The job-2 tab is still closed (✕ does not jump).
+    expect(tabBarOf(p).querySelector('[data-tab="job-2"]')).toBeNull();
+  });
+
+  it('completion toast (Task 54): auto-dismiss after ~8 s; a second completion replaces the first toast', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    // First job → toast; a second completion replaces it (one at a time).
+    await runSimulation(p);
+    const toast = toastOf(p);
+    expect(toast.hidden).toBe(false);
+    expect(toast.querySelector('[data-toast-job]')?.textContent).toBe(
+      'Auftrag 1 · .op'
+    );
+    await runSimulation(p);
+    expect(toast.hidden).toBe(false);
+    expect(toast.querySelector('[data-toast-job]')?.textContent).toBe(
+      'Auftrag 2 · .op'
+    );
+    // Auto-dismiss: `TOAST_DISMISS_MS` (8 s) — real timers, extended
+    // test timeout.
+    await flush(8500);
+    expect(toast.hidden).toBe(true);
+  }, 20000);
+
+  it('result panel snapshot carries the plan grid (Task 54): `<pattern>` + `rect.plan-grid` inside the viewport `<g>`, unique pattern id per panel', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    await clickTaskResult(p, 'job-1');
+    const svg = resultPanelOf(p, 'job-1').querySelector('[data-result-schematic]');
+    expect(svg).not.toBeNull();
+    // The grid `<defs>` + `rect.plan-grid` are the FIRST children of the
+    // viewport `<g>` (below all plan elements).
+    const rect = svg!.querySelector('rect.plan-grid');
+    expect(rect).not.toBeNull();
+    const viewport = rect!.parentElement;
+    expect(viewport).not.toBeNull();
+    const defs = svg!.querySelector('defs');
+    expect(defs).not.toBeNull();
+    expect(viewport!.firstElementChild).toBe(defs);
+    expect(viewport!.children[1]).toBe(rect);
+    const pattern = svg!.querySelector('pattern');
+    expect(pattern).not.toBeNull();
+    expect(rect!.getAttribute('fill')).toBe(`url(#${pattern!.getAttribute('id')})`);
+    // Grid bounds are set (visible viewBox fallback in jsdom).
+    expect(rect!.getAttribute('width')).not.toBeNull();
+    // Second panel → a SECOND unique pattern id (no `url(#…)` collision).
+    // Menu runs only submit while the main tab is active → switch back.
+    tabOf(p, 'main').querySelector<HTMLButtonElement>('.tab-label')!.click();
+    await flush();
+    await runSimulation(p);
+    await clickTaskResult(p, 'job-2');
+    const svg2 = resultPanelOf(p, 'job-2').querySelector('[data-result-schematic]');
+    expect(svg2).not.toBeNull();
+    const pattern2 = svg2!.querySelector('pattern');
+    expect(pattern2).not.toBeNull();
+    expect(pattern2!.getAttribute('id')).not.toBe(pattern!.getAttribute('id'));
+  });
+
+  it('splash version line (Task 54): `v<version> · Build <YYYY-MM-DD HH:mm>` under the claim', async () => {
+    const p = await page();
+    await flush();
+    const line = splashOf(p).querySelector<HTMLElement>('.splash-version');
+    expect(line).not.toBeNull();
+    expect(line!.textContent).toMatch(/^v\d+\.\d+\.\d+ · Build \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    // The footer line: „Später" left + the primary right (no library →
+    // the primary is hidden; the setup button is gone entirely).
+    expect(splashOf(p).querySelector('.splash-actions')).toBeNull();
+    expect(splashOf(p).querySelector('[data-splash-setup]')).toBeNull();
+    expect(splashPrimaryOf(p).hidden).toBe(true);
+  });
+
 });
 
 /* ==================================================================== *

@@ -1,0 +1,175 @@
+:host {
+  /* Docked in the app root's status bar, left half (docs „Asynchrone
+     Simulations-Aufträge (Task 52)" → „Task bar"; user request
+     2026-12-12: previously a fixed box at the bottom right — the box
+     styling is gone, the status bar provides surface + border). */
+  display: block;
+}
+
+.taskbar {
+  /* Positioning reference for the drop-up list (overlay above the bar —
+     the status bar height stays constant while the list is open). */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #ECE5DA;
+  font-size: 12px;
+}
+
+/* ---- Drop-up list (icon toggle; overlay above the status bar) ---- */
+
+.taskbar-list {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  min-width: 260px;
+  max-width: 360px;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid #332E27;
+  border-radius: 4px;
+  background: #17140F;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+.taskbar-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.taskbar-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid #2A251E;
+}
+
+.taskbar-row:last-child {
+  border-bottom: none;
+}
+
+.taskbar-label {
+  color: #FFFFFF;
+  white-space: nowrap;
+}
+
+/* Analyzed directive after the label (Task 54, e. g. `.tran 0 10m`). */
+.taskbar-analysis {
+  font-family: ui-monospace, Consolas, monospace;
+  color: #A29888;
+  white-space: nowrap;
+}
+
+.taskbar-status {
+  color: #A29888;
+  white-space: nowrap;
+}
+
+.taskbar-duration {
+  font-family: ui-monospace, Consolas, monospace;
+  color: #A29888;
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+.taskbar-row-result {
+  padding: 2px 8px;
+  font-size: 12px;
+  font-family: inherit;
+  color: #ECE5DA;
+  background: #2A251E;
+  border: 1px solid #332E27;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.taskbar-row-result:hover {
+  background: #332E27;
+}
+
+/* ---- Bar: status + duration slot + progress + percent + icon ---- */
+
+.taskbar-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.taskbar-active {
+  color: #ECE5DA;
+  white-space: nowrap;
+}
+
+.taskbar-timer {
+  font-family: ui-monospace, Consolas, monospace;
+  color: #A29888;
+  white-space: nowrap;
+}
+
+/* Progress track: indeterminate — a 40 %-wide fill slides left → right
+   on a loop (no `.tran` sample yet); determinate (Task 50): inline
+   width `time / tstop`, the animation stops.
+   `min-width` keeps the bar visible in the docked (content-sized)
+   status-bar cluster. */
+.taskbar-progress {
+  flex: 1;
+  min-width: 120px;
+  height: 4px;
+  border-radius: 2px;
+  background: #332E27;
+  overflow: hidden;
+}
+
+.taskbar-progress-fill {
+  width: 40%;
+  height: 100%;
+  border-radius: 2px;
+  background: #E18D1A;
+  animation: taskbar-indeterminate 1.1s ease-in-out infinite;
+}
+
+.taskbar-progress-fill--determinate {
+  animation: none;
+  transition: width 120ms linear;
+}
+
+@keyframes taskbar-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+/* Percent text of the determinate bar (Task 54): fixed width so the
+   digits never shift the layout („37 %"; language-neutral). */
+.taskbar-pct {
+  min-width: 3.5em;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  color: #A29888;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.taskbar-icon {
+  padding: 2px 8px;
+  font-size: 14px;
+  font-family: inherit;
+  line-height: 1;
+  color: #ECE5DA;
+  background: none;
+  border: 1px solid #332E27;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.taskbar-icon:hover {
+  background: #2A251E;
+}

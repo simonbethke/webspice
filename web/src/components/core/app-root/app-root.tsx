@@ -1,6 +1,7 @@
 import { Component, Element, h } from '@stencil/core';
 import {
   defaultConfig,
+  renderSchematic,
   renderSymbolPreview,
   symbolLookupKey,
 } from '../../../render/render';
@@ -23,11 +24,22 @@ import {
   importFromZip,
 } from '../../../symbol-library/symbol-library';
 import { AsySymbol, Schematic } from '../../../types/ast';
-import type { SimulationResult, SimProgress } from '../../../types/sim';
-import { generateNetlist, hasTranDirective, netsFromAst, Nets } from '../../../sim/netlist';
+import type {
+  SimJob,
+  SimJobStatus,
+  SimulationResult,
+  SimProgress,
+} from '../../../types/sim';
+import {
+  firstAnalysisLine,
+  generateNetlist,
+  hasTranDirective,
+  netsFromAst,
+} from '../../../sim/netlist';
 import { extractBlockSubckts } from '../../../sim/block-extract';
-import { formatOpReport, formatTranCsv } from '../../../sim/op-report';
-import { renderPlot } from '../../../sim/plot';
+import { formatOpReport } from '../../../sim/op-report';
+import { JobQueue, type JobRunner } from '../../../sim/job-queue';
+import { renderPlot, PLOT_WIDTH } from '../../../sim/plot';
 import {
   dataFlagTextAnchor,
   DataFlag,
@@ -47,7 +59,10 @@ import {
   type Language,
   type Translations,
 } from '../../../i18n';
+import { BUILD_TIME, BUILD_VERSION } from '../../../build-info';
 import { ToolbarMenu } from '../ws-toolbar/ws-toolbar';
+import { TaskbarJob } from '../ws-taskbar/ws-taskbar';
+import { attachResultPanZoom } from './result-pan-zoom';
 
 /**
  * `window.showDirectoryPicker()` (File System Access API; Chromium —
@@ -70,6 +85,12 @@ function pickDirectory(): Promise<FileSystemDirectoryHandle> | null {
  * not natively focusable). Both support the `disabled` property; the
  * viewer only needs those, so the refs stay tag-agnostic.
  */
+/**
+ * Completion toast (Task 54): auto-dismiss delay (ms) — a new
+ * completion replaces the toast before it (only one at a time).
+ */
+const TOAST_DISMISS_MS = 8000;
+
 type ButtonRef = HTMLElement & {
   disabled?: boolean;
   focusButton?: () => Promise<void>;
@@ -96,6 +117,22 @@ type DialogEl = HTMLElement & {
 type ToolbarEl = HTMLElement & {
   menus: ToolbarMenu[];
   escapeClose: boolean;
+};
+
+/**
+ * Task 52: `<ws-taskbar>` host — the Stencil props the viewer uses
+ * (docs „Asynchrone Simulations-Aufträge (Task 52)" → „Task bar"): the
+ * rows + texts are rebuilt imperatively (`syncTaskbar`) on job changes
+ * and language change; actions arrive via `taskbar-action`.
+ */
+type TaskbarEl = HTMLElement & {
+  jobs: TaskbarJob[];
+  activeText: string;
+  timerText: string;
+  progress?: number | null;
+  pctText: string;
+  listAria: string;
+  resultText: string;
 };
 
 /**
@@ -150,6 +187,14 @@ export class AppRoot {
    */
   private wsCanvasEl: CanvasEl | null = null;
   private statusEl: HTMLElement | null = null;
+  /** Task bar host (Task 52, `<ws-taskbar>`; docked in the status bar,
+   *  left half — Task 53 follow-up; props set imperatively via
+   *  `syncTaskbar`). */
+  private taskbarEl: TaskbarEl | null = null;
+  /** Parse-data span, right half of the status bar (Task 53 follow-up);
+   *  `setStatus()`/`renderStatus()` write here (NOT into `.status`, which
+   *  would destroy the docked task bar). */
+  private statusDataEl: HTMLElement | null = null;
   private errorEl: HTMLElement | null = null;
   /**
    * The renderer's only symbol-resolution access (`render.ts` stays
@@ -183,10 +228,12 @@ export class AppRoot {
   private splashEl: DialogEl | null = null;
   /** Hero strip (Task 25): `hidden` on `<img>` failure (onerror). */
   private splashHeroEl: HTMLElement | null = null;
-  /** Primary splash CTA (Task 25, "Open schematic"; A11y focus when shown). */
+  /** Primary splash CTA (Task 25, "Open schematic"; A11y focus when
+   *  shown). Task 54: footer-right, visible only with a library. */
   private splashCtaEl: ButtonRef | null = null;
-  /** „Bibliothek einrichten" (Task 25): visible when no library exists. */
-  private setupBtnEl: HTMLElement | null = null;
+  /** „Später" link (splash footer left, Task 54: focus fallback when
+   *  the primary CTA is hidden — no library). */
+  private splashSkipEl: HTMLElement | null = null;
   /** Setup wizard over the splash (Task 25, `data-wizard`), imperatively via `open` (Task 43). */
   private wizardEl: DialogEl | null = null;
   /** Current wizard step (1 = welcome, 2 = source, 3 = progress/result). */
@@ -296,65 +343,78 @@ export class AppRoot {
   private lastFile: { name: string; bytes: number; ms: number } | null = null;
   /** Settings language select (Task 31, `data-language-select`). */
   private languageSelectEl: HTMLSelectElement | null = null;
-  /** Simulation dialog (Task 33, `data-sim`), imperative via `open` (Task 43). */
-  private simEl: DialogEl | null = null;
-  /** Body of the simulation dialog (Task 33, `[data-sim-body]`). */
-  private simBodyEl: HTMLElement | null = null;
+  /** Tab bar (Task 52, `[data-tab-bar]`): main tab + result tabs, built
+   *  imperatively (`renderTabBar` — the viewer does not re-render). */
+  private tabBarEl: HTMLElement | null = null;
+  /** Container of the result panels (Task 52, `[data-result-panels]`). */
+  private resultPanelsEl: HTMLElement | null = null;
+  /** Completion toast (Task 54, `[data-toast]`): container + job line
+   *  (`[data-toast-job]`), toggled imperatively via `hidden`. */
+  private toastEl: HTMLElement | null = null;
+  private toastJobEl: HTMLElement | null = null;
+  /** Error dialog (Task 52, `[data-sim-error-dialog]`), imperative via
+   *  `open` (Task 43): run errors + generator errors. */
+  private simErrorEl: DialogEl | null = null;
+  /** Body of the error dialog (Task 52, `[data-sim-error-body]`). */
+  private simErrorBodyEl: HTMLElement | null = null;
   /**
-   * „OK" footer button of the simulation dialog (2026-12-07,
-   * `[data-sim-ok]`): hidden while the run is going, shown (and the
-   * duration line added) when the run finishes (docs „Behavior of
-   * `<app-root>`" → „Simulations-Dialog").
+   * Open result tabs (Task 52): one per finished job, in opening order;
+   * the panel is built imperatively (read-only view of the job snapshot).
    */
-  private simOkEl: HTMLElement | null = null;
+  private resultTabs: Array<{ jobId: string; panel: HTMLElement }> = [];
+  /** Active tab (Task 52): `'main'` (the editable plan) or a result-tab
+   *  job id. */
+  private activeTab = 'main';
   /**
-   * „Copy result" footer button (2026-12-12, `[data-sim-copy]`): hidden
-   * while the run is going and on errors, shown on success (docs
-   * „Behavior of `<app-root>`" → „Copy result button").
+   * Completion toast (Task 54, docs „Completion toast"): the job whose
+   * result is shown (`null` = none) + the auto-dismiss timeout.
    */
-  private simCopyEl: HTMLElement | null = null;
-  /** Pending label restore of the copy feedback („Kopiert" → original). */
-  private simCopyRestoreHandle: number | null = null;
+  private toastJobId: string | null = null;
+  private toastTimer: number | null = null;
+  /** Last seen status per job (Task 52): the queue mutates job objects in
+   *  place, so `onJobsChanged` compares against this map to detect
+   *  transitions. */
+  private jobStatusSeen: Map<string, SimJobStatus> = new Map();
+  /** Wall-clock start (ms) per job (Task 52): recorded on the `running`
+   *  transition; duration of a finished job = end − start. */
+  private taskStartedAt: Map<string, number> = new Map();
+  /** Duration in seconds of finished jobs (Task 52; `done` rows/bar). */
+  private taskDurationSec: Map<string, number> = new Map();
+  /** First `.tran` progress sample of the running job seen (Task 52):
+   *  the bar switches to the determinate fill + percent text (Task 54:
+   *  the former wall-clock timer and `t = …` text are gone — the
+   *  ticking text „sprang"). */
+  private taskProgressActive = false;
+  /** Ratio (`time/tstop`) and percent text (`37 %`) of the running job
+   *  (Task 54; percent text language-neutral, fixed-width slot). */
+  private taskRatio: number | null = null;
+  private taskPctText = '';
   /**
-   * Run bookkeeping of the simulation dialog (2026-12-07): start
-   * timestamp (`performance.now()`), the live-timer interval handle
-   * and the dismiss flag — closing the dialog mid-run keeps it closed
-   * at the end (no re-pop) (docs „Ergebnis-Darstellung auf dem Plan"
-   * → „Simulations-Dialog mit Timer").
+   * Job runner adapter (Task 52): one job = one `simulateOpProgress()`
+   * run on the shared WASM worker; the JSON string is parsed here so the
+   * queue stays free of WASM details.
    */
-  private simRunStartedAt: number | null = null;
-  private simTimerHandle: number | null = null;
-  private simDialogDismissed = false;
-  /**
-   * `true` once the current run received its first `.tran` progress
-   * sample (Task 50): the running state shows the simulated time
-   * (`t = …`) + determinate bar instead of the wall clock. Reset by
-   * `openSimRun` (each run starts wall-clock/indeterminate).
-   */
-  private simProgressActive = false;
-  /** Hover-hint tooltip over the canvas (2026-12-06, `[data-sim-hint]`). */
-  private simHintEl: HTMLElement | null = null;
-  /** `.canvas` element: positioning reference for the hover hint. */
+  private runJob: JobRunner = async (
+    netlist: string,
+    onProgress: (progress: SimProgress) => void,
+  ): Promise<SimulationResult> => {
+    const json = await simulateOpProgress(netlist, onProgress);
+    return JSON.parse(json) as SimulationResult;
+  };
+  /** FIFO job queue (Task 52): serial, RAM only. `onChange` tracks the
+   *  status transitions + syncs the task bar; `onJobProgress` forwards
+   *  each sample to the running job's determinate bar (`t = …` text). */
+  private jobQueue = new JobQueue(this.runJob, {
+    onChange: (): void => {
+      this.onJobsChanged();
+    },
+    onJobProgress: (jobId: string, progress: SimProgress): void => {
+      this.onJobProgress(jobId, progress);
+    },
+  });
+  /** `.canvas` wrapper: hidden while a result tab is active (the result
+   *  panel takes its space; docs „Tab-Modell"). */
   private canvasEl: HTMLElement | null = null;
-  /** `<g data-sim-labels>` in the viewport `<g>` (2026-12-06); pans with the plan. */
-  private simLabelGroupEl: SVGGElement | null = null;
-  /** DATAFLAG lines of the loaded plan (parsed from `ast.extras`). */
-  private simDataFlags: DataFlag[] = [];
-  /** Net machinery of the loaded plan (`nameAt` for `$`/hover resolution). */
-  private simNets: Nets | null = null;
-  /** Last `.op`/`.tran` result of the loaded plan (`null` → labels `???`, no hints). */
-  private simResult: SimulationResult | null = null;
-  /** Plot pane (Task 48, `[data-plot-pane]`), toggled imperatively via
-   *  `hidden` (no @State) — split pane in the upper area. */
-  private plotPaneEl: HTMLElement | null = null;
-  /** SVG host of the plot pane (Task 48, `[data-plot-svg]`). */
-  private plotSvgEl: SVGSVGElement | null = null;
-  /** Selected nets of the plot pane (Task 48): net names in click
-   *  order; toggle semantics — a re-click removes the net again. */
-  private plotSelection: string[] = [];
-  /** `true` while the current result is a `.tran` result (Task 48):
-   *  only then do net clicks open/extend the plot pane. */
-  private tranResultAvailable = false;
   /** Export window (Task 36, `data-export`), imperative via `open` (Task 43). */
   private exportEl: DialogEl | null = null;
   /** Category list of the export window (Task 36, `[data-export-list]`). */
@@ -377,9 +437,11 @@ export class AppRoot {
       this.setStatus(this.libraryTail() + this.resolutionTail());
       // Start experience (Task 25, docs „Start-Erlebnis (Task 25)"): splash
       // always at app start; setup wizard on top additionally when no
-      // library has been imported.
+      // library has been imported. Task 54: the footer primary is
+      // synced first — `showSplash` focuses it (or the „Später" link
+      // when it is hidden).
+      this.syncSplashOpen();
       this.showSplash();
-      this.syncSetupButton();
       if (this.libraryMeta === null) {
         this.openWizard(1);
       }
@@ -430,7 +492,7 @@ export class AppRoot {
       const meta = await importRun();
       await this.reloadLibrary();
       this.setError(null);
-      this.syncSetupButton();
+      this.syncSplashOpen();
       this.hideNoFile();
       if (success !== undefined) {
         // Path-specific success line (Task 27: archive import).
@@ -564,9 +626,9 @@ export class AppRoot {
       this.setStatus(this.tr('libraryRemoved') + this.resolutionTail());
       this.updateSettingsStatus();
       this.syncLibraryExportButton();
-      // Task 25: „Bibliothek einrichten" visible again (no auto-reopen
-      // of the splash; the button reopens the wizard starting at step 1).
-      this.syncSetupButton();
+      // Task 54: the splash footer primary follows the library state
+      // (no auto-reopen of the splash).
+      this.syncSplashOpen();
     } catch (err) {
       this.setError(typeof err === 'string' ? err : String(err));
     }
@@ -576,12 +638,13 @@ export class AppRoot {
     const root = this.el.shadowRoot;
     if (root === null) return;
     this.statusEl = root.querySelector('.status');
+    this.statusDataEl = root.querySelector('.status-data');
     this.errorEl = root.querySelector('.error-panel');
     // Start experience (Task 25): splash + setup wizard + no-file watermark.
     this.splashEl = root.querySelector('[data-splash]') as DialogEl | null;
     this.splashHeroEl = root.querySelector('.splash-hero');
     this.splashCtaEl = root.querySelector('[data-splash] .splash-primary') as ButtonRef | null;
-    this.setupBtnEl = root.querySelector('[data-splash-setup]') as HTMLElement | null;
+    this.splashSkipEl = root.querySelector('[data-splash] .splash-skip');
     this.wizardEl = root.querySelector('[data-wizard]') as DialogEl | null;
     this.wizardStatusEl = root.querySelector('[data-wizard-status]');
     this.wizardErrorEl = root.querySelector('[data-wizard-error]');
@@ -613,21 +676,25 @@ export class AppRoot {
     this.libraryExportBtnEl = root.querySelector('[data-library-export]') as
       | ButtonRef
       | null;
-    // Task 33: simulation dialog (imperative, like Settings).
-    this.simEl = root.querySelector('[data-sim]') as DialogEl | null;
-    this.simBodyEl = root.querySelector('[data-sim-body]');
-    // 2026-12-07: „OK" footer button; hover hint + canvas positioning ref.
-    this.simOkEl = root.querySelector('[data-sim-ok]') as HTMLElement | null;
-    // 2026-12-12: „Copy result" footer button (docs „Copy result button").
-    this.simCopyEl = root.querySelector('[data-sim-copy]') as HTMLElement | null;
-    // Task 47: plot window (transient results).
-    this.plotPaneEl = root.querySelector('[data-plot-pane]');
-    this.plotSvgEl = root.querySelector('svg[data-plot-svg]');
-    // 2026-12-12: delegated legend click (user request: clicking a
-    // legend entry removes the curve; docs „Plot pane (Task 48)").
-    this.plotSvgEl?.addEventListener('click', this.onPlotLegendClick);
-    this.simHintEl = root.querySelector('[data-sim-hint]');
+    // Task 52: tab bar + result panels + error dialog (all imperative).
+    this.tabBarEl = root.querySelector('[data-tab-bar]');
+    this.resultPanelsEl = root.querySelector('[data-result-panels]');
+    // Task 54: completion toast (bottom-right, imperative `hidden`).
+    this.toastEl = root.querySelector('[data-toast]');
+    this.toastJobEl = root.querySelector('[data-toast-job]');
+    this.simErrorEl = root.querySelector(
+      '[data-sim-error-dialog]'
+    ) as DialogEl | null;
+    this.simErrorBodyEl = root.querySelector('[data-sim-error-body]');
     this.canvasEl = root.querySelector('.canvas');
+    this.renderTabBar();
+    // Task 54: sync the panel container visibility once at startup (the
+    // container hides while the main tab is active; `activateTab` alone
+    // would leave it displayed until the first tab switch).
+    this.syncResultPanels();
+    // Task 52: task bar (docked in the status bar, left half — Task 53
+    // follow-up; props set imperatively).
+    this.taskbarEl = root.querySelector('ws-taskbar') as TaskbarEl | null;
     // Task 45: the drawing area — `<ws-canvas>` (ref callback also sets
     // it; the query is the fallback for tests that replace the host).
     this.wsCanvasEl = root.querySelector('ws-canvas') as CanvasEl | null;
@@ -643,16 +710,20 @@ export class AppRoot {
     void this.startLibrary();
   }
 
+  /** Task 54: the toast auto-dismiss timer must not outlive the viewer. */
   componentWillUnmount(): void {
-    // 2026-12-07: stop the simulation live-timer interval.
-    this.stopSimTimer();
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
   }
 
   private setStatus(text: string): void {
-    if (this.statusEl !== null) {
-      this.statusEl.textContent = text;
-      this.statusEl.hidden = false;
-    }
+    // Task 53 follow-up: write into the `.status-data` span (right half),
+    // NOT into `.status` (which would destroy the docked task bar); unhide
+    // the whole status bar.
+    if (this.statusDataEl !== null) this.statusDataEl.textContent = text;
+    if (this.statusEl !== null) this.statusEl.hidden = false;
   }
 
   private setError(message: string | null): void {
@@ -748,6 +819,12 @@ export class AppRoot {
     this.renderLibraryStatus();
     this.renderLibraryList();
     this.renderWizard();
+    // Task 52: tab labels (main tab = file name or `tabPlan`; result
+    // tabs = `tabResult` with the job ordinal) — rebuilt imperatively.
+    this.renderTabBar();
+    // Task 52: task bar rows + texts (status/duration/result labels) in
+    // the new language.
+    this.syncTaskbar();
     // Task 43: dialog titles + ✕ labels (the dialog hosts carry no
     // `data-i18n` — that would destroy their slotted content).
     this.syncDialogTexts();
@@ -794,7 +871,7 @@ export class AppRoot {
       [this.settingsEl, 'settingsTitle'],
       [this.libraryEl, 'libraryTitle'],
       [this.exportEl, 'exportTitle'],
-      [this.simEl, 'simTitle'],
+      [this.simErrorEl, 'taskErrorTitle'],
       [this.infoEl, 'infoTitle'],
     ];
     for (const [el, key] of titled) {
@@ -807,11 +884,10 @@ export class AppRoot {
 
   /**
    * Task 43: sync the `escapeClose` gate — exactly the **topmost** open
-   * dialog of the Escape chain (Simulation → Export → Bibliothek →
-   * Settings → Info; Task 48: the plot pane is no dialog and left the
-   * chain) reports a consumed Escape (`dialog-close`); the splash and
-   * the wizard never participate. Called after every open/close of a
-   * chain dialog.
+   * dialog of the Escape chain (Task 52: Fehler → Export → Bibliothek →
+   * Settings → Info; the simulation dialog is gone) reports a consumed
+   * Escape (`dialog-close`); the splash and the wizard never participate.
+   * Called after every open/close of a chain dialog.
    * Task 44: additionally the `<ws-toolbar>` gate — while any chain
    * dialog is open the menus never react to the same Escape (docs
    * „Dialog component (Task 43)" → Escape chain).
@@ -819,7 +895,7 @@ export class AppRoot {
   private syncEscapeTargets(): void {
     const chain: DialogEl[] = [];
     for (const el of [
-      this.simEl,
+      this.simErrorEl,
       this.exportEl,
       this.libraryEl,
       this.settingsEl,
@@ -840,15 +916,22 @@ export class AppRoot {
    * Start experience: splash + setup wizard + no-file (Task 25)
    * ------------------------------------------------------------------ */
 
-  /** „Bibliothek einrichten" visible as long as there is no library (Task 25). */
-  private syncSetupButton(): void {
-    const btn = this.setupBtnEl;
-    if (btn !== null) btn.hidden = this.libraryMeta !== null;
+  /**
+   * Footer primary „Schematic öffnen" (Task 54): visible only when a
+   * library is loaded — with no library **neither** „Schematic öffnen"
+   * **nor** a setup button appears (the wizard opens automatically
+   * above the splash; reopening it is only possible via Settings →
+   * „Verzeichnis…"). Replaces the former `syncSetupButton`.
+   */
+  private syncSplashOpen(): void {
+    const btn = this.splashCtaEl;
+    if (btn !== null) btn.hidden = this.libraryMeta === null;
   }
 
   /**
    * Show the splash (Task 25); A11y (docs „Start-Erlebnis (Task 25)"):
-   * focus on the primary CTA.
+   * focus on the primary CTA — the „Später" link when the CTA is hidden
+   * (no library, Task 54).
    */
   private showSplash(): void {
     if (this.splashEl !== null) {
@@ -856,7 +939,12 @@ export class AppRoot {
     }
     // While splash/wizard are visible the watermark stays away.
     this.showNoFile();
-    if (this.splashCtaEl !== null) this.splashCtaEl.focusButton?.();
+    const cta = this.splashCtaEl;
+    if (cta !== null && !cta.hidden) {
+      cta.focusButton?.();
+      return;
+    }
+    this.splashSkipEl?.focus();
   }
 
   /** Hide the splash ("Later", file success, import success). */
@@ -1018,7 +1106,7 @@ export class AppRoot {
   private endStartExperience(): void {
     this.hideSplash();
     this.closeWizard();
-    this.syncSetupButton();
+    this.syncSplashOpen();
     if (this.ast === null) {
       this.showNoFile();
     } else {
@@ -1047,17 +1135,9 @@ export class AppRoot {
   }
 
   /**
-   * „Bibliothek einrichten" (splash, Task 25): opens the setup wizard
-   * (reset to step 1) above the splash — instead of the settings window
-   * (docs „Start-Erlebnis (Task 25)").
-   */
-  private onSplashSetup = (): void => {
-    this.openWizard(1);
-  };
-
-  /**
-   * "Open schematic" (splash, Task 25): primary CTA; same path as
-   * File→„Open…" (`onFileOpen`) — hidden `.asc` `<input>` + `loadFile`.
+   * "Open schematic" (splash footer right, Task 54): primary CTA; same
+   * path as File→„Open…" (`onFileOpen`) — hidden `.asc` `<input>` +
+   * `loadFile`.
    */
   private onSplashOpenSchematic = (): void => {
     this.onFileOpen();
@@ -1379,7 +1459,8 @@ export class AppRoot {
   }
 
   /* ------------------------------------------------------------------ *
-   * Simulation (Task 33): `.op` analysis via `rgspice` (WASM)
+   * Simulation jobs (Task 52): FIFO queue over the shared WASM worker,
+   * read-only result tabs (docs „Asynchrone Simulations-Aufträge (Task 52)")
    * ------------------------------------------------------------------ */
 
   /**
@@ -1395,37 +1476,27 @@ export class AppRoot {
   }
 
   /**
-   * „Analyse starten" (simulation menu, Task 33; Task 47: runs whatever
-   * the schematic declares): block-symbol extraction → netlist generator
-   * → WASM `simulateOpProgress()` (Task 50, rgspice R22; fail-fast
-   * errors + `.tran` progress samples) → results on the
-   * plan (2026-12-06: DATAFLAG labels + hover hints). 2026-12-07 (User-
-   * Request): the run opens the simulation dialog immediately in its
-   * running state (busy text + live timer + indeterminate bar); the
-   * dialog stays open at the end with the duration line and the „OK"
-   * button, carrying any error/warning content directly — never an
-   * uncaught exception (docs „Behavior of `<app-root>`" →
-   * „Simulations-Dialog", „Ergebnis-Darstellung auf dem Plan").
-   * Task 50: `.tran` progress samples switch the running state to the
-   * simulated time (determinate bar + `t = …` text, see `onSimProgress`).
-   * Task 47: a `.tran` directive in the netlist (`hasTranDirective`,
-   * directive-based, not result-based — user decision) switches the
-   * result display: the plot window opens above the simulation dialog
-   * (docs „Behavior of `<app-root>`" → „Plot window (Task 47)");
-   * `.op` (fallback when no analysis is declared) keeps the operating
-   * point report in the simulation dialog.
+   * „Analyse starten" (simulation menu; Task 52): submits a job to the
+   * FIFO queue — block-symbol extraction → netlist generator →
+   * `jobQueue.submit(netlist, snapshot)`; the run executes on the shared
+   * WASM worker, the UI never blocks (docs „Asynchrone
+   * Simulations-Aufträge (Task 52)"). Generator errors (`extractBlock-
+   * Subckts`/`generateNetlist`) open the error dialog with the
+   * multi-error list and create **no job**; run errors arrive via the
+   * queue (`error` status) and open the error dialog with the fail-fast
+   * `simulation: …` string. Submit happens only from the active editable
+   * tab — a result tab submits nothing.
    */
   private onRunAnalysis = async (): Promise<void> => {
     const ast = this.ast;
     if (ast === null) return;
+    // Submit only from the active editable tab (Task 52, docs „Tab-
+    // Modell"): result tabs are read-only views.
+    if (this.activeTab !== 'main') return;
     // Models from the library (IDB `models` store) → inline expansion of
     // `.include`/`.inc`/`.lib` directives (docs „Simulation (Task 33)"
     // → „Datei-Einbindung"); keys are already lowercased basenames.
     const models = new Map(this.libraryModels.map((m) => [m.name, m.raw]));
-    // Running state (timer + bar) before the (blocking) WASM call;
-    // `waitForPaint` lets the browser paint it first (2026-12-06).
-    this.openSimRun();
-    await this.waitForPaint();
     try {
       const api = await ensureWasm();
       const parsePlan = (raw: string): Schematic | null => {
@@ -1438,132 +1509,675 @@ export class AppRoot {
       const extracted = extractBlockSubckts(models, this.symbols, parsePlan);
       if (extracted.ok === false) {
         // Stable English error from the pure core, framed by the UI.
-        this.showSimErrors(extracted.errors, 'simNetlistErrors');
+        this.showGeneratorErrors(extracted.errors);
         return;
       }
       const gen = generateNetlist(ast, this.symbols, extracted.models);
       if (gen.ok === false) {
-        this.showSimErrors(gen.errors, 'simNetlistErrors');
+        this.showGeneratorErrors(gen.errors);
         return;
       }
-      const json = await simulateOpProgress(gen.netlist, this.onSimProgress);
-      const result = JSON.parse(json) as SimulationResult;
-      if (hasTranDirective(gen.netlist)) {
-        this.showTranResult(result);
-      } else {
-        this.showSimResult(result);
-      }
+      // Snapshot: deep copy of the AST at job time (read-only, decoupled
+      // from the live drawing; docs „Job object").
+      const snapshot: Schematic = JSON.parse(JSON.stringify(ast));
+      this.jobQueue.submit(gen.netlist, snapshot);
     } catch (err) {
       // Error contract (docs „WASM / Web-Export" → „Fehler-Vertrag"):
-      // `simulateOpProgress` is fail-fast (Task 50 user decision) —
-      // errors are single `simulation: …` display strings, shown as one
-      // error block (the Task-40 list display survives for generator
-      // errors only, which never reach the WASM side).
-      this.showSimError(typeof err === 'string' ? err : String(err));
-    } finally {
-      this.finishSimRun();
+      // fail-fast `simulation: …` display strings — one error block in
+      // the error dialog.
+      this.showRunError(typeof err === 'string' ? err : String(err));
     }
   };
 
   /**
-   * Opens the simulation dialog in its running state (2026-12-07):
-   * busy text (`simBusy`) + live timer (`[data-sim-timer]`, updated
-   * every 100 ms) + indeterminate bar; „OK" hidden. Starts the timer
-   * interval (the drag offset resets inside `<ws-dialog>` on close —
-   * Task 43).
+   * Job queue state changed (Task 52): tracks the status transitions per
+   * job (the queue mutates job objects in place, so the last seen status
+   * per job decides, not the array identity) — the wall-clock start on
+   * `running`, the duration on `done` — and syncs the task bar. Jobs
+   * open their result tab / the error dialog **only** via their result
+   * button (`onTaskbarAction`); a generator error still opens the error
+   * dialog directly (no job is created for it).
    */
-  private openSimRun(): void {
-    const overlay = this.simEl;
-    const body = this.simBodyEl;
-    if (overlay === null || body === null) return;
-    // Hygiene (Task 48): a new run resets the plot pane — the curves
-    // belong to the previous (`.tran`) result only.
-    this.closePlotPane();
-    this.plotSelection = [];
-    this.tranResultAvailable = false;
-    this.simDialogDismissed = false;
-    this.simProgressActive = false;
-    this.simRunStartedAt = performance.now();
-    body.innerHTML = '';
-    const run = document.createElement('div');
-    run.classList.add('sim-run');
-    const line = document.createElement('div');
-    line.classList.add('sim-run-line');
-    const text = document.createElement('span');
-    text.classList.add('sim-busy-text');
-    text.setAttribute('data-i18n', 'simBusy');
-    text.textContent = this.tr('simBusy');
-    const timer = document.createElement('span');
-    timer.classList.add('sim-run-timer');
-    timer.setAttribute('data-sim-timer', '');
-    timer.textContent = `${this.formatSimSeconds(0)} s`;
-    line.append(text, timer);
-    const bar = document.createElement('div');
-    bar.classList.add('sim-busy-bar');
-    const fill = document.createElement('div');
-    fill.classList.add('sim-busy-bar-fill');
-    bar.append(fill);
-    run.append(line, bar);
-    body.append(run);
-    if (this.simOkEl !== null) this.simOkEl.hidden = true;
-    // 2026-12-12: the copy button appears with the result (success only).
-    if (this.simCopyEl !== null) this.simCopyEl.hidden = true;
-    overlay.open = true;
-    this.syncEscapeTargets();
-    this.startSimTimer();
+  private onJobsChanged = (): void => {
+    for (const job of this.jobQueue.jobs) {
+      const seen = this.jobStatusSeen.get(job.id);
+      if (seen === job.status) continue;
+      this.jobStatusSeen.set(job.id, job.status);
+      if (job.status === 'running') {
+        // Duration reference: the wall clock starts when the run starts
+        // (not at submit); the `done` transition reads the same map —
+        // no ticking timer text anymore (Task 54).
+        this.taskStartedAt.set(job.id, Date.now());
+        this.taskProgressActive = false;
+        this.taskRatio = null;
+        this.taskPctText = '';
+      } else if (job.status === 'done') {
+        const start = this.taskStartedAt.get(job.id) ?? job.createdAt;
+        this.taskDurationSec.set(job.id, (Date.now() - start) / 1000);
+        // Completion toast (Task 54): bottom-right notification with a
+        // jump-to-result button (docs „Completion toast").
+        this.showCompletionToast(job);
+      }
+    }
+    this.syncTaskbar();
+  };
+
+  /**
+   * Progress sample of the running job (Task 52; Task 54: no timer
+   * text): the first sample switches the bar to the determinate fill
+   * (`time/tstop`) + the small percent text; a new `running`
+   * transition resets both.
+   */
+  private onJobProgress = (jobId: string, progress: SimProgress): void => {
+    // Only the running job reports progress (serial queue).
+    const job = this.jobQueue.jobs.find((candidate) => candidate.id === jobId);
+    if (job === undefined || job.status !== 'running') return;
+    this.taskProgressActive = true;
+    this.taskRatio = progress.tstop > 0 ? progress.time / progress.tstop : null;
+    // Percent text (Task 54): `<round(ratio·100)> %` — language-neutral
+    // (fixed-width CSS slot, no i18n key).
+    this.taskPctText =
+      this.taskRatio !== null ? `${Math.round(this.taskRatio * 100)} %` : '';
+    this.syncTaskbar();
+  };
+
+  /**
+   * Rebuilds the task bar state (Task 52, docs „Task bar"): the rows
+   * (newest first, texts resolved for the current language) + the bar
+   * texts (status + duration slot + progress mode + percent text —
+   * Task 54: no timer text while running). Called on every job change,
+   * progress sample and language change (no @State — the viewer does
+   * not re-render).
+   */
+  private syncTaskbar(): void {
+    const el = this.taskbarEl;
+    if (el === null) return;
+    const jobs = this.jobQueue.jobs;
+    if (jobs.length === 0) {
+      el.jobs = [];
+      el.activeText = '';
+      el.timerText = '';
+      el.progress = undefined;
+      el.pctText = '';
+      return;
+    }
+    const rows: TaskbarJob[] = jobs
+      .slice()
+      .reverse()
+      .map((job) => ({
+        id: job.id,
+        // n = job ordinal (the `n` of `job-<n>`; docs „Task bar").
+        label: this.fmt('taskJob', { n: job.id.slice('job-'.length) }),
+        // Analyzed directive (Task 54): first analysis line of the job's
+        // netlist (e. g. `.tran 0 10m` / `.op`).
+        analysisText: firstAnalysisLine(job.netlist) ?? '',
+        statusText: this.taskStatusText(job.status),
+        // Duration on `done` rows only — errors show only the status
+        // „Fehler" (docs „Task bar").
+        durationText:
+          job.status === 'done'
+            ? this.fmt('taskDuration', {
+                time: `${this.formatSimSeconds(this.taskDurationSec.get(job.id) ?? 0)} s`,
+              })
+            : undefined,
+        hasResult: job.status === 'done' || job.status === 'error',
+      }));
+    el.jobs = rows;
+    // Bar: the active (running) job, else the last finished one.
+    const running = jobs.find((job) => job.status === 'running');
+    const barJob = running ?? jobs[jobs.length - 1];
+    el.activeText = this.taskStatusText(barJob.status);
+    if (barJob.status === 'running') {
+      // Task 54: no timer text while running — just the bar (+ the
+      // percent text once the first `.tran` sample arrived).
+      el.timerText = '';
+      el.progress = this.taskProgressActive ? this.taskRatio : null;
+      el.pctText = this.taskProgressActive ? this.taskPctText : '';
+    } else {
+      el.timerText =
+        barJob.status === 'done'
+          ? this.fmt('taskDuration', {
+              time: `${this.formatSimSeconds(this.taskDurationSec.get(barJob.id) ?? 0)} s`,
+            })
+          : '';
+      el.progress = undefined;
+      el.pctText = '';
+    }
+    el.listAria = this.tr('taskListAria');
+    el.resultText = this.tr('taskResult');
+  }
+
+  /** Status text of a job (Task 52; i18n `taskQueued`/`taskBusy`/
+   *  `taskDone`/`taskError`). */
+  private taskStatusText(status: SimJobStatus): string {
+    switch (status) {
+      case 'queued':
+        return this.tr('taskQueued');
+      case 'running':
+        return this.tr('taskBusy');
+      case 'done':
+        return this.tr('taskDone');
+      case 'error':
+        return this.tr('taskError');
+    }
   }
 
   /**
-   * Run end (2026-12-07): stops the timer, replaces the running state
-   * with the duration line (`[data-sim-duration]`, prepended above any
-   * error/warning content) and shows „OK". The error/warning renderers
-   * already cleared the body; a successful run without warnings may
-   * still hold the running state → cleared here (Hygiene). If the user
-   * closed the dialog mid-run (`simDialogDismissed`), it stays closed.
+   * `taskbar-action` (Task 52): the result button of a job — a done job
+   * opens (or focuses) its result tab, a failed job opens the error
+   * dialog with its fail-fast message.
    */
-  private finishSimRun(): void {
-    const started = this.simRunStartedAt;
-    this.simRunStartedAt = null;
-    this.stopSimTimer();
-    const body = this.simBodyEl;
-    if (body === null) return;
-    if (body.querySelector('.sim-run') !== null) body.innerHTML = '';
-    if (this.simDialogDismissed) return;
-    if (started !== null) {
-      const duration = document.createElement('div');
-      duration.classList.add('sim-duration');
-      duration.setAttribute('data-sim-duration', '');
-      const seconds = (performance.now() - started) / 1000;
-      duration.textContent = this.fmt('simDuration', {
-        time: `${this.formatSimSeconds(seconds)} s`,
+  private onTaskbarAction = (
+    ev: CustomEvent<{ jobId: string; action: 'result' }>
+  ): void => {
+    const job = this.jobQueue.jobs.find(
+      (candidate) => candidate.id === ev.detail.jobId
+    );
+    if (job === undefined) return;
+    if (job.status === 'done') {
+      this.openResultTab(job);
+    } else if (job.status === 'error') {
+      this.showRunError(job.error ?? '');
+    }
+  };
+
+  /**
+   * Completion toast (Task 54, docs „Completion toast"): bottom-right
+   * notification when a job transitions to `done` — heading + job line
+   * (`Auftrag {n} · <directive>`), „Zeigen" opens (or focuses) that
+   * job's result tab, ✕ dismisses it. Auto-dismiss after ~8 s; a new
+   * completion replaces the toast (only one at a time). **No toast for
+   * `error`** (errors stay reachable via the row result button).
+   */
+  private showCompletionToast(job: SimJob): void {
+    this.hideToast();
+    const el = this.toastEl;
+    if (el === null) return;
+    this.toastJobId = job.id;
+    // Job line: label + analyzed directive (e. g. „Auftrag 2 · .tran 0 10m").
+    const n = job.id.slice('job-'.length);
+    const label = this.fmt('taskJob', { n });
+    const analysis = firstAnalysisLine(job.netlist);
+    if (this.toastJobEl !== null) {
+      this.toastJobEl.textContent =
+        analysis !== null ? `${label} · ${analysis}` : label;
+    }
+    el.hidden = false;
+    // Auto-dismiss; replaced when the next job finishes.
+    this.toastTimer = window.setTimeout(() => this.hideToast(), TOAST_DISMISS_MS);
+  }
+
+  /** Hide the completion toast (✕, jump, auto-dismiss). */
+  private hideToast(): void {
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+    this.toastJobId = null;
+    if (this.toastEl !== null) this.toastEl.hidden = true;
+  }
+
+  /** „Zeigen" (toast, Task 54): open/focus the finished job's result tab. */
+  private onToastShow = (): void => {
+    const job = this.jobQueue.jobs.find(
+      (candidate) => candidate.id === this.toastJobId
+    );
+    this.hideToast();
+    if (job !== undefined && job.status === 'done') {
+      this.openResultTab(job);
+    }
+  };
+
+  /** ✕ (toast, Task 54): dismiss without jumping. */
+  private onToastClose = (): void => {
+    this.hideToast();
+  };
+
+  /**
+   * Error dialog with a run error (Task 52, docs „Error dialog"): the
+   * single fail-fast `simulation: …` string, verbatim, in one error
+   * block. Topmost window of the Escape chain.
+   */
+  private showRunError(message: string): void {
+    const body = this.simErrorBodyEl;
+    const overlay = this.simErrorEl;
+    if (body === null || overlay === null) return;
+    body.innerHTML = '';
+    const error = document.createElement('div');
+    error.classList.add('sim-error');
+    error.setAttribute('data-sim-error', '');
+    error.textContent = message;
+    body.append(error);
+    overlay.open = true;
+    this.syncEscapeTargets();
+  }
+
+  /**
+   * Error dialog with generator errors (Task 52): all collected errors
+   * under the `simNetlistErrors` heading — one `li[data-sim-error-line]`
+   * per error, in order (reused from the old simulation dialog; no job
+   * is created for generator errors).
+   */
+  private showGeneratorErrors(errors: string[]): void {
+    const body = this.simErrorBodyEl;
+    const overlay = this.simErrorEl;
+    if (body === null || overlay === null) return;
+    body.innerHTML = '';
+    const error = document.createElement('div');
+    error.classList.add('sim-error');
+    error.setAttribute('data-sim-error', '');
+    const heading = document.createElement('h3');
+    heading.setAttribute('data-i18n', 'simNetlistErrors');
+    heading.textContent = this.fmt('simNetlistErrors', {
+      count: String(errors.length),
+    });
+    const list = document.createElement('ul');
+    list.setAttribute('data-sim-errors', '');
+    for (const message of errors) {
+      const item = document.createElement('li');
+      item.setAttribute('data-sim-error-line', '');
+      item.textContent = message;
+      list.append(item);
+    }
+    error.append(heading, list);
+    body.append(error);
+    overlay.open = true;
+    this.syncEscapeTargets();
+  }
+
+  /** "Close" (error dialog ✕ / Escape). */
+  private onSimErrorClose = (): void => {
+    if (this.simErrorEl === null) return;
+    this.simErrorEl.open = false;
+    this.syncEscapeTargets();
+  };
+
+  /**
+   * Rebuilds the tab bar (Task 52, docs „Tab-Modell"): the editable main
+   * tab (file name, fallback `tabPlan`) + one tab per open result tab
+   * (`tabResult`, n = job ordinal) with its ✕ button. Called on every
+   * tab change and on language change (no @State — the viewer does not
+   * re-render).
+   */
+  private renderTabBar(): void {
+    const bar = this.tabBarEl;
+    if (bar === null) return;
+    bar.innerHTML = '';
+    // --- Main tab (the editable plan) ---------------------------------
+    const main = document.createElement('div');
+    main.classList.add('tab');
+    if (this.activeTab === 'main') main.classList.add('tab--active');
+    main.setAttribute('data-tab', 'main');
+    const mainLabel = document.createElement('button');
+    mainLabel.type = 'button';
+    mainLabel.classList.add('tab-label');
+    mainLabel.setAttribute('data-tab-activate', 'main');
+    mainLabel.textContent = this.lastFile?.name ?? this.tr('tabPlan');
+    mainLabel.addEventListener('click', this.onMainTabActivate);
+    main.append(mainLabel);
+    bar.append(main);
+    // --- Result tabs (read-only snapshots, opening order) -------------
+    this.resultTabs.forEach((tab) => {
+      const job = this.jobQueue.jobs.find(
+        (candidate) => candidate.id === tab.jobId
+      );
+      const btn = document.createElement('div');
+      btn.classList.add('tab');
+      if (this.activeTab === tab.jobId) btn.classList.add('tab--active');
+      btn.setAttribute('data-tab', tab.jobId);
+      const label = document.createElement('button');
+      label.type = 'button';
+      label.classList.add('tab-label');
+      label.setAttribute('data-tab-activate', tab.jobId);
+      // n = job ordinal (the `n` of `job-<n>`; docs „Tab-Modell").
+      const ordinal =
+        job !== undefined ? job.id.slice('job-'.length) : tab.jobId;
+      label.textContent = this.fmt('tabResult', { n: ordinal });
+      label.addEventListener('click', () => this.activateTab(tab.jobId));
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.classList.add('tab-close');
+      close.setAttribute('data-tab-close', tab.jobId);
+      close.setAttribute('aria-label', this.tr('closeAria'));
+      close.textContent = '✕';
+      close.addEventListener('click', () => this.closeResultTab(tab.jobId));
+      btn.append(label, close);
+      bar.append(btn);
+    });
+  }
+
+  /** Main tab click: switch back to the editable plan. */
+  private onMainTabActivate = (): void => {
+    this.activateTab('main');
+  };
+
+  /**
+   * Activates a tab (Task 52): main tab → the canvas; result tab → its
+   * panel (the canvas hides while a result tab is active). Re-renders
+   * the tab bar + panel visibility.
+   */
+  private activateTab(id: string): void {
+    this.activeTab = id;
+    this.renderTabBar();
+    this.syncResultPanels();
+  }
+
+  /**
+   * Panel visibility (Task 52): only the active result tab shows; the
+   * canvas shows for the main tab only (docs „Tab-Modell").
+   */
+  private syncResultPanels(): void {
+    for (const tab of this.resultTabs) {
+      tab.panel.hidden = tab.jobId !== this.activeTab;
+    }
+    if (this.canvasEl !== null) {
+      this.canvasEl.hidden = this.activeTab !== 'main';
+    }
+    // Task 54: hide the container while the main tab is active — with
+    // `flex: 1` it occupied the top half of the viewer even when empty
+    // (only the inner panel got `hidden`), so the editable tab only
+    // worked in its bottom half.
+    if (this.resultPanelsEl !== null) {
+      this.resultPanelsEl.hidden = this.activeTab === 'main';
+    }
+  }
+
+  /**
+   * Opens the result tab of a finished job (Task 52) — or focuses the
+   * already open one (no duplicate; docs „Tab-Modell"). The panel is
+   * built imperatively from the job snapshot + result (read-only).
+   */
+  private openResultTab(job: SimJob): void {
+    const existing = this.resultTabs.find((tab) => tab.jobId === job.id);
+    if (existing !== undefined) {
+      this.activateTab(existing.jobId);
+      return;
+    }
+    const panel = this.buildResultPanel(job);
+    if (this.resultPanelsEl !== null) this.resultPanelsEl.append(panel);
+    this.resultTabs.push({ jobId: job.id, panel });
+    this.activateTab(job.id);
+  }
+
+  /**
+   * Closes a result tab via its ✕ (Task 52): the panel is removed, the
+   * job stays in the task list (list = source, tab = view). Closing the
+   * active tab switches back to the main tab.
+   */
+  private closeResultTab(jobId: string): void {
+    const index = this.resultTabs.findIndex((tab) => tab.jobId === jobId);
+    if (index < 0) return;
+    this.resultTabs[index].panel.remove();
+    this.resultTabs.splice(index, 1);
+    if (this.activeTab === jobId) {
+      this.activateTab('main');
+    } else {
+      this.renderTabBar();
+    }
+  }
+
+  /**
+   * Builds the read-only panel of a finished job (Task 52, docs „Read-
+   * only result viewer"): `.op` → snapshot schematic with DATAFLAG
+   * labels + hover hints + operating-point report + warnings; `.tran` →
+   * plot section (filtered by the net clicks) + snapshot schematic with
+   * hit layer (net clicks toggle the `v(<net>)` curve, legend clicks
+   * remove it again) + warnings. The snapshot renders with the **current**
+   * symbol map (library/session overrides apply) and is **pan/zoomable**
+   * (Task 53 follow-up, `attachResultPanZoom`).
+   */
+  private buildResultPanel(job: SimJob): HTMLElement {
+    const ns = 'http://www.w3.org/2000/svg';
+    const panel = document.createElement('div');
+    panel.classList.add('result-panel');
+    panel.setAttribute('data-result-panel', job.id);
+    const result = job.result;
+    if (result === undefined) return panel;
+    const isTran = hasTranDirective(job.netlist);
+    const nets = netsFromAst(job.snapshot);
+
+    // --- `.tran`: plot section on top (filtered by the selection) -----
+    let plotSvg: SVGSVGElement | null = null;
+    const selection: string[] = [];
+    const renderPlotForSelection = (): void => {
+      if (plotSvg === null) return;
+      const filtered: SimulationResult = {
+        ...result,
+        waveforms: result.waveforms.filter((w) =>
+          selection.some((net) => w.name === `v(${net})`)
+        ),
+      };
+      // Task 53 follow-up (user request 2026-12-12): render at the FULL
+      // panel width — pass the measured element width (fallback
+      // `PLOT_WIDTH` without layout, e.g. jsdom / not-yet-attached). The
+      // viewBox then matches the element's aspect ratio → no letterboxing.
+      const measured = plotSvg.clientWidth;
+      const width = Number.isFinite(measured) && measured > 0 ? measured : PLOT_WIDTH;
+      renderPlot(filtered, plotSvg, defaultConfig, this.tr('plotHint'), width);
+    };
+    if (isTran) {
+      plotSvg = document.createElementNS(ns, 'svg');
+      plotSvg.classList.add('result-plot');
+      plotSvg.setAttribute('data-result-plot', '');
+      // Delegated legend click: removes the curve (= re-click of the
+      // net in the schematic; docs „Read-only result viewer").
+      plotSvg.addEventListener('click', (ev: Event): void => {
+        const target = ev.target as Element | null;
+        const entry = target?.closest?.('[data-legend-entry]');
+        const curveName = entry?.getAttribute('data-curve');
+        if (curveName === null || curveName === undefined || curveName === '') {
+          return;
+        }
+        const idx = selection.findIndex((net) => `v(${net})` === curveName);
+        if (idx < 0) return;
+        selection.splice(idx, 1);
+        renderPlotForSelection();
       });
-      body.prepend(duration);
+      panel.append(plotSvg);
+      renderPlotForSelection();
+      // Task 53 follow-up: re-render the plot when the panel width changes
+      // (window resize, tab switch). `ResizeObserver` is absent in jsdom →
+      // guarded, the initial (fallback-width) render stays.
+      if (typeof ResizeObserver === 'function') {
+        let lastWidth = plotSvg.clientWidth;
+        const observer = new ResizeObserver(() => {
+          const w = plotSvg.clientWidth;
+          if (w === lastWidth) return;
+          lastWidth = w;
+          renderPlotForSelection();
+        });
+        observer.observe(plotSvg);
+      }
     }
-    const overlay = this.simEl;
-    if (overlay !== null) overlay.hidden = false;
-    if (this.simOkEl !== null) this.simOkEl.hidden = false;
-  }
 
-  /** Starts the 100 ms live-timer interval (2026-12-07). */
-  private startSimTimer(): void {
-    this.stopSimTimer();
-    this.simTimerHandle = window.setInterval(() => this.updateSimTimer(), 100);
-  }
+    // --- Snapshot schematic (read-only; current symbol map) -----------
+    const schematic = document.createElementNS(ns, 'svg');
+    schematic.classList.add('result-schematic');
+    schematic.setAttribute('data-result-schematic', '');
+    const viewport = renderSchematic(
+      job.snapshot,
+      schematic,
+      this.symbols,
+      defaultConfig
+    );
+    // Task 53 follow-up (user request 2026-12-12): the result snapshot is
+    // pan/zoomable (previously static — v1). Same gesture model + pure
+    // math as `<ws-canvas>`; the transform lives on the viewport `<g>`, so
+    // labels/hit targets/hints move with the plan. The 4 px threshold keeps
+    // clicks on the hit targets (net wires / FLAG circles) working.
+    attachResultPanZoom(schematic, viewport);
 
-  /** Stops the live-timer interval (idempotent). */
-  private stopSimTimer(): void {
-    if (this.simTimerHandle !== null) {
-      window.clearInterval(this.simTimerHandle);
-      this.simTimerHandle = null;
+    // Transparent hit targets (wire lines + FLAG circles), shared by
+    // both result kinds; the net name rides along in `data-net`.
+    const buildHitTargets = (): SVGGElement => {
+      const hits = document.createElementNS(ns, 'g');
+      hits.setAttribute('data-result-hits', '');
+      for (const w of job.snapshot.wires) {
+        const line = document.createElementNS(ns, 'line');
+        line.setAttribute('x1', String(w.x1));
+        line.setAttribute('y1', String(w.y1));
+        line.setAttribute('x2', String(w.x2));
+        line.setAttribute('y2', String(w.y2));
+        line.setAttribute('stroke', 'transparent');
+        line.setAttribute('stroke-width', '10');
+        line.setAttribute('fill', 'none');
+        line.setAttribute('pointer-events', 'stroke');
+        line.setAttribute('data-net', nets.nameAt(w.x1, w.y1));
+        hits.append(line);
+      }
+      for (const f of job.snapshot.flags) {
+        const c = document.createElementNS(ns, 'circle');
+        c.setAttribute('cx', String(f.x));
+        c.setAttribute('cy', String(f.y));
+        c.setAttribute('r', '8');
+        c.setAttribute('fill', 'transparent');
+        c.setAttribute('pointer-events', 'all');
+        c.setAttribute('data-net', nets.nameAt(f.x, f.y));
+        hits.append(c);
+      }
+      return hits;
+    };
+
+    if (isTran) {
+      // Net clicks toggle the `v(<net>)` curve in the plot (clicks
+      // change only the display — the plan stays read-only).
+      const hits = buildHitTargets();
+      hits.addEventListener('click', (ev: Event): void => {
+        const target = ev.target as Element | null;
+        const net = target?.getAttribute?.('data-net');
+        if (net === null || net === undefined || net === '') return;
+        const idx = selection.indexOf(net);
+        if (idx >= 0) {
+          selection.splice(idx, 1);
+        } else {
+          selection.push(net);
+        }
+        renderPlotForSelection();
+      });
+      viewport.append(hits);
+      panel.append(schematic);
+    } else {
+      // --- `.op`: DATAFLAG labels (last time point) -------------------
+      const voltageAt = (net: string): number | null => {
+        for (const w of result.waveforms) {
+          if (w.name === `v(${net})` && w.points.length > 0) {
+            const sample = w.points[w.points.length - 1];
+            return Number.isFinite(sample) ? sample : null;
+          }
+        }
+        return null;
+      };
+      const labelFor = (flag: DataFlag): string => {
+        // `nameAtPoint`: a DATAFLAG in the middle of a wire segment
+        // resolves to that segment's net (docs „Ergebnis-Darstellung auf
+        // dem Plan" → `$`-Auflösung).
+        const net = nets.nameAtPoint(flag.x, flag.y);
+        if (net === undefined) return '???';
+        const voltage = voltageAt(net);
+        if (voltage === null) return '???';
+        const value = evalDataFlag(flag.expr, voltage);
+        // Unit suffix (2026-12-06, User-Request): `.op` DATAFLAG values
+        // are node voltages → ` V` behind the number (docs „Plan-Labels").
+        return value === null ? '???' : `${formatDataFlagValue(value)} V`;
+      };
+      const labels = document.createElementNS(ns, 'g');
+      labels.setAttribute('data-result-labels', '');
+      for (const flag of parseDataFlags(job.snapshot.extras ?? [])) {
+        const t = document.createElementNS(ns, 'text');
+        t.setAttribute('x', String(flag.x));
+        t.setAttribute('y', String(flag.y - 2));
+        // Wire-direction anchor (docs „Ergebnis-Darstellung auf dem
+        // Plan"): wire only to the right → `end`, only left → `start`,
+        // otherwise `middle`.
+        t.setAttribute(
+          'text-anchor',
+          dataFlagTextAnchor(flag.x, flag.y, job.snapshot.wires)
+        );
+        t.setAttribute('fill', defaultConfig.dataFlagColor);
+        t.setAttribute('font-family', defaultConfig.fontFamily);
+        t.setAttribute('font-size', String(defaultConfig.fontSize));
+        t.setAttribute(
+          'font-weight',
+          defaultConfig.fontBold ? 'bold' : 'normal'
+        );
+        t.textContent = labelFor(flag);
+        labels.append(t);
+      }
+      viewport.append(labels);
+      panel.append(schematic);
+
+      // Hover hints: hit layer + per-panel hint div (net name + voltage
+      // near the mouse, clamped to the panel; scroll-compensated).
+      const hint = document.createElement('div');
+      hint.classList.add('sim-hint');
+      hint.hidden = true;
+      hint.setAttribute('aria-hidden', 'true');
+      const hits = buildHitTargets();
+      hits.addEventListener('pointermove', (ev: Event): void => {
+        // `pointermove` always carries coordinates; jsdom dispatches
+        // MouseEvents.
+        const pos = ev as MouseEvent;
+        const target = ev.target as Element | null;
+        const net = target?.getAttribute?.('data-net');
+        if (net === null || net === undefined) {
+          hint.hidden = true;
+          return;
+        }
+        const voltage = voltageAt(net);
+        // Only with a value (docs: no result → no hint). Currents are
+        // reserved (rgspice follow-up) — deliberately only the voltage.
+        if (voltage === null) {
+          hint.hidden = true;
+          return;
+        }
+        hint.textContent = '';
+        const nameLine = document.createElement('span');
+        nameLine.className = 'sim-hint-net';
+        nameLine.textContent = net;
+        const valueLine = document.createElement('span');
+        valueLine.className = 'sim-hint-value';
+        valueLine.textContent = `v(${net}) = ${voltage.toFixed(3)} V`;
+        hint.append(nameLine, valueLine);
+        hint.hidden = false;
+        // Position near the mouse, clamped to the panel edges (the panel
+        // scrolls — the hint is scroll-compensated).
+        const rect = panel.getBoundingClientRect();
+        const x =
+          Math.min(
+            Math.max(pos.clientX - rect.left + 12, 4),
+            Math.max(rect.width - hint.offsetWidth - 4, 4)
+          ) + panel.scrollLeft;
+        const y =
+          Math.min(
+            Math.max(pos.clientY - rect.top + 12, 4),
+            Math.max(rect.height - hint.offsetHeight - 4, 4)
+          ) + panel.scrollTop;
+        hint.style.left = `${x}px`;
+        hint.style.top = `${y}px`;
+      });
+      hits.addEventListener('pointerout', (): void => {
+        hint.hidden = true;
+      });
+      viewport.append(hits);
+      panel.append(hint);
+
+      // Operating-point report (moved from the old simulation dialog;
+      // docs „Read-only result viewer").
+      const reportSection = document.createElement('section');
+      reportSection.classList.add('sim-report');
+      const reportHeading = document.createElement('h3');
+      reportHeading.setAttribute('data-i18n', 'simOpPoint');
+      reportHeading.textContent = this.tr('simOpPoint');
+      const pre = document.createElement('pre');
+      pre.setAttribute('data-sim-report', '');
+      pre.textContent = formatOpReport(result);
+      reportSection.append(reportHeading, pre);
+      panel.append(reportSection);
     }
-  }
 
-  /** Refreshes the running-state timer text from the start timestamp. */
-  private updateSimTimer(): void {
-    const started = this.simRunStartedAt;
-    const el = this.simBodyEl?.querySelector('[data-sim-timer]');
-    if (started === null || el === null) return;
-    el.textContent = `${this.formatSimSeconds((performance.now() - started) / 1000)} s`;
+    // Warnings section (shared by `.op`/`.tran`).
+    this.appendSimWarnings(panel, result.warnings);
+    return panel;
   }
 
   /**
@@ -1577,120 +2191,7 @@ export class AppRoot {
     });
   }
 
-  /**
-   * Progress sample of a `.tran` run (Task 50): switches the running
-   * state from wall-clock to **simulated time**. The first sample stops
-   * the 100 ms interval; the timer span (`[data-sim-timer]`) then shows
-   * `t = <time> / <tstop> <unit>` and the bar fill turns determinate
-   * (inline width = `time / tstop`, clamped to 0…100 %). `.op` runs
-   * never receive a sample (wall clock + indeterminate bar remain).
-   * Docs „Ergebnis-Darstellung auf dem Plan" → „Simulation progress
-   * (Task 50, rgspice R22)".
-   */
-  private onSimProgress = (progress: SimProgress): void => {
-    if (this.simProgressActive === false) {
-      this.simProgressActive = true;
-      this.stopSimTimer();
-    }
-    const body = this.simBodyEl;
-    if (body === null) return;
-    const timer = body.querySelector('[data-sim-timer]');
-    if (timer !== null) timer.textContent = this.formatSimProgress(progress);
-    const fill = body.querySelector<HTMLElement>('.sim-busy-bar-fill');
-    if (fill !== null) {
-      fill.classList.add('sim-busy-bar-fill--determinate');
-      const ratio = progress.tstop > 0 ? progress.time / progress.tstop : 0;
-      fill.style.width = `${Math.min(100, Math.max(0, ratio * 100))}%`;
-    }
-  };
-
-  /**
-   * Simulated-time text for the running state (Task 50): `t = <time> /
-   * <tstop> <unit>` — the unit is scaled from `Tstop` (s/ms/µs/ns at
-   * the 1 / 1e-3 / 1e-6 thresholds), ~3 significant digits, locale
-   * decimal separator. Language-neutral (no i18n key — only the decimal
-   * separator is local, `toLocaleString` provides it).
-   */
-  private formatSimProgress(progress: SimProgress): string {
-    const { time, tstop } = progress;
-    let unit: string;
-    let scale: number;
-    if (tstop >= 1) {
-      unit = 's';
-      scale = 1;
-    } else if (tstop >= 1e-3) {
-      unit = 'ms';
-      scale = 1e3;
-    } else if (tstop >= 1e-6) {
-      unit = 'µs';
-      scale = 1e6;
-    } else {
-      unit = 'ns';
-      scale = 1e9;
-    }
-    const fmt = (v: number): string =>
-      (v * scale).toLocaleString(localeOf(this.language), { maximumSignificantDigits: 3 });
-    return `t = ${fmt(time)} / ${fmt(tstop)} ${unit}`;
-  }
-
-  /**
-   * Success (2026-12-06): results go onto the plan (DATAFLAG labels via
-   * `updateSimLabels()`). 2026-12-07: the dialog stays open — the body
-   * is rebuilt (running state + stale content removed); with warnings
-   * the warnings section is added, the duration line comes from
-   * `finishSimRun()`. 2026-12-07 (User-Request „Ergebnis statt
-   * Netlist"): a successful run shows the LTspice-style operating-point
-   * report (`[data-sim-report]`, V/I lines from the `SimulationResult`;
-   * replaces the earlier netlist box — docs „Behavior of
-   * `<app-root>`" → „Simulations-Dialog").
-   */
-  private showSimResult(result: SimulationResult): void {
-    this.simResult = result;
-    // Task 48: an `.op` result is not plot-able (no time course).
-    this.tranResultAvailable = false;
-    this.updateSimLabels();
-    const body = this.simBodyEl;
-    if (body === null) return;
-    body.innerHTML = '';
-    this.appendSimWarnings(body, result.warnings);
-    const reportSection = document.createElement('section');
-    reportSection.classList.add('sim-report');
-    const reportHeading = document.createElement('h3');
-    reportHeading.setAttribute('data-i18n', 'simOpPoint');
-    reportHeading.textContent = this.tr('simOpPoint');
-    const pre = document.createElement('pre');
-    pre.setAttribute('data-sim-report', '');
-    pre.textContent = formatOpReport(result);
-    reportSection.append(reportHeading, pre);
-    body.append(reportSection);
-    // 2026-12-12: success → „Copy result" (copies the report text).
-    if (this.simCopyEl !== null) this.simCopyEl.hidden = false;
-  }
-
-  /**
-   * `.tran` success (Task 47; Task 48 split pane): the result goes onto
-   * the plan (DATAFLAG labels show the **last** time point —
-   * `simVoltageFor`), the simulation dialog keeps only the warnings
-   * section (the operating point report is `.op`-specific; the duration
-   * line comes from `finishSimRun()`), and the **plot pane** opens
-   * (empty — the curves come from the net clicks; docs „Behavior of
-   * `<app-root>`" → „Plot pane (Task 48)").
-   */
-  private showTranResult(result: SimulationResult): void {
-    this.simResult = result;
-    this.tranResultAvailable = true;
-    this.updateSimLabels();
-    const body = this.simBodyEl;
-    if (body !== null) {
-      body.innerHTML = '';
-      this.appendSimWarnings(body, result.warnings);
-    }
-    // 2026-12-12: success → „Copy result" (copies the waveforms as CSV).
-    if (this.simCopyEl !== null) this.simCopyEl.hidden = false;
-    this.openPlotPane();
-  }
-
-  /** Warnings section (shared by the `.op`/`.tran` success paths). */
+  /** Warnings section (shared by the `.op`/`.tran` result tabs). */
   private appendSimWarnings(body: HTMLElement, warnings: string[]): void {
     if (warnings.length === 0) return;
     const warningsEl = document.createElement('section');
@@ -1707,434 +2208,6 @@ export class AppRoot {
     }
     warningsEl.append(heading, list);
     body.append(warningsEl);
-  }
-
-  /**
-   * Opens the plot pane (Task 48) and renders the plot of the current
-   * selection (docs „Behavior of `<app-root>`" → „Plot pane (Task 48)").
-   */
-  private openPlotPane(): void {
-    const pane = this.plotPaneEl;
-    if (pane === null) return;
-    this.renderPlotPane();
-    pane.hidden = false;
-  }
-
-  /** Close the plot pane (✕ button; a net click re-opens it). */
-  private closePlotPane(): void {
-    const pane = this.plotPaneEl;
-    if (pane === null) return;
-    pane.hidden = true;
-  }
-
-  /**
-   * Renders the plot of the current selection (Task 48): the pure
-   * `plot.ts` (unchanged) receives the **filtered** result — only the
-   * selected waveforms `v(<net>)`, same `times`; an empty selection
-   * shows the click hint (i18n `plotHint`). All render values from
-   * `defaultConfig` — docs „Render configuration".
-   */
-  private renderPlotPane(): void {
-    const result = this.simResult;
-    if (result === null || this.plotSvgEl === null) return;
-    const selected = this.plotSelection;
-    const filtered: SimulationResult = {
-      ...result,
-      waveforms: result.waveforms.filter((w) =>
-        selected.some((net) => w.name === `v(${net})`)
-      ),
-    };
-    renderPlot(filtered, this.plotSvgEl, defaultConfig, this.tr('plotHint'));
-  }
-
-  /** "Close" (plot pane ✕ button, Task 48). */
-  private onPlotPaneClose = (): void => {
-    this.closePlotPane();
-  };
-
-  /**
-   * Delegated click on a plot legend entry (2026-12-12, user request;
-   * docs „Plot pane (Task 48)"): removes that curve — the same toggle
-   * as a re-click on the net in the schematic. Clicks elsewhere in
-   * the plot SVG do nothing. Same duck-typed cast as the hit-layer
-   * handler (`instanceof Element` is unavailable in the spec
-   * mock-doc environment).
-   */
-  private onPlotLegendClick = (ev: Event): void => {
-    const target = ev.target as Element | null;
-    const entry = target?.closest?.('[data-legend-entry]');
-    if (entry === null || entry === undefined) return;
-    const curveName = entry.getAttribute('data-curve');
-    if (curveName === null || curveName === undefined || curveName === '')
-      return;
-    // The selection stores net names; the waveform name is `v(<net>)`.
-    const idx = this.plotSelection.findIndex(
-      (net) => `v(${net})` === curveName
-    );
-    if (idx < 0) return;
-    this.plotSelection.splice(idx, 1);
-    this.renderPlotPane();
-  };
-
-  /**
-   * Resolves after the browser had the chance to paint (double
-   * `requestAnimationFrame`), with a `setTimeout(0)` fallback so the
-   * promise always resolves — including in jsdom/spec runs without rAF.
-   */
-  private waitForPaint(): Promise<void> {
-    return new Promise<void>((resolve) => {
-      let done = false;
-      const finish = (): void => {
-        if (!done) {
-          done = true;
-          resolve();
-        }
-      };
-      setTimeout(finish, 0);
-      if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => requestAnimationFrame(finish));
-      }
-    });
-  }
-
-  /** Error: red error block in the dialog (no separate panel). */
-  private showSimError(message: string): void {
-    const body = this.simBodyEl;
-    if (body === null) return;
-    body.innerHTML = '';
-    const error = document.createElement('div');
-    error.classList.add('sim-error');
-    error.setAttribute('data-sim-error', '');
-    error.textContent = message;
-    body.append(error);
-    // 2026-12-12: no result → no copy button (stale result hidden).
-    if (this.simCopyEl !== null) this.simCopyEl.hidden = true;
-  }
-
-  /**
-   * Error list (Task 39): all collected generator errors under the
-   * `simNetlistErrors` heading. One `li[data-sim-error-line]` per
-   * error, in order. (Task 50: rgspice run errors are fail-fast single
-   * strings shown via `showSimError` — this list is generator-only.)
-   */
-  private showSimErrors(errors: string[], headingKey: keyof Translations): void {
-    const body = this.simBodyEl;
-    if (body === null) return;
-    body.innerHTML = '';
-    const error = document.createElement('div');
-    error.classList.add('sim-error');
-    error.setAttribute('data-sim-error', '');
-    const heading = document.createElement('h3');
-    heading.setAttribute('data-i18n', headingKey);
-    heading.textContent = this.fmt(headingKey, { count: String(errors.length) });
-    const list = document.createElement('ul');
-    list.setAttribute('data-sim-errors', '');
-    for (const message of errors) {
-      const item = document.createElement('li');
-      item.setAttribute('data-sim-error-line', '');
-      item.textContent = message;
-      list.append(item);
-    }
-    error.append(heading, list);
-    body.append(error);
-    // 2026-12-12: no result → no copy button (stale result hidden).
-    if (this.simCopyEl !== null) this.simCopyEl.hidden = true;
-  }
-  /**
-   * „Copy result" (2026-12-12, user request; docs „Behavior of
-   * `<app-root>`" → „Copy result button"): copies the finished run's
-   * result to the clipboard — `.op`: the operating-point report text;
-   * `.tran`: all waveforms as CSV (`formatTranCsv`). Feedback: the
-   * button label switches to „Kopiert"/„Copied" (`simCopied`) for 1.5 s.
-   */
-  private onSimCopy = (): void => {
-    const result = this.simResult;
-    const button = this.simCopyEl;
-    if (result === null || button === null) return;
-    const text = this.tranResultAvailable
-      ? formatTranCsv(result)
-      : formatOpReport(result);
-    void this.writeClipboard(text).then((ok: boolean): void => {
-      if (!ok || button !== this.simCopyEl) return;
-      if (this.simCopyRestoreHandle !== null) {
-        window.clearTimeout(this.simCopyRestoreHandle);
-      }
-      const original = button.textContent ?? this.tr('simCopyResult');
-      button.textContent = this.tr('simCopied');
-      this.simCopyRestoreHandle = window.setTimeout(() => {
-        this.simCopyRestoreHandle = null;
-        if (button === this.simCopyEl) button.textContent = original;
-      }, 1500);
-    });
-  };
-
-  /**
-   * Clipboard write with fallback (2026-12-12): Web Clipboard API first;
-   * on rejection/absence (permissions, non-secure context) a temporary
-   * textarea + `execCommand('copy')`. Resolves `false` when neither
-   * works (no feedback then).
-   */
-  private async writeClipboard(text: string): Promise<boolean> {
-    const clip = navigator.clipboard;
-    if (clip !== undefined && typeof clip.writeText === 'function') {
-      try {
-        await clip.writeText(text);
-        return true;
-      } catch {
-        // Fall through to the legacy path.
-      }
-    }
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.setAttribute('readonly', '');
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    document.body.append(area);
-    area.select();
-    let ok = false;
-    try {
-      ok = document.execCommand('copy');
-    } catch {
-      ok = false;
-    }
-    area.remove();
-    return ok;
-  }
-
-  /** "Close" (simulation dialog, ✕ + footer "OK"). */
-  private onSimClose = (): void => {
-    this.closeSim();
-  };
-
-  /**
-   * Close the simulation dialog (✕ / „OK" / Escape — backdrop does not
-   * close). Closing **during** a run sets `simDialogDismissed` so the
-   * run end does not re-open it (2026-12-07).
-   */
-  private closeSim(): void {
-    const overlay = this.simEl;
-    if (overlay === null) return;
-    if (this.simRunStartedAt !== null) this.simDialogDismissed = true;
-    overlay.open = false;
-    this.syncEscapeTargets();
-  }
-
-  /* ------------------------------------------------------------------ *
-   * Results on the plan (2026-12-06, docs „Ergebnis-Darstellung auf
-   * dem Plan"): DATAFLAG labels + hover hints in the viewport `<g>`.
-   * ------------------------------------------------------------------ */
-
-  /**
-   * Rebuilds `<g data-sim-labels>` and `<g data-sim-hits>` inside the
-   * current viewport `<g>` (so both pan/zoom with the plan). Called on
-   * every plan render (`loadFile`/`refreshSchematic`); parses the
-   * DATAFLAG lines from `ast.extras` (`?? []` guard — fixtures/older
-   * payloads may lack `extras`) and builds the net machinery for `$`
-   * and hover-name resolution. `async` because the viewport `<g>` comes
-   * from the canvas's `getViewportElement()` `@Method()` (Task 45).
-   */
-  private async rebuildSimPlanLayers(): Promise<void> {
-    const vp =
-      this.wsCanvasEl !== null
-        ? await this.wsCanvasEl.getViewportElement()
-        : null;
-    const ast = this.ast;
-    this.simLabelGroupEl = null;
-    this.simDataFlags = [];
-    this.simNets = null;
-    this.hideSimHint();
-    if (vp === null || ast === null) return;
-    const ns = 'http://www.w3.org/2000/svg';
-    this.simNets = netsFromAst(ast);
-    this.simDataFlags = parseDataFlags(ast.extras ?? []);
-
-    // --- Label layer: one `???` text per DATAFLAG ---------------------
-    const labels = document.createElementNS(ns, 'g');
-    labels.setAttribute('data-sim-labels', '');
-    for (const flag of this.simDataFlags) {
-      const t = document.createElementNS(ns, 'text');
-      t.setAttribute('x', String(flag.x));
-      t.setAttribute('y', String(flag.y - 2));
-      // Wire-direction anchor (2026-12-06, User-Request): wire only to the
-      // right → `end` (text left of the point), only left → `start`,
-      // otherwise `middle` (docs „Ergebnis-Darstellung auf dem Plan").
-      t.setAttribute('text-anchor', dataFlagTextAnchor(flag.x, flag.y, ast.wires));
-      t.setAttribute('fill', defaultConfig.dataFlagColor);
-      t.setAttribute('font-family', defaultConfig.fontFamily);
-      t.setAttribute('font-size', String(defaultConfig.fontSize));
-      t.setAttribute(
-        'font-weight',
-        defaultConfig.fontBold ? 'bold' : 'normal'
-      );
-      t.textContent = '???';
-      labels.append(t);
-    }
-    vp.append(labels);
-    this.simLabelGroupEl = labels;
-
-    // --- Hit layer: transparent hover targets (wire lines + FLAG circles)
-    const hits = document.createElementNS(ns, 'g');
-    hits.setAttribute('data-sim-hits', '');
-    for (const w of ast.wires) {
-      const line = document.createElementNS(ns, 'line');
-      line.setAttribute('x1', String(w.x1));
-      line.setAttribute('y1', String(w.y1));
-      line.setAttribute('x2', String(w.x2));
-      line.setAttribute('y2', String(w.y2));
-      line.setAttribute('stroke', 'transparent');
-      line.setAttribute('stroke-width', '10');
-      line.setAttribute('fill', 'none');
-      line.setAttribute('pointer-events', 'stroke');
-      line.setAttribute('data-net', this.simNets.nameAt(w.x1, w.y1));
-      hits.append(line);
-    }
-    for (const f of ast.flags) {
-      const c = document.createElementNS(ns, 'circle');
-      c.setAttribute('cx', String(f.x));
-      c.setAttribute('cy', String(f.y));
-      c.setAttribute('r', '8');
-      c.setAttribute('fill', 'transparent');
-      c.setAttribute('pointer-events', 'all');
-      c.setAttribute('data-net', this.simNets.nameAt(f.x, f.y));
-      hits.append(c);
-    }
-    // Delegated hover + click handling (removed with the group on
-    // rebuild): hover → net hint, click → plot selection (Task 48).
-    hits.addEventListener('pointermove', this.onSimHitPointerMove);
-    hits.addEventListener('pointerout', this.onSimHitPointerOut);
-    hits.addEventListener('click', this.onSimHitClick);
-    vp.append(hits);
-  }
-
-  /**
-   * Refreshes the DATAFLAG label texts from the last result: `???`
-   * without a result/value or on evaluation failure, otherwise the
-   * formatted value (`$` → `v(<net>)` sample via `simNets.nameAtPoint`).
-   */
-  private updateSimLabels(): void {
-    const group = this.simLabelGroupEl;
-    if (group === null || this.simNets === null) return;
-    const texts = group.querySelectorAll('text');
-    for (let i = 0; i < this.simDataFlags.length; i += 1) {
-      const t = texts[i];
-      if (t === undefined) continue;
-      t.textContent = this.simLabelFor(this.simDataFlags[i]);
-    }
-  }
-
-  /** Label text of one DATAFLAG (see `updateSimLabels`). */
-  private simLabelFor(flag: DataFlag): string {
-    if (this.simResult === null) return '???';
-    // `nameAtPoint` (Bugfix 2026-12-07): a DATAFLAG in the middle of a
-    // wire segment resolves to that segment's net (docs „Ergebnis-
-    // Darstellung auf dem Plan" → `$`-Auflösung).
-    const net = this.simNets?.nameAtPoint(flag.x, flag.y);
-    if (net === undefined) return '???';
-    const voltage = this.simVoltageFor(net);
-    if (voltage === null) return '???';
-    const value = evalDataFlag(flag.expr, voltage);
-    // Unit suffix (2026-12-06, User-Request): `.op` DATAFLAG values are
-    // node voltages → ` V` behind the number (docs „Plan-Labels").
-    return value === null ? '???' : `${formatDataFlagValue(value)} V`;
-  }
-
-  /**
-   * Sample of `v(<net>)` at the **last** time point (Task 47; docs
-   * „Result Display on the Schematic" → „Schematic labels"), `null` if
-   * the net is not in the result. For `.op` there is exactly one
-   * sample, so the behavior is unchanged.
-   */
-  private simVoltageFor(net: string): number | null {
-    if (this.simResult === null) return null;
-    for (const w of this.simResult.waveforms) {
-      if (w.name === `v(${net})` && w.points.length > 0) {
-        const sample = w.points[w.points.length - 1];
-        return Number.isFinite(sample) ? sample : null;
-      }
-    }
-    return null;
-  }
-
-  /** Hover handler (delegated on the hit layer): show/move the hint. */
-  private onSimHitPointerMove = (ev: Event): void => {
-    const hint = this.simHintEl;
-    const canvas = this.canvasEl;
-    if (hint === null || canvas === null) return;
-    // `pointermove` always carries coordinates; jsdom dispatches MouseEvents.
-    const pos = ev as MouseEvent;
-    const target = ev.target as Element | null;
-    const net = target?.getAttribute?.('data-net');
-    if (net === null || net === undefined) {
-      this.hideSimHint();
-      return;
-    }
-    const voltage = this.simVoltageFor(net);
-    // Only with a result (docs: no result → no hint). Currents are
-    // reserved (rgspice follow-up) — deliberately only the voltage.
-    if (voltage === null) {
-      this.hideSimHint();
-      return;
-    }
-    hint.textContent = '';
-    const nameLine = document.createElement('span');
-    nameLine.className = 'sim-hint-net';
-    nameLine.textContent = net;
-    const valueLine = document.createElement('span');
-    valueLine.className = 'sim-hint-value';
-    valueLine.textContent = `v(${net}) = ${voltage.toFixed(3)} V`;
-    hint.append(nameLine, valueLine);
-    hint.hidden = false;
-    // Position near the mouse, clamped to the canvas edges.
-    const rect = canvas.getBoundingClientRect();
-    const x = Math.min(
-      Math.max(pos.clientX - rect.left + 12, 4),
-      Math.max(rect.width - hint.offsetWidth - 4, 4)
-    );
-    const y = Math.min(
-      Math.max(pos.clientY - rect.top + 12, 4),
-      Math.max(rect.height - hint.offsetHeight - 4, 4)
-    );
-    hint.style.left = `${x}px`;
-    hint.style.top = `${y}px`;
-  };
-
-  /** Hover handler: hide the hint when leaving a hit target. */
-  private onSimHitPointerOut = (): void => {
-    this.hideSimHint();
-  };
-
-  /**
-   * Delegated click on the hit layer (Task 48; docs „Plot pane
-   * (Task 48)"): a click on a wire/FLAG target (`data-net`) toggles
-   * the net in the plot selection — the curve `v(<net>)` joins/leaves
-   * the plot (toggle semantics: a re-click removes it again). With a
-   * `.tran` result present the pane (re-)opens (after ✕); without one
-   * the click does nothing. `ws-canvas` keeps such plain clicks
-   * clickable (pan starts only after a ≥ 4 px move).
-   */
-  private onSimHitClick = (ev: Event): void => {
-    if (this.simResult === null || !this.tranResultAvailable) return;
-    // The click always targets a hit element (direct child of the
-    // group); same duck-typed cast as the hover handler (`instanceof
-    // Element` is unavailable in the spec mock-doc environment).
-    const target = ev.target as Element | null;
-    const net = target?.getAttribute?.('data-net');
-    if (net === null || net === undefined || net === '') return;
-    const idx = this.plotSelection.indexOf(net);
-    if (idx >= 0) {
-      this.plotSelection.splice(idx, 1);
-    } else {
-      this.plotSelection.push(net);
-    }
-    this.openPlotPane();
-  };
-
-  /** Hides the hover hint (pointer-out, no result, plan reload). */
-  private hideSimHint(): void {
-    const hint = this.simHintEl;
-    if (hint === null) return;
-    hint.hidden = true;
-    hint.textContent = '';
   }
 
   /** Open the Settings window; update the „Bibliothek" status line first. */
@@ -2544,10 +2617,6 @@ export class AppRoot {
       // then 1:1 centered.
       this.wsCanvasEl.symbols = this.symbols;
       this.wsCanvasEl.ast = ast;
-      // 2026-12-06: a new plan starts without results (DATAFLAG labels
-      // `???`, no hover hints).
-      this.simResult = null;
-      await this.rebuildSimPlanLayers();
       await this.wsCanvasEl.resetView();
       this.lastFile = { name: file.name, bytes: bytes.byteLength, ms };
       this.renderStatus();
@@ -2613,10 +2682,6 @@ export class AppRoot {
     // change — the transform is preserved by the canvas).
     this.wsCanvasEl.symbols = this.symbols;
     await this.wsCanvasEl.requestRender();
-    // 2026-12-06: re-create the sim layers in the new viewport `<g>`;
-    // an existing result stays applied (labels/values re-rendered).
-    await this.rebuildSimPlanLayers();
-    this.updateSimLabels();
   }
 
   /** Resolution in the last schematic: `<resolved>/<total>` (docs status line). */
@@ -2684,6 +2749,11 @@ export class AppRoot {
           menus={this.buildMenus()}
           on-menu-action={this.onMenuAction}
         />
+        {/* Tab bar (Task 52, docs „Asynchrone Simulations-Aufträge (Task 52)"
+            → „Tab-Modell"): one editable main tab + N read-only result
+            tabs; built imperatively (`renderTabBar` — the viewer does not
+            re-render). */}
+        <div class="tab-bar" data-tab-bar></div>
         {/* Hidden file inputs (Task 22): „Open…" (`.asc`),
             „Open Symbol…" (`.asy`) — existing `onFileChange`-/
             `loadFile`-/`loadAsyFile` paths; „Datei importieren…"
@@ -2732,29 +2802,12 @@ export class AppRoot {
           onChange={this.onWizardZipChange}
         />
         <div class="error-panel" hidden></div>
-        {/* Plot pane (Task 48, docs „Plot pane (Task 48)"): split pane
-            in the upper area — the schematic stays visible below
-            (parallel). Header: title + ✕ (top right); the SVG content
-            is built imperatively by the pure `plot.ts` module (the
-            filtered result — only the clicked nets). Toggled
-            imperatively via `hidden` (no @State). */}
-        <section class="plot-pane" data-plot-pane hidden>
-          <header class="plot-pane-header">
-            <h2 class="plot-pane-title" data-i18n="plotTitle">
-              {this.tr('plotTitle')}
-            </h2>
-            <button
-              type="button"
-              class="plot-pane-close"
-              data-plot-close
-              aria-label={this.tr('closeAria')}
-              onClick={this.onPlotPaneClose}
-            >
-              ✕
-            </button>
-          </header>
-          <svg class="plot-svg" data-plot-svg></svg>
-        </section>
+        {/* Result panels (Task 52, docs „Asynchrone Simulations-Aufträge
+            (Task 52)" → „Read-only result viewer"): one panel per open
+            result tab, built imperatively (`buildResultPanel`); the
+            active panel shows while the canvas hides (the container
+            collapses while empty). */}
+        <div class="result-panels" data-result-panels></div>
         {/* Drawing area (Task 45, docs „Canvas component (Task 45)"):
             the SVG host + pan/zoom viewport + plan grid live in
             `<ws-canvas>`; the viewer passes the AST via the `ast` prop
@@ -2770,16 +2823,53 @@ export class AppRoot {
           <div class="no-file" hidden data-i18n="noFile">
             {this.tr('noFile')}
           </div>
-          {/* Hover hint (2026-12-06): net name + voltage, positioned near
-              the mouse over the canvas (delegated hit-layer handlers). */}
-          <div class="sim-hint" data-sim-hint hidden aria-hidden="true"></div>
         </div>
         {/* Status bar at the very bottom (Task-22 follow-up, user request
             2026-11-28): as in desktop applications — in the shadow DOM
             **after** the canvas; `.canvas` fills as `flex:1` the space
-            between menubar and status bar. */}
-        <div class="status" hidden data-i18n="statusReady">
-          {this.tr('statusReady')}
+            between menubar and status bar. Task 53 follow-up (user
+            request 2026-12-12): flex row — the task bar docks on the
+            LEFT (`.status` > `<ws-taskbar>`), the parse data on the
+            RIGHT (`.status-data`, `margin-left: auto`). */}
+        <div class="status" hidden>
+          <ws-taskbar
+            ref={(el) => {
+              this.taskbarEl = el as TaskbarEl | null;
+            }}
+            on-taskbar-action={this.onTaskbarAction}
+          ></ws-taskbar>
+          <span class="status-data" data-i18n="statusReady">
+            {this.tr('statusReady')}
+          </span>
+        </div>
+        {/* Completion toast (Task 54, docs „Completion toast"): bottom
+            right above the status bar, one at a time, auto-dismiss
+            ~8 s; „Zeigen" jumps to the result tab. Toggled
+            imperatively via `hidden` (no @State). */}
+        <div class="toast" data-toast hidden>
+          <div class="toast-body">
+            <p class="toast-heading" data-i18n="toastResultDone">
+              {this.tr('toastResultDone')}
+            </p>
+            <p class="toast-job" data-toast-job></p>
+          </div>
+          <button
+            type="button"
+            class="toast-show"
+            data-i18n="toastShow"
+            onClick={this.onToastShow}
+          >
+            {this.tr('toastShow')}
+          </button>
+          <button
+            type="button"
+            class="toast-close"
+            data-i18n-aria="closeAria"
+            aria-label={this.tr('closeAria')}
+            onClick={this.onToastClose}
+          >
+            ✕
+          </button>
         </div>
         {/* Start experience (Task 25): splash card with hero strip — always
             at app start, toggled imperatively via the `data-splash` ref
@@ -2818,24 +2908,15 @@ export class AppRoot {
               <p class="splash-claim" data-i18n="splashClaim">
                 {this.tr('splashClaim')}
               </p>
-              <div class="splash-actions">
-                <ws-button
-                  variant="primary"
-                  class="splash-primary"
-                  data-i18n="splashOpen"
-                  onClick={this.onSplashOpenSchematic}
-                >
-                  {this.tr('splashOpen')}
-                </ws-button>
-                <ws-button
-                  class="splash-setup"
-                  data-splash-setup
-                  data-i18n="splashSetup"
-                  onClick={this.onSplashSetup}
-                >
-                  {this.tr('splashSetup')}
-                </ws-button>
-              </div>
+              {/* Version + build line (Task 54): language-neutral, from
+                  `web/src/build-info.ts` (generated at build time). */}
+              <p class="splash-version">
+                {`v${BUILD_VERSION} · Build ${BUILD_TIME}`}
+              </p>
+              {/* Footer line (Task 54): „Später" left, „Schematic
+                  öffnen" right — the primary is hidden while no library
+                  is loaded (`syncSplashOpen`); the former `.splash-actions`
+                  block (with „Bibliothek einrichten") is gone. */}
               <div class="splash-footer">
                 <button
                   type="button"
@@ -2845,6 +2926,14 @@ export class AppRoot {
                 >
                   {this.tr('splashSkip')}
                 </button>
+                <ws-button
+                  variant="primary"
+                  class="splash-primary"
+                  data-i18n="splashOpen"
+                  onClick={this.onSplashOpenSchematic}
+                >
+                  {this.tr('splashOpen')}
+                </ws-button>
               </div>
             </div>
         </ws-dialog>
@@ -3160,46 +3249,21 @@ export class AppRoot {
               </ws-button>
             </div>
         </ws-dialog>
-        {/* Simulation dialog (Task 33, docs „Behavior of
-            <app-root>" → „Simulations-Dialog"): opens with the
-            run (running state: timer + bar), stays open at the end with
-            the duration line + „OK" (2026-12-07, User-Request). Task-28
-            conventions (header + drag + ✕, footer, Escape;
-            backdrop does not close). Content (warnings/errors) is built
-            imperatively into `[data-sim-body]`. Task 43: `<ws-dialog>` —
-            header (✕) + footer slot. */}
+        {/* Error dialog (Task 52, docs „Asynchrone Simulations-Aufträge
+            (Task 52)" → „Error dialog"): run errors (verbatim fail-fast
+            `simulation: …` string) and generator errors (multi-error
+            list under the `simNetlistErrors` heading), built
+            imperatively into `[data-sim-error-body]`. Topmost window of
+            the Escape chain; backdrop click does not close. */}
         <ws-dialog
           class="sim-overlay"
-          data-sim
-          data-variant="sim"
-          dialogTitle={this.tr('simTitle')}
+          data-sim-error-dialog
+          data-variant="error"
+          dialogTitle={this.tr('taskErrorTitle')}
           closable
-          footer
-          on-dialog-close={this.onSimClose}
+          on-dialog-close={this.onSimErrorClose}
         >
-            <div class="sim-body" data-sim-body></div>
-            <div class="sim-footer" slot="footer">
-              {/* 2026-12-12: „Copy result" (user request; docs „Copy
-                  result button") — shown on success only. */}
-              <ws-button
-                class="sim-copy"
-                data-sim-copy
-                data-i18n="simCopyResult"
-                hidden
-                onClick={this.onSimCopy}
-              >
-                {this.tr('simCopyResult')}
-              </ws-button>
-              <ws-button
-                class="sim-close"
-                data-sim-ok
-                data-i18n="simOk"
-                hidden
-                onClick={this.onSimClose}
-              >
-                {this.tr('simOk')}
-              </ws-button>
-            </div>
+            <div class="sim-body" data-sim-error-body></div>
         </ws-dialog>
         {/* Info window (Task 22, Help → „Info"): small window with
             project info; "Close" button + Escape close. Task 43:

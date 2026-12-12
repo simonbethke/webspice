@@ -11,11 +11,6 @@ Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Pending
 
-- 49 — Docking-Framework für das Pane-Layout (geplant)
-  (`tasks/49-docking-framework.md`) — User-Request 2026-12-11:
-  Future Task nach Task 48; offene Entscheidung Vanilla vs.
-  fertige Library (Dependency-Frage → User-Entscheidung nötig).
-
 ## Backlog
 - GitHub Action Build+Deploy bei Push (ultimativ) (`tasks/backlog-github-action.md`)
   Unnummerierter Backlog-Punkt (User, 2026-11-14: „irgendwann später, nicht
@@ -23,6 +18,164 @@ Reihenfolge: strikt aufsteigend nach Nummer.
   freien Nummer in „Pending" aufnehmen.
 
 ## Completed
+
+### 54 — UI-Follow-ups: Ergebnis-Grid, Edit-Tab-Layout, Timer raus, Analyse-Typ, Toast, Wizard-/Splash-Footer, Build-Zeile
+2026-12-13 00:16 — Zehn User-Follow-ups auf Tasks 52/53, alle umgesetzt:
+(1) **Plan-Grid im Ergebnis-Tab**: `result-pan-zoom.ts` installiert
+`<defs>`+`<pattern>`+`rect.plan-grid` als erste Kinder des Viewport-`<g>`
+(spiegelt `<ws-canvas>.installPlanGrid`), eindeutige Pattern-ID pro Panel
+(`plan-grid-<n>`), Bounds folgen dem Transform. (2) **Edit-Tab-Layout-Bug**:
+`.result-panels` blieb bei aktivem Plan-Tab sichtbar und belegte die obere
+Hälfte → Container verborgen wenn `activeTab === 'main'`
+(`syncResultPanels()` + Init-Call in `componentDidLoad` + CSS
+`.result-panels[hidden] { display: none; }`). (3) **Kein Timer mehr**:
+`.tran` = determinierter Balken (`time/tstop`) + Festbreiten-Prozent
+(`.taskbar-pct`, `min-width: 3.5em`, sprachneutral); `.op` =
+indeterminate, ohne Prozent; Dauer-Text erst beim Finish. (4) **Analyse-Typ
+pro Auftrag**: Job-Zeile „Auftrag N · <analyse>" via neuem puren
+`firstAnalysisLine(netlist)` (`netlist.ts`, Keywords `.op .ac .dc .tran
+.noise .tf .sp`, gleiche Kommentar-Regel wie `hasTranDirective`) in
+Taskbar-Zeilen + Toast. (5) **Ergebnis-Button nur in der Drop-up-Liste**,
+nicht in der Taskbar-Leiste. (6) **Completion-Toast** unten rechts bei
+`done` (Heading „Ergebnis fertig", Job-Zeile, „Zeigen" öffnet/fokussiert
+das Ergebnis-Tab + verwirft, ✕ verwirft ohne Sprung; 8 s
+Auto-Dismiss `TOAST_DISMISS_MS`; `error` → kein Toast; ein Toast zur
+Zeit; `componentWillUnmount` räumt `toastTimer` ab). (7) **Wizard-Footer**:
+„Später" links, „Weiter" rechts (`space-between`). (8) **Splash ohne
+Bibliothek**: weder „Schematic öffnen" (primary `hidden`) noch
+„Bibliothek einrichten" (Button entfernt). (9) **Splash-Footer**:
+„Später" links + „Schematic öffnen" rechts (rechts nur bei Bibliothek).
+(10) **Versions-/Build-Zeile** unter dem Splash-Text: `v<version> · Build
+<YYYY-MM-DD HH:mm>` via neuem `web/build-info.cjs` (generiert
+`src/build-info.ts`, committed; Build-Skript:
+`npm run build-wasm && node build-info.cjs && stencil build && node
+copy-index.cjs`). Rust unverändert.
+- **Tests**: `npm run test` grün — **568/568, 21 Suites** (neue Task-54-
+  Tests in `app-root.spec.ts`, `ws-taskbar.spec.ts`, `netlist.spec.ts`,
+  `result-pan-zoom.spec.ts`; Grid-Bounds-Fallback 100×100 → x/y −25,
+  w/h 150; Zoom/Pan-ViewBox `0 0 200 100` → nach Zoom x=−30/y=−10/w=240/
+  h=120, nach Pan x=−34). `npm run build` grün (`build-info.ts`
+  regeneriert, `BUILD_VERSION='0.1.0'`).
+- **GUI-Evidenz** (DOM-verifiziert; Screenshots nicht visuell prüfbar —
+  kein Bild-Input): `task54-01-splash-2026-12-13.png` (Versionszeile
+  `v0.1.0 · Build 2026-12-13 00:07`, Footer skip-links/primary-rechts,
+  kein Setup-Button/.splash-actions), `task54-02-toast-2026-12-13.png`
+  (Toast „Ergebnis fertig", Job-Zeile „Auftrag 3 · .tran 0 10m 0 20u"),
+  `task54-03-taskbar-list-2026-12-13.png` (Zeilen label+analyse+status+
+  dauer+ergebnis-button; kein Bar-Result-Button),
+  `task54-04-result-tab-grid-2026-12-13.png` (Plan-Grid `plan-grid-1`,
+  defs+rect erste Kinder, Canvas versteckt),
+  `task54-05-main-tab-full-canvas-2026-12-13.png` (`.result-panels`
+  `display:none`, Canvas volle Höhe 61→1201),
+  `task54-06-running-progress-2026-12-13.png` (determinierter Balken,
+  `pctText` „12 %"/„46 %", Fill-Breite, kein Timer),
+  `task54-07-no-library-wizard-splash-2026-12-13.png` (No-Library-Start:
+  Splash ohne primary/setup, Wizard-Footer space-between „Später" links/
+  „Weiter" rechts). Bibliothek danach per Wizard-Zip-Import
+  (`demo-symbols.zip`) wiederhergestellt (IDB `res`+`voltage` verifiziert).
+- **Docs**: „Run state in the task bar", „Simulation progress",
+  „Job queue", „Task bar", „Tab-Modell", „Read-only viewer",
+  „Completion toast", „Start Experience", „Required test cases"
+  (Task-42/52 + „From Task 54"-Blöcke), Changelog, „Structure",
+  „Evidence (GUI acceptance)" (7 Einträge).
+- Task-Datei `54-ui-followups.md` mit Abschluss gelöscht.
+
+### 53 — Ergebnis-Tab-Follow-ups: Tab-Stil, Scrollbar, Pan/Zoom, Plot-Breite, Taskbar in der Status-Bar
+2026-12-12 23:21 — User-Feedback auf Task 52 (vier Punkte), alle umgesetzt:
+(1) **Tab-Kasten weg**: `.tab-label`-Buttons bekommen einen UA-Reset
+(transparent, kein Border, geerbte Schrift) — der weiße/grauer Kasten
+(`buttonface` + outset-Border) ist weg. (2) **Scrollbar weg**:
+`box-sizing: border-box` auf `.result-schematic`/`.result-plot`
+(`width: 100%` + 1 px Border ergaben 2 px Überlauf bei `content-box`).
+(3) **Pan/Zoom im Ergebnis-Panel**: neues Modul
+`web/src/components/core/app-root/result-pan-zoom.ts`
+(`attachResultPanZoom(svg, viewport)`) — gleiches Gesten-Modell wie
+`<ws-canvas>` (Drag-Pan mit 4-px-Schwelle + Late-Capture, Wheel-Zoom
+×1.25 um den Cursor, 2-Finger-Pinch), gleiche pure Mathik aus
+`ws-canvas/viewport.ts`; Transform auf dem Viewport-`<g>`. Standklicke
+treffen weiter die Ziele (`.tran`-Kurven-Toggle, `.op`-Hover-Hints).
+(4) **Plot volle Breite**: die gemessene `plotSvg.clientWidth`
+(Fallback `PLOT_WIDTH` ohne Layout) geht an `renderPlot`;
+`ResizeObserver` (jsdom-guarded) rendert bei Breitenänderung neu.
+(5) **Taskbar in die Status-Bar** („Progress links, Daten rechts"):
+`<ws-taskbar>` dockt als Flex-Item links in `.status`; die Parse-Daten
+liegen rechts in `.status-data` (`margin-left: auto`); Drop-up-Liste als
+absolutes Overlay (`bottom: calc(100% + 6px)` relativ zum Taskbar-Host,
+z-index 40) — Status-Bar-Höhe bleibt konstant (55 px verifiziert);
+Taskbar verliert Kasten-Stil; `.status[hidden] { display: none }` gegen
+die Flex-UA-Überschreibung; `setStatus`/`renderStatus` schreiben in den
+`.status-data`-Span (`statusDataEl`, vor `applyLanguage` gebunden).
+Rust unverändert.
+- **Tests**: `npm run test` grün — **554/554, 21 Suites**
+  (`result-pan-zoom.spec.ts` neu: 7 Tests — Wheel-Anker-Invariante,
+  Schwellen-Pan, Standklick überlebt, Fremdtasten, Pinch-Konstant-/
+  Spreiz-Fall, Detach; `app-root.spec.ts` Task-52-Suite: Status-Bar-
+  Struktur + Plot-Breite-Fallback/messung). `npm run build` grün.
+- **GUI-Evidenz** (DOM-verifiziert; Screenshots nicht visuell prüfbar
+  — kein Bild-Input): `task53-01-result-tab-tran-2026-12-12.png`
+  (`.tran`-Ergebnis-Tab: Tab-Labels ohne Kasten, Panel ohne
+  Horizontal-Scrollbar, Plot viewBox `0 0 774 400` = gemessene Breite,
+  Pan/Zoom live: Wheel → `scale(1.25)`, Drag-Pan, Netz-Klick toggelt
+  `v(out)`; `.op`-Panel im gleichen Lauf: Label „5 V", OP-Report,
+  Hover-Hint `v(out) = 5.000 V`, Pan/Zoom koexistieren),
+  `task53-02-status-bar-taskbar-list-2026-12-12.png` (Drop-up-Liste
+  offen: rows „Auftrag 2 Fertig / Auftrag 1 Fehler", Liste absolut,
+  Status-Bar-Höhe bei offener/geschlossener Liste konstant 55 px).
+  Docs: „Asynchrone Simulations-Aufträge (Task 52)" (Task-bar-,
+  Read-only-Result-Viewer-, „Run state in the task bar"-Abschnitte),
+  „Statuszeile", „Structure", „Evidence (GUI acceptance)", Changelog.
+
+### 52 — Asynchrone Simulations-Aufträge: Job-Queue, Task-Leiste, Ergebnis-Tabs
+2026-12-12 22:50 — Simulation läuft als asynchrone „Aufträge"
+(User-Request 2026-12-12, Planungsgespräch): rgspice bleibt WASM in
+der Seite — der bestehige geteilte Worker (`web/src/wasm.ts`,
+`simulateOpProgress`) ist der formalisierte Simulations-Service, kein
+externer Dienst. **Phase A** `web/src/sim/job-queue.ts` (PURE wie
+`netlist.ts`): `JobQueue` mit injizierter `run`-Funktion, FIFO/seriell
+(ein Lauf zur Zeit), `queued → running → done | error`,
+`onChange`/`onJobProgress(jobId, …)`, IDs `job-<n>`, RAM-only;
+Auftragstypen `SimJob`/`SimJobStatus` in `types/sim.ts` (Snapshot =
+Tiefkopie des AST zum Submit). **Phase B** Tab-Architektur in
+`<app-root>`: Tab-Leiste unter der Menüleiste — ein editierbarer
+Haupt-Tab + N read-only Ergebnis-Tabs (imperativ gebaut, ✕ schließen,
+Liste = Quelle / Tab = Ansicht, Result-Button fokussiert vorhandene
+Tabs, Submit nur vom aktiven Edit-Tab); Ergebnis-Viewer =
+`renderSchematic(snapshot)` + Ergebnis-Layer (`.op`: DATAFLAG-Labels +
+Hover-Hints + OP-Report `formatOpReport`; `.tran`: Plot oben +
+Netz-/Legend-Klicks); Fehler-Dialog (`[data-sim-error-dialog]`,
+topmost in der Escape-Kette): Run-Fehler = fail-fast-String über den
+Result-Button des fehlgeschlagenen Auftrags (kein Auto-Open),
+Generator-Fehler = Multi-Error-Liste direkt (kein Auftrag).
+**Phase C** `<ws-taskbar>` (unten rechts, presentation-only wie
+`ws-toolbar`): Running-/Fertig-/Fehler-Text, Wanduhr (100 ms, stoppt
+beim ersten `.tran`-Sample) bzw. `t = …` + indeterminate→determinate
+(Task-50-Mechanik), Drop-up-Liste (neueste zuerst, Status +
+`Dauer: X,X s` + Result-Buttons), Props `jobs/activeText/timerText/
+progress/listAria/resultText`, Event `taskbar-action`;
+**Simulations-Dialog entfällt** (i18n `sim*`-Keys entfernt, neue
+`task*`/`tab*`-Keys de/en; „Ergebnis kopieren" out of scope —
+`formatTranCsv` bleibt unbenutzt). Rust unverändert;
+`web/src/components/core/app-root/app-root.{tsx,css,spec.ts}` umgehängt.
+- **Tests**: `npm run test` grün — **545/545, 20 Suites**
+  (`job-queue.spec.ts`, `ws-taskbar.spec.ts` neu;
+  `app-root.spec.ts` Task-52-Suite ersetzt die Sim-Dialog-Suite;
+  Render-Drain der Taskbar-Props via `waitForChanges`).
+- **GUI-Evidenz** (DOM-verifiziert; Screenshots nicht visuell prüfbar
+  — kein Bild-Input): `task52-01-taskbar-done-2026-12-12.jpeg`
+  (Taskbar „Fertig" + „Dauer: 0,0 s" nach zwei Läufen),
+  `task52-02-taskbar-list-2026-12-12.jpeg` (Drop-up-Liste, newest
+  first), `task52-03-result-tab-2026-12-12.jpeg` (Ergebnis-Tab
+  „Ergebnis 1" aktiv, Canvas versteckt, DATAFLAG-Label „5 V",
+  OP-Report des 5-V-Teilers physikalisch korrekt: `V(out): 5`,
+  `V(mid): 2.5`, `I(R1): 0.0025`). E2E mit Demo-Teiler (`teiler.asc`,
+  2-Symbol-Zip-Import `res`+`voltage`) im In-App-Browser; Befund
+  nebenbei: DATAFLAG muss top-level stehen (sonst landet er in
+  `Symbol.extras`, wie echte LTspice-Dateien auch).
+- **Docs**: neuer Abschnitt „Asynchrone Simulations-Aufträge
+  (Task 52)", „Result Display on the Schematic" (Run-State/Progress/
+  OP-Report/Copy-result), „Required test cases" („From Task 52"),
+  Dateibaum, „Evidence (GUI acceptance)" (3 Einträge), Changelog.
+- Task-Datei mit Abschluss gelöscht.
 
 ### 51 — Lumex-Baseline & Layer-Isolation
 2026-12-12 10:09 — Reine Messung (kein Code-Change): die fünf

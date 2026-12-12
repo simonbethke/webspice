@@ -22,14 +22,39 @@
    component). ---- */
 
 /* Status bar at the very bottom (Task-22 addendum): in the DOM after the canvas,
-   therefore top edge — the bottom edge is the window edge. */
+   therefore top edge — the bottom edge is the window edge.
+   Task 53 follow-up (user request 2026-12-12): flex row — the task bar
+   docks on the LEFT, the parse data on the RIGHT (`.status-data`). */
 .status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   padding: 6px 12px;
   font-family: ui-monospace, Consolas, monospace;
   font-size: 12px;
   color: #ECE5DA;
   background: #1E1B17;
   border-top: 1px solid #332E27;
+}
+
+/* `display: flex` overrides the UA `[hidden]` rule — the status bar
+   starts hidden and `setStatus()` unhides it (same as `.canvas[hidden]`). */
+.status[hidden] {
+  display: none;
+}
+
+/* The task bar host never shrinks (its texts are nowrap). */
+.status ws-taskbar {
+  flex: none;
+}
+
+/* Parse data, right half of the status bar: pushed right (`margin-left:
+   auto`), shrinks below its content width (`min-width: 0`) and wraps —
+   the task bar keeps its size. */
+.status-data {
+  margin-left: auto;
+  min-width: 0;
+  text-align: right;
 }
 
 .error-panel {
@@ -54,6 +79,12 @@
      „Hintergrund-Grid (2026-11-29)"). */
   /* Task 25: positioning reference for the no-file watermark (`.no-file`). */
   position: relative;
+}
+
+/* `flex` overrides the UA `[hidden]` rule — Task 52: the canvas hides
+   while a result tab is active (docs „Tab-Modell"). */
+.canvas[hidden] {
+  display: none;
 }
 
 /* No-file watermark (Task 25, docs „Start-Erlebnis (Task 25)"):
@@ -133,12 +164,17 @@ ws-dialog.splash-overlay {
   color: #A29888;
 }
 
-.splash-actions {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
+/* Version + build line (Task 54): under the claim, small and muted —
+   language-neutral (`v<version> · Build <YYYY-MM-DD HH:mm>`). */
+.splash-version {
+  margin: 0 0 14px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  color: #A29888;
 }
 
+/* Footer line (Task 54): „Später" left, „Schematic öffnen" right —
+   one row; the former `.splash-actions` block is gone. */
 .splash-footer {
   display: flex;
   align-items: center;
@@ -307,12 +343,14 @@ ws-dialog.wizard-overlay {
   }
 }
 
-/* Footer (all steps); user request 2026-11-29: buttons grouped on the
-   left (directly next to each other) at the card bottom. */
+/* Footer (all steps): Task 54 follow-up (user request) — „Später"/
+   „Zurück" left, the primary button right-aligned (`space-between`;
+   single-button footers stay left). Previously grouped on the left
+   (user request 2026-11-29). */
 .wizard-footer {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: space-between;
   gap: 8px;
   margin-top: auto;
   border-top: 1px solid #332E27;
@@ -539,8 +577,8 @@ ws-dialog.library-overlay {
   padding-top: 8px;
 }
 
-/* ---- Task 33: Simulation results window (docs „Simulations-
-   Ergebnisfenster (Task 33, `.sim-overlay` / `data-sim`)") ---- */
+/* ---- Task 52: error dialog for failed simulation runs (docs
+   „Asynchrone Simulations-Aufträge (Task 52)" → „Error dialog") ---- */
 
 /* Task 43: the overlay is a `<ws-dialog>` host (base styles + the card
    incl. the 75 %-height limit live in `ws-dialog.css`); above the
@@ -551,86 +589,6 @@ ws-dialog.sim-overlay {
 
 .sim-body {
   margin-bottom: 12px;
-}
-
-/* Duration line (2026-12-07): shown at the end of every run, above the
-   warnings/errors section (docs „Behavior of <app-root>" →
-   „Simulations-Dialog"). */
-.sim-duration {
-  margin: 2px 0 8px;
-  font-size: 12px;
-  color: #A29888;
-}
-
-/* Table (`.sim-table`): removed 2026-12-06 with the results table —
-   results now go onto the plan (docs „Ergebnis-Darstellung auf dem
-   Plan"); the window only carries the warnings section. */
-
-/* Sim run state inside the dialog (2026-12-07, user request: timer +
-   duration + OK — the separate progress spinner `[data-sim-busy]` from
-   2026-12-06 is gone; the dialog shows busy text + live timer +
-   indeterminate bar while running, and the duration line at the end). */
-.sim-run {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 4px 0;
-}
-
-.sim-run-line {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.sim-busy-text {
-  color: #ECE5DA;
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.sim-run-timer {
-  font-family: ui-monospace, Consolas, monospace;
-  font-size: 12px;
-  color: #A29888;
-  white-space: nowrap;
-}
-
-/* Indeterminate bar: a 40 %-wide fill slides left → right on a loop
-   (real progress needs an rgspice callback — docs „Ergebnis-
-   Darstellung auf dem Plan" → „Simulations-Dialog mit Timer"). */
-.sim-busy-bar {
-  width: 100%;
-  height: 4px;
-  border-radius: 2px;
-  background: #332E27;
-  overflow: hidden;
-}
-
-.sim-busy-bar-fill {
-  width: 40%;
-  height: 100%;
-  border-radius: 2px;
-  background: #E18D1A;
-  animation: sim-busy-indeterminate 1.1s ease-in-out infinite;
-}
-
-/* Determinate bar (Task 50): first `.tran` progress sample switches the
-   fill to the simulated time — the sliding animation stops, the inline
-   width (`time / tstop`) is set imperatively and eases into place. */
-.sim-busy-bar-fill--determinate {
-  animation: none;
-  transition: width 120ms linear;
-}
-
-@keyframes sim-busy-indeterminate {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(350%);
-  }
 }
 
 /* Hover hint (2026-12-06, `data-sim-hint`): net name + voltage near the
@@ -721,72 +679,153 @@ ws-dialog.sim-overlay {
   white-space: pre-wrap;
 }
 
-.sim-footer {
-  display: flex;
-  justify-content: flex-end;
-  border-top: 1px solid #332E27;
-  padding-top: 8px;
-}
+/* ---- Task 52: tab bar + read-only result tabs (docs „Asynchrone
+   Simulations-Aufträge (Task 52)" → „Tab-Modell") ---- */
 
-/* ---- Task 48: Plot pane (split pane, docs „Plot pane (Task 48)") ---- */
-
-/* Pane in the upper area of the `.viewer` flex column (between toolbar
-   and canvas) — a split layout, not an overlay: the schematic stays
-   visible below. Toggled via the `hidden` attribute (the class `display`
-   must not override it). */
-.plot-pane {
+/* Tab bar under the menu bar: one editable main tab + N read-only result
+   tabs. The active tab gets `.tab--active`; the main tab is the only
+   editable one, result tabs close via their ✕ button. */
+.tab-bar {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px 12px;
-  height: 40vh;
-  min-height: 0;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px 8px 0;
   background: #1E1B17;
   border-bottom: 1px solid #332E27;
 }
 
-.plot-pane[hidden] {
-  display: none;
-}
-
-.plot-pane-header {
+.tab {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+  padding: 5px 12px;
+  font-size: 12px;
+  color: #A29888;
+  background: #141210;
+  border: 1px solid #332E27;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  cursor: pointer;
+  max-width: 220px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.plot-pane-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
+.tab:hover {
   color: #ECE5DA;
+  background: #2A251F;
 }
 
-/* ✕ button (top right) — pattern like the dialog-header ✕. */
-.plot-pane-close {
-  padding: 2px 8px;
-  font-size: 14px;
+.tab--active {
   color: #ECE5DA;
+  background: #2A251F;
+  border-color: #4A4238;
+}
+
+/* The tab label is a `<button>` (keyboard accessible): full UA reset —
+   without it the browser default (`buttonface` background, outset
+   border) shows through as a light box around the title (user request
+   2026-12-12). */
+.tab-label {
+  padding: 0;
+  font: inherit;
+  color: inherit;
   background: transparent;
-  border: 1px solid transparent;
+  border: none;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ✕ button of a result tab (closes the tab; the main tab has none). */
+.tab-close {
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 1;
+  color: #A29888;
+  background: transparent;
+  border: none;
   border-radius: 4px;
   cursor: pointer;
 }
 
-.plot-pane-close:hover {
-  background: #2A251F;
-  border-color: #332E27;
+.tab-close:hover {
+  color: #ECE5DA;
+  background: #332E27;
 }
 
-.plot-svg {
-  display: block;
+/* Result panels container: one panel per open result tab, stacked under
+   the tab bar; the active panel is visible, the canvas is hidden while a
+   result tab is active (docs „Tab-Modell"). */
+.result-panels {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* While no result tab is open the container takes no space (the canvas
+   fills the viewer). */
+.result-panels:empty {
+  display: none;
+}
+
+/* Task 54: while the main tab is active the container is `hidden` —
+   `display: flex` above overrides the UA `[hidden]` rule, so hide it
+   explicitly (otherwise it occupies the top half of the viewer). */
+.result-panels[hidden] {
+  display: none;
+}
+
+.result-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  overflow: auto;
+  /* Positioning reference for the `.sim-hint` hover hint. */
+  position: relative;
+}
+
+.result-panel[hidden] {
+  display: none;
+}
+
+/* Plot section of a `.tran` result tab (reuse of the plot SVG styling:
+   dark surface, own border). `box-sizing: border-box` (user request
+   2026-12-12): `width: 100%` + border under `content-box` overflowed
+   the panel horizontally by 2 px → superfluous scrollbar. */
+.result-plot {
+  display: block;
   width: 100%;
+  box-sizing: border-box;
   background: #141210;
   border: 1px solid #332E27;
   border-radius: 6px;
+}
+
+/* Schematic section of a result tab (frozen AST snapshot, read-only —
+   pan/zoom via `attachResultPanZoom`). Same `box-sizing` fix as
+   `.result-plot`; `grab`/`grabbing` cursor like the main canvas. */
+.result-schematic {
+  display: block;
+  width: 100%;
+  min-height: 240px;
+  box-sizing: border-box;
+  background: #141210;
+  border: 1px solid #332E27;
+  border-radius: 6px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.result-schematic.panning {
+  cursor: grabbing;
 }
 
 /* ---- Task 36: Export window (docs „Export (JSON-Bibliotheks-Archiv)") ---- */
@@ -857,4 +896,82 @@ ws-dialog.export-overlay {
   gap: 8px;
   border-top: 1px solid #332E27;
   padding-top: 8px;
+}
+
+/* ---- Task 54: completion toast (docs „Completion toast") ---- */
+
+/* Bottom-right notification when a job finishes — above the status bar
+   (`.status` is ~28 px tall), one at a time, auto-dismiss ~8 s. Fixed
+   over the whole viewer (like the splash/wizard overlays). */
+.toast {
+  position: fixed;
+  right: 12px;
+  bottom: 40px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 340px;
+  padding: 10px 12px;
+  border: 1px solid #332E27;
+  border-radius: 6px;
+  background: #17140F;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  color: #ECE5DA;
+  font-size: 12px;
+}
+
+/* `display: flex` overrides the UA `[hidden]` rule — explicitly: */
+.toast[hidden] {
+  display: none;
+}
+
+.toast-body {
+  min-width: 0;
+}
+
+.toast-heading {
+  margin: 0 0 2px;
+  font-weight: 600;
+}
+
+.toast-job {
+  margin: 0;
+  font-family: ui-monospace, Consolas, monospace;
+  color: #A29888;
+  overflow-wrap: anywhere;
+}
+
+/* „Zeigen" — primary-ish action, flat like the other dialog buttons. */
+.toast-show {
+  flex: none;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-family: inherit;
+  color: #ECE5DA;
+  background: #2A251E;
+  border: 1px solid #332E27;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.toast-show:hover {
+  background: #332E27;
+}
+
+/* ✕ — quiet link-style close, like the wizard/splash skip links. */
+.toast-close {
+  flex: none;
+  padding: 0 2px;
+  font-size: 12px;
+  font-family: inherit;
+  color: #A29888;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.toast-close:hover {
+  color: #ECE5DA;
 }

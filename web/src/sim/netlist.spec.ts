@@ -8,7 +8,7 @@
  */
 
 import { AsyPin, AsySymbol, Orientation, Schematic, Symbol, TextDirective } from '../types/ast';
-import { generateNetlist, hasTranDirective, NetlistResult, netsFromAst, sanitizeNetName } from './netlist';
+import { firstAnalysisLine, generateNetlist, hasTranDirective, NetlistResult, netsFromAst, sanitizeNetName } from './netlist';
 
 // ---------------------------------------------------------------------------
 // Builder helpers (synthetic data)
@@ -282,6 +282,35 @@ describe('netlist.ts (Task 33)', () => {
     it('no `.tran` → false (empty netlist, `.op`-only netlist)', () => {
       expect(hasTranDirective('')).toBe(false);
       expect(hasTranDirective('R1 1 0 1k\n.op')).toBe(false);
+    });
+  });
+
+  describe('firstAnalysisLine (Task 54)', () => {
+    it('returns the first analysis directive line (trimmed)', () => {
+      expect(firstAnalysisLine('webspice\nR1 1 0 1k\n.tran 0 10m')).toBe('.tran 0 10m');
+      expect(firstAnalysisLine('* header\nV1 1 0 5\n.op')).toBe('.op');
+    });
+
+    it('`.op` synthesis never appears via the helper — job netlists only', () => {
+      // `generateNetlist` appends `.op` to the netlist text, but the
+      // helper reads the lines as given; a netlist without a directive
+      // line yields null.
+      expect(firstAnalysisLine('webspice\nR1 1 0 1k')).toBeNull();
+      expect(firstAnalysisLine('')).toBeNull();
+    });
+
+    it('case-insensitive keyword + `;` comment stripped', () => {
+      expect(firstAnalysisLine('.TRAN 0 1m ; transient')).toBe('.TRAN 0 1m');
+      expect(firstAnalysisLine('R1 1 0 1k\n.AC dec 10 1 1k')).toBe('.AC dec 10 1 1k');
+    });
+
+    it('`*` comment lines and empty lines are skipped', () => {
+      expect(firstAnalysisLine('* .tran 0 1m\n\n.op')).toBe('.op');
+      expect(firstAnalysisLine('* .tran 0 1m')).toBeNull();
+    });
+
+    it('first match wins (`.dc` before `.tran`)', () => {
+      expect(firstAnalysisLine('.dc V1 0 5\n.tran 0 1m')).toBe('.dc V1 0 5');
     });
   });
 

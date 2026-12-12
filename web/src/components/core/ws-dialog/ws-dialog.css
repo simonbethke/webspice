@@ -120,9 +120,9 @@ slot {
   overflow-y: auto;
 }
 
-/* Simulation dialog (Task 33): max. 75 % of the viewport height — many
-   error messages stay scrollable inside the dialog. */
-:host([data-variant='sim']) .card {
+/* Error dialog (Task 52): max. 75 % of the viewport height — long error
+   lists stay scrollable inside the dialog. */
+:host([data-variant='error']) .card {
   width: min(420px, 100%);
   max-height: min(75vh, 100%);
   overflow-y: auto;

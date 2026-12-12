@@ -7,9 +7,11 @@
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
 import { AsySymbol, Schematic } from "./types/ast";
 import { RenderConfig } from "./render/render";
+import { TaskbarJob } from "./components/core/ws-taskbar/ws-taskbar";
 import { ToolbarMenu } from "./components/core/ws-toolbar/ws-toolbar";
 export { AsySymbol, Schematic } from "./types/ast";
 export { RenderConfig } from "./render/render";
+export { TaskbarJob } from "./components/core/ws-taskbar/ws-taskbar";
 export { ToolbarMenu } from "./components/core/ws-toolbar/ws-toolbar";
 export namespace Components {
     /**
@@ -158,6 +160,54 @@ export namespace Components {
         "open": boolean;
     }
     /**
+     * Task 52 (docs „Asynchrone Simulations-Aufträge (Task 52)" → „Task
+     * bar"): presentation-only task bar — state comes in as props, actions
+     * leave as events (pattern like `<ws-toolbar>`/`<ws-dialog>`). Docked
+     * in the **status bar, left half** (Task 53 follow-up; previously a
+     * fixed box at the bottom right), visible as soon as at least one job
+     * exists; shows the active or last finished job (status text +
+     * duration slot — **no timer text while running**, Task 54) and the
+     * progress bar (indeterminate until the first `.tran` sample, then
+     * determinate `time/tstop` + small percent text). Result buttons live
+     * **only in the drop-up rows** (Task 54).
+     */
+    interface WsTaskbar {
+        /**
+          * Status text of the bar: the active (running) or the last finished job — resolved by the app root (no i18n in the component).
+          * @default ''
+         */
+        "activeText": string;
+        /**
+          * All jobs of the queue, **newest first** (one list row each).
+          * @default []
+         */
+        "jobs": TaskbarJob[];
+        /**
+          * `aria-label` of the list icon (i18n `taskListAria`, resolved by the app root).
+          * @default ''
+         */
+        "listAria": string;
+        /**
+          * Small percent text of the determinate bar (Task 54, e. g. `37 %` — language-neutral, fixed-width slot); `''` = none (indeterminate / hidden / finished).
+          * @default ''
+         */
+        "pctText": string;
+        /**
+          * Progress: `number` = determinate inline width (`time/tstop` ratio 0…1), `null` = indeterminate (no `.tran` sample yet), `undefined` = track hidden (no job running).
+         */
+        "progress"?: number | null;
+        /**
+          * Label of the result buttons, bar + rows (i18n `taskResult`).
+          * @default ''
+         */
+        "resultText": string;
+        /**
+          * Duration slot of the bar: empty while running (Task 54: no timer text — the ticking text „sprang"), „Dauer: …" when finished.
+          * @default ''
+         */
+        "timerText": string;
+    }
+    /**
      * Task 44 (docs „Toolbar component (Task 44)"): reusable menu bar — the
      * presentation and the open/close interaction (toggle, outside click,
      * Escape) of the viewer menus. The consumer keeps the state: the menu
@@ -243,6 +293,24 @@ declare global {
         new (): HTMLWsDialogElement;
     };
     /**
+     * Task 52 (docs „Asynchrone Simulations-Aufträge (Task 52)" → „Task
+     * bar"): presentation-only task bar — state comes in as props, actions
+     * leave as events (pattern like `<ws-toolbar>`/`<ws-dialog>`). Docked
+     * in the **status bar, left half** (Task 53 follow-up; previously a
+     * fixed box at the bottom right), visible as soon as at least one job
+     * exists; shows the active or last finished job (status text +
+     * duration slot — **no timer text while running**, Task 54) and the
+     * progress bar (indeterminate until the first `.tran` sample, then
+     * determinate `time/tstop` + small percent text). Result buttons live
+     * **only in the drop-up rows** (Task 54).
+     */
+    interface HTMLWsTaskbarElement extends Components.WsTaskbar, HTMLStencilElement {
+    }
+    var HTMLWsTaskbarElement: {
+        prototype: HTMLWsTaskbarElement;
+        new (): HTMLWsTaskbarElement;
+    };
+    /**
      * Task 44 (docs „Toolbar component (Task 44)"): reusable menu bar — the
      * presentation and the open/close interaction (toggle, outside click,
      * Escape) of the viewer menus. The consumer keeps the state: the menu
@@ -260,6 +328,7 @@ declare global {
         "ws-button": HTMLWsButtonElement;
         "ws-canvas": HTMLWsCanvasElement;
         "ws-dialog": HTMLWsDialogElement;
+        "ws-taskbar": HTMLWsTaskbarElement;
         "ws-toolbar": HTMLWsToolbarElement;
     }
 }
@@ -382,6 +451,54 @@ declare namespace LocalJSX {
         "open"?: boolean;
     }
     /**
+     * Task 52 (docs „Asynchrone Simulations-Aufträge (Task 52)" → „Task
+     * bar"): presentation-only task bar — state comes in as props, actions
+     * leave as events (pattern like `<ws-toolbar>`/`<ws-dialog>`). Docked
+     * in the **status bar, left half** (Task 53 follow-up; previously a
+     * fixed box at the bottom right), visible as soon as at least one job
+     * exists; shows the active or last finished job (status text +
+     * duration slot — **no timer text while running**, Task 54) and the
+     * progress bar (indeterminate until the first `.tran` sample, then
+     * determinate `time/tstop` + small percent text). Result buttons live
+     * **only in the drop-up rows** (Task 54).
+     */
+    interface WsTaskbar {
+        /**
+          * Status text of the bar: the active (running) or the last finished job — resolved by the app root (no i18n in the component).
+          * @default ''
+         */
+        "activeText"?: string;
+        /**
+          * All jobs of the queue, **newest first** (one list row each).
+          * @default []
+         */
+        "jobs"?: TaskbarJob[];
+        /**
+          * `aria-label` of the list icon (i18n `taskListAria`, resolved by the app root).
+          * @default ''
+         */
+        "listAria"?: string;
+        /**
+          * Small percent text of the determinate bar (Task 54, e. g. `37 %` — language-neutral, fixed-width slot); `''` = none (indeterminate / hidden / finished).
+          * @default ''
+         */
+        "pctText"?: string;
+        /**
+          * Progress: `number` = determinate inline width (`time/tstop` ratio 0…1), `null` = indeterminate (no `.tran` sample yet), `undefined` = track hidden (no job running).
+         */
+        "progress"?: number | null;
+        /**
+          * Label of the result buttons, bar + rows (i18n `taskResult`).
+          * @default ''
+         */
+        "resultText"?: string;
+        /**
+          * Duration slot of the bar: empty while running (Task 54: no timer text — the ticking text „sprang"), „Dauer: …" when finished.
+          * @default ''
+         */
+        "timerText"?: string;
+    }
+    /**
      * Task 44 (docs „Toolbar component (Task 44)"): reusable menu bar — the
      * presentation and the open/close interaction (toggle, outside click,
      * Escape) of the viewer menus. The consumer keeps the state: the menu
@@ -417,6 +534,14 @@ declare namespace LocalJSX {
         "closeLabel": string;
         "labelledby": string;
     }
+    interface WsTaskbarAttributes {
+        "activeText": string;
+        "timerText": string;
+        "progress": number | null;
+        "pctText": string;
+        "listAria": string;
+        "resultText": string;
+    }
     interface WsToolbarAttributes {
         "escapeClose": boolean;
     }
@@ -426,6 +551,7 @@ declare namespace LocalJSX {
         "ws-button": Omit<WsButton, keyof WsButtonAttributes> & { [K in keyof WsButton & keyof WsButtonAttributes]?: WsButton[K] } & { [K in keyof WsButton & keyof WsButtonAttributes as `attr:${K}`]?: WsButtonAttributes[K] } & { [K in keyof WsButton & keyof WsButtonAttributes as `prop:${K}`]?: WsButton[K] };
         "ws-canvas": WsCanvas;
         "ws-dialog": Omit<WsDialog, keyof WsDialogAttributes> & { [K in keyof WsDialog & keyof WsDialogAttributes]?: WsDialog[K] } & { [K in keyof WsDialog & keyof WsDialogAttributes as `attr:${K}`]?: WsDialogAttributes[K] } & { [K in keyof WsDialog & keyof WsDialogAttributes as `prop:${K}`]?: WsDialog[K] };
+        "ws-taskbar": Omit<WsTaskbar, keyof WsTaskbarAttributes> & { [K in keyof WsTaskbar & keyof WsTaskbarAttributes]?: WsTaskbar[K] } & { [K in keyof WsTaskbar & keyof WsTaskbarAttributes as `attr:${K}`]?: WsTaskbarAttributes[K] } & { [K in keyof WsTaskbar & keyof WsTaskbarAttributes as `prop:${K}`]?: WsTaskbar[K] };
         "ws-toolbar": Omit<WsToolbar, keyof WsToolbarAttributes> & { [K in keyof WsToolbar & keyof WsToolbarAttributes]?: WsToolbar[K] } & { [K in keyof WsToolbar & keyof WsToolbarAttributes as `attr:${K}`]?: WsToolbarAttributes[K] } & { [K in keyof WsToolbar & keyof WsToolbarAttributes as `prop:${K}`]?: WsToolbar[K] };
     }
 }
@@ -477,6 +603,19 @@ declare module "@stencil/core" {
              * shadow root.
              */
             "ws-dialog": LocalJSX.IntrinsicElements["ws-dialog"] & JSXBase.HTMLAttributes<HTMLWsDialogElement>;
+            /**
+             * Task 52 (docs „Asynchrone Simulations-Aufträge (Task 52)" → „Task
+             * bar"): presentation-only task bar — state comes in as props, actions
+             * leave as events (pattern like `<ws-toolbar>`/`<ws-dialog>`). Docked
+             * in the **status bar, left half** (Task 53 follow-up; previously a
+             * fixed box at the bottom right), visible as soon as at least one job
+             * exists; shows the active or last finished job (status text +
+             * duration slot — **no timer text while running**, Task 54) and the
+             * progress bar (indeterminate until the first `.tran` sample, then
+             * determinate `time/tstop` + small percent text). Result buttons live
+             * **only in the drop-up rows** (Task 54).
+             */
+            "ws-taskbar": LocalJSX.IntrinsicElements["ws-taskbar"] & JSXBase.HTMLAttributes<HTMLWsTaskbarElement>;
             /**
              * Task 44 (docs „Toolbar component (Task 44)"): reusable menu bar — the
              * presentation and the open/close interaction (toggle, outside click,

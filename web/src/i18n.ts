@@ -30,7 +30,6 @@ export interface Translations {
   splashTitle: string;
   splashClaim: string;
   splashOpen: string;
-  splashSetup: string;
   splashSkip: string;
   // Setup-Wizard
   wizardTitle: string;
@@ -90,15 +89,29 @@ export interface Translations {
   // Task 48: plot pane — `plotHint` replaces `plotEmpty`/`plotClose`)
   menuSimulation: string;
   menuRunAnalysis: string;
-  simTitle: string;
+  // Tabs (Task 52): editable main plan tab + read-only result tabs
+  tabPlan: string;
+  tabResult: string;
+  // Task bar (Task 52): status texts of the bar + job list, duration of
+  // finished jobs, „Auftrag {n}" label, result button, list label
+  taskQueued: string;
+  taskBusy: string;
+  taskDone: string;
+  taskError: string;
+  taskDuration: string;
+  taskJob: string;
+  taskResult: string;
+  taskListAria: string;
+  // Completion toast (Task 54): bottom-right notification when a job
+  // finishes; „Zeigen" jumps to the result tab
+  toastResultDone: string;
+  toastShow: string;
   simWarnings: string;
   simOpPoint: string;
+  // Error dialog of a failed simulation run (Task 52): the fail-fast
+  // `simulation: …` message is shown verbatim below this heading
+  taskErrorTitle: string;
   simNetlistErrors: string;
-  simBusy: string;
-  simDuration: string;
-  simOk: string;
-  simCopyResult: string;
-  simCopied: string;
   plotTitle: string;
   plotHint: string;
   // Export window (Task 36)
@@ -129,7 +142,6 @@ export const translations: Record<Language, Translations> = {
     splashClaim:
       'LTspice-Schematics im Browser — .asc öffnen, .asy-Symbole importieren.',
     splashOpen: 'Schematic öffnen',
-    splashSetup: 'Bibliothek einrichten',
     splashSkip: 'Später',
     wizardTitle: 'Bibliothek einrichten',
     wizardStep1Text:
@@ -194,15 +206,22 @@ export const translations: Record<Language, Translations> = {
     closeAria: 'Schließen',
     menuSimulation: 'Simulation',
     menuRunAnalysis: 'Analyse starten',
-    simTitle: 'Analyse',
+    tabPlan: 'Plan',
+    tabResult: 'Ergebnis {n}',
+    taskQueued: 'Wartend',
+    taskBusy: 'Rechnet …',
+    taskDone: 'Fertig',
+    taskError: 'Fehler',
+    taskDuration: 'Dauer: {time}',
+    taskJob: 'Auftrag {n}',
+    taskResult: 'Ergebnis',
+    taskListAria: 'Auftragsliste',
+    toastResultDone: 'Ergebnis fertig',
+    toastShow: 'Zeigen',
     simWarnings: 'Warnungen',
     simOpPoint: 'Operating Point',
+    taskErrorTitle: 'Simulations-Fehler',
     simNetlistErrors: 'Netlist-Fehler ({count})',
-    simBusy: 'rechne …',
-    simDuration: 'Dauer: {time}',
-    simOk: 'OK',
-    simCopyResult: 'Ergebnis kopieren',
-    simCopied: 'Kopiert',
     plotTitle: 'Transientanalyse',
     plotHint: 'Netz in der Skematik anklicken',
     exportTitle: 'Bibliothek exportieren',
@@ -230,7 +249,6 @@ export const translations: Record<Language, Translations> = {
     splashClaim:
       'LTspice schematics in the browser — open .asc, import .asy symbols.',
     splashOpen: 'Open schematic',
-    splashSetup: 'Set up library',
     splashSkip: 'Later',
     wizardTitle: 'Set up library',
     wizardStep1Text:
@@ -296,15 +314,22 @@ export const translations: Record<Language, Translations> = {
     closeAria: 'Close',
     menuSimulation: 'Simulate',
     menuRunAnalysis: 'Run analysis',
-    simTitle: 'Analysis',
+    tabPlan: 'Plan',
+    tabResult: 'Result {n}',
+    taskQueued: 'Queued',
+    taskBusy: 'Calculating…',
+    taskDone: 'Done',
+    taskError: 'Error',
+    taskDuration: 'Duration: {time}',
+    taskJob: 'Job {n}',
+    taskResult: 'Result',
+    taskListAria: 'Task list',
+    toastResultDone: 'Result ready',
+    toastShow: 'Show',
     simWarnings: 'Warnings',
     simOpPoint: 'Operating Point',
+    taskErrorTitle: 'Simulation error',
     simNetlistErrors: 'Netlist errors ({count})',
-    simBusy: 'calculating…',
-    simDuration: 'Duration: {time}',
-    simOk: 'OK',
-    simCopyResult: 'Copy result',
-    simCopied: 'Copied',
     plotTitle: 'Transient analysis',
     plotHint: 'Click a net in the schematic',
     exportTitle: 'Export library',

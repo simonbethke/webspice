@@ -331,8 +331,9 @@ what is described in this section applies.
    **Plot keys (Task 47)**: `plotColors` (array of waveform colors,
    cycled per curve), `plotGridColor`, `plotAxisColor`,
    `plotTextColor`, `plotFontSize` — consumed by the pure plot module
-   `web/src/sim/plot.ts` (plot pane, see "Behavior of `<app-root>`"
-   → "Plot pane (Task 48)"); theme-consistent dark copper/amber
+   `web/src/sim/plot.ts` (plot in the read-only result tab, see
+   "Behavior of `<app-root>`" → "Plot in the result tab (Task 52)");
+   theme-consistent dark copper/amber
    (see "Theme (Task 26)" palette).
    **Default colors (as of 2026-11-29):** `wireColor`, `symbolColor`,
    `netlabelColor`, `pinColor` = `#FFA12E` (copper orange, noticeably
@@ -718,7 +719,9 @@ decision: no entry dialog, parameters come from the schematic).
   **fail-fast**: a single `simulation: …` string, shown as one error
   block (user decision 2026-12-11 — the Task-40 list display was
   dropped for sim runs; it survives only for netlist-generator
-  errors, see "Behavior of `<app-root>`" → "Simulation dialog").
+  errors, see "Behavior of `<app-root>`" → "Error dialog"; since
+  Task 52 the run error surfaces via the job's result button →
+  error dialog).
 - **Runs in a Web Worker** (2026-12-10, user request: the live timer
   should keep ticking during a run): `.tran` runs can take minutes; the
   former synchronous simulation call blocked the main thread and froze
@@ -777,10 +780,12 @@ decision: no entry dialog, parameters come from the schematic).
   is obsolete.
 
 ### Result Display on the Schematic (2026-12-06, user request)
-The `.op` result **no longer** appears as a table in the
-simulation result window (user: "the result should not be displayed in an
-illegible dialog"), but — as in LTspice —
-**directly on the schematic**:
+The `.op` result **no longer** appears as a table in a result window
+(user: "the result should not be displayed in an illegible dialog"),
+but — as in LTspice — **directly on the schematic**: since Task 52
+that schematic is the **read-only result tab** (plan snapshot +
+result; see "Asynchrone Simulations-Aufträge (Task 52)"), not the live
+main plan.
 
 - **DATAFLAG parsing** (`web/src/sim/dataflag.ts`, PURE): `DATAFLAG x y
   "expr"` lines live in `Schematic.extras` (the parser records unknown
@@ -810,8 +815,9 @@ illegible dialog"), but — as in LTspice —
   midpoint point got an isolated auto name that did not exist in the
   simulation result → label stayed `???` (real case:
   `Lumex.asc` DATAFLAGs at (1760, −48) and (1696, 624)).
-- **Schematic labels** (viewer, `<g data-sim-labels>` inside the viewport `<g>` →
-  pans/zooms with the schematic): per DATAFLAG one `<text>` — without result or
+- **Schematic labels** (read-only result tab since Task 52,
+  `<g data-sim-labels>` in the tab's static viewport `<g>`): per
+  DATAFLAG one `<text>` — without result or
   without value: `???` (LTspice placeholder); with result: formatted
   evaluation value **with unit** (`<value> V`; all `.op` DATAFLAG values
   are node voltages — `formatDataFlagValue`: integer → integer,
@@ -822,7 +828,9 @@ illegible dialog"), but — as in LTspice —
   (`points[points.length - 1]`); for `.op` there is exactly one
   sample, so the behavior is unchanged (`points[0]` ≙ last). Color via
   render config `dataFlagColor` (see "Render configuration"). The layer
-  is rebuilt on every schematic rendering (`loadFile`/`refreshSchematic`) and updated on every simulation run.
+  is built when the result tab opens (the result exists by then — the
+  labels carry their values directly; since Task 52 there are no
+  labels on the live main plan anymore).
 - **Label alignment** (2026-12-06, user request): from the wires whose
   segment contains the DATAFLAG point (endpoints counted,
   degenerate ignored), the direction **from the point to the other end**
@@ -831,61 +839,60 @@ illegible dialog"), but — as in LTspice —
   start`; otherwise (only vertical, both horizontal directions, horizontal +
   vertical, no wire) → `text-anchor: middle`. Vertically the
   text stays **above** the point (`y - 2`, as before).
-- **Hover hints** (viewer): invisible hover targets
-  (`<g data-sim-hits>` in the viewport: per wire a stroke-transparent
+- **Hover hints** (read-only result tab since Task 52): invisible hover targets
+  (`<g data-sim-hits>` in the tab's viewport `<g>`: per wire a stroke-transparent
   line (stroke width 10, `pointer-events: stroke`) + per FLAG a circle
-  (r 8)); on hover the tooltip `[data-sim-hint]` (HTML `<div>` in the
-  canvas, near the mouse, clamped at the canvas edges) shows the net name
+  (r 8)); on hover the tooltip `[data-sim-hint]` (HTML `<div>`,
+  near the mouse, clamped at the tab's edges) shows the net name
   and `v(<name>) = <value> V` (3 decimal places; same
   last-time-point rule as the labels, Task 47) — only if a
   result exists. The hint continues to show **only the voltage**;
   rgspice `.op` does deliver component currents `i(<name>)` as well (see
   "JSON contract `SimulationResult`"), a current hint remains a
   follow-up — the currents have been in the
-  operating-point report in the simulation dialog since 2026-12-07 (below). Without result
+  operating-point report since 2026-12-07 (below; in the result tab
+  since Task 52). Without result
   → no hint.
-- **Simulation dialog with timer** (viewer, `[data-sim]`; user request
-  2026-12-07: **one** dialog instead of progress card + result window):
-  the `.op` run opens the simulation dialog at start with
-  **running state** — text „rechne …" (i18n key `simBusy`),
-  **live timer** (`[data-sim-timer]`, updated every 100 ms,
-  format `1,2 s` or `1.2 s`, locale-dependent decimal separator)
-  and animated **indeterminate** bar (`.sim-busy-bar`); before the
-  blocking WASM call, **double `requestAnimationFrame`**
-  (fallback `setTimeout(0)`), so that the browser paints the dialog first.
-  **At the end the dialog stays open** (success, warning or error):
-  the running state is replaced by the **duration line**
-  (`[data-sim-duration]`, i18n `simDuration`: „Dauer: {time}" /
-  „Duration: {time}") — on errors/warnings it stands above
-  the error block or above the warning section — and the footer
-  button "OK" (`[data-sim-ok]`) is shown. Errors/warnings
-  are shown **directly in the dialog** (no separate window anymore).
-  Note: in the worker fallback (no `Worker`), during the blocking
-  main-thread call the timer cannot tick; the end value still comes
-  out exactly via the `performance.now()` difference.
-- **Simulation progress (Task 50, rgspice R22)**: the first `.tran`
-  progress sample switches the running state from wall-clock to
-  **simulated time** — the timer span (`[data-sim-timer]`) then shows
-  `t = <time> / <tstop> <unit>` (unit scaled from `Tstop`: s/ms/µs/ns;
-  ~3 significant digits, locale decimal separator — language-neutral,
-  **no i18n key**), and the 100 ms interval stops; the bar fill turns
-  **determinate** (CSS class `sim-busy-bar-fill--determinate`, sliding
-  animation off, inline width = `time / tstop`, 0 % at the first
-  sample). A final sample exactly at `Tstop` is not guaranteed (rgspice
-  R22), so the bar can stop slightly short of the end — on success the
-  running state is replaced by the duration line anyway. `.op` runs
-  never receive a sample → wall-clock timer + indeterminate bar remain
-  unchanged.
+- **Run state in the task bar** (Task 52; replaces the simulation
+  dialog with timer of 2026-12-07; Task 54 follow-up: **no timer** —
+  the ticking text „sprang"): the run no longer opens a dialog —
+  the `<ws-taskbar>` (docked in the status bar, left half — Task 53
+  follow-up, previously bottom right) shows the running job: busy text
+  „Rechnet …" (i18n `taskBusy`) + progress bar — **indeterminate**
+  until the first `.tran` progress sample, then **determinate**
+  (`time/tstop` width) with a small **percent text of fixed width**
+  (`37 %`, language-neutral, no i18n key; `.op` runs never receive a
+  sample → indeterminate, no percent). At the end the bar shows the
+  finished state („Fertig" / „Done", i18n `taskDone`) with the
+  **duration** (i18n `taskDuration`: „Dauer: {time}" / „Duration:
+  {time}") — **no result button in the bar** (Task 54: the result
+  buttons live only in the drop-up list rows); failed jobs show
+  „Fehler" / „Error" (`taskError`) — details in "Asynchrone
+  Simulations-Aufträge (Task 52)". The end value still comes out
+  exactly via the `performance.now()` difference (also in the worker
+  fallback, where no interval could tick anyway).
+- **Simulation progress (Task 50, rgspice R22; Task 52: in the task
+  bar; Task 54: no timer text)**: the first `.tran` progress sample
+  turns the bar fill **determinate** (inline width = `time / tstop`,
+  0 % at the first sample) and shows a small **percent text**
+  (`<round(ratio·100)> %` — language-neutral, fixed-width slot, no
+  i18n key) beside it. The former simulated-time text
+  `t = <time> / <tstop> <unit>` and the wall-clock timer are **gone**
+  (Task 54, user request: the ticking text „sprang"). A final sample
+  exactly at `Tstop` is not guaranteed (rgspice R22), so the bar can
+  stop slightly short of the end — on success the running state is
+  replaced by the finished state anyway. `.op` runs never receive a
+  sample → indeterminate bar, no percent text.
 - **No result table window**: the result table
   (`[data-sim-table]`/`[data-sim-row]`) has been removed (2026-12-06) —
-  schematic labels + hover hints are the result display on the schematic.
-- **Operating-point report in the simulation dialog** (2026-12-07,
+  schematic labels + hover hints (result tab) are the result display.
+- **Operating-point report in the result tab** (2026-12-07,
   user request "result instead of netlist": replaces the netlist box from
   the same day; comparison format of the LTspice error log file
-  `Lumex_op_ltspice.txt`): on **success** the body shows under the
-  duration line (and if applicable the warning section) the `.op` report in
-  a scrollable box (`section.sim-report` → heading i18n
-  `simOpPoint`, de/en "Operating Point" + `pre[data-sim-report]`),
+  `Lumex_op_ltspice.txt`; moved from the simulation dialog to the
+  result tab in Task 52): on **success** (`.op`) the tab shows the
+  report in a scrollable box (`section.sim-tab-report` → heading i18n
+  `simOpPoint`, de/en "Operating Point" + `pre[data-sim-tab-report]`),
   **not** red (theme text color, monospace, own scroll area).
   **Lines**: one per waveform from the `SimulationResult`, in
   rgspice order (first all `v(<node>)` in
@@ -904,22 +911,170 @@ illegible dialog"), but — as in LTspice —
   **Limitation**: rgspice does not deliver subcircuit pin currents
   (`Ix(<subckt>:<pin>) … subckt_current` in the LTspice report) —
   follow-up requirement in `D:/rust/rgspice/docs/open-tasks.md`
-  (R17; rgspice read-only). On errors, the error block stands instead of the
-  report (see "Simulation dialog with timer" above).
-- **Copy result button** (2026-12-12, user request): the dialog footer
-  carries a second button next to „OK" (`[data-sim-copy]`, i18n
-  `simCopyResult`: „Ergebnis kopieren" / „Copy result"). It is hidden
-  while the run is going and on errors (`showSimError`/`showSimErrors`)
-  and shown on **success** (both `.op` and `.tran`). A click copies the
-  run's result to the clipboard (Web Clipboard API; fallback: temporary
-  textarea + `execCommand('copy')`): `.op` → the operating-point report
-  text (`formatOpReport`); `.tran` → a CSV of all waveforms
-  (`formatTranCsv`, pure in `web/src/sim/op-report.ts`: header
-  `time,<waveform names>`, one row per time sample, numbers via
-  `String(value)` — decimal **point**, locale-independent for
-  spreadsheets; waveforms without samples skipped, missing samples →
-  empty cell). After a successful copy the button label switches to i18n
-  `simCopied` („Kopiert" / „Copied") for 1.5 s, then reverts.
+  (R17; rgspice read-only). On **run errors** the error dialog shows
+  the fail-fast message instead (see "Asynchrone Simulations-Aufträge
+  (Task 52)" → "Error dialog").
+- **Copy result** (2026-12-12) is **out of scope since Task 52** (the
+  simulation dialog is gone): `formatTranCsv` stays in
+  `web/src/sim/op-report.ts` (pure, tested; unused in the app path —
+  like `simulate_op_collect`).
+
+### Asynchrone Simulations-Aufträge (Task 52)
+
+Since Task 52 a simulation run is an **asynchronous job** ("Auftrag"):
+the Simulation menu no longer runs a blocking dialog flow, but submits
+a job to a FIFO queue that executes on the existing shared Web Worker
+(the formalized simulation service of `web/src/wasm.ts` — no external
+service), managed by a **task bar** docked in the **status bar** (left
+half; Task 53 follow-up, previously a fixed box at the bottom right).
+Results are shown in **read-only result tabs** (plan snapshot + result),
+the old simulation dialog (`data-sim`) is **gone**. UI never blocks;
+jobs run serially (one rgspice run at a time); **RAM only** — the
+history is lost on reload (IndexedDB persistence is a later step); no
+cancellation and no parallel runs in v1.
+
+- **Job object** (`web/src/types/sim.ts`, no `any`):
+  `SimJob = { id: string; createdAt: number; status: SimJobStatus;
+  netlist: string; snapshot: Schematic; result?: SimulationResult;
+  error?: string }` with `SimJobStatus = 'queued' | 'running' |
+  'done' | 'error'`. `netlist` is generated at submit time by the
+  existing TS generator (`generateNetlist`, incl. block extraction +
+  models from IDB); `snapshot` = **deep copy of the AST** at job time
+  (read-only, decoupled from the live drawing); `error` = the single
+  fail-fast `simulation: …` string (run errors only — generator errors
+  never create a job, see "Error dialog" below).
+- **Job queue** (`web/src/sim/job-queue.ts`, PURE like `netlist.ts`):
+  `JobQueue` class with an **injected** `run` function (the app-root
+  adapter calls `simulateOpProgress(netlist, onProgress?)`) and an
+  `onChange(jobs)` callback (fired after every state change; the
+  app-root re-renders the task bar from it). `submit(netlist, snapshot)`
+  appends a `queued` job and pumps: exactly one job at a time
+  (`running`), then `done` (result attached) or `error` (message
+  attached); the next queued job starts automatically (FIFO). Progress
+  samples are forwarded per job via `onJobProgress(jobId, progress)`
+  (the task bar's determinate bar + percent text, Task 54 — the former
+  `t = …` text is gone). Job ids: `job-<n>` (submission counter,
+  RAM-only).
+- **Task bar** (`<ws-taskbar>`, `web/src/components/core/ws-taskbar/`,
+  `shadow: true`, presentation-only like `ws-toolbar`/`ws-dialog` —
+  state comes in as props, actions leave as events): **docked in the
+  status bar, left half** (Task 53 follow-up, user request 2026-12-12:
+  „Progress links, Daten rechts"; previously a fixed box at the bottom
+  right — the box styling (background/border/shadow) is gone, the status
+  bar provides the surface), visible as soon as at least one job exists.
+  Shows the active or last finished job (status text + duration slot on
+  finished) and the progress bar: **indeterminate** until the first
+  `.tran` progress sample, then **determinate** (`time/tstop` width) +
+  a small fixed-width percent text (`37 %`) — **no timer text while
+  running** (Task 54, user request: the ticking text „sprang"; the
+  wall-clock interval and the `t = …` text are gone). `.op` runs never
+  receive a sample → indeterminate, no percent. With no job running the
+  progress track is **hidden** (`progress` prop `undefined`). The list
+  icon toggles a **drop-up list** of all jobs — an **overlay above the
+  status bar** (absolutely positioned, the status bar height stays
+  constant; newest first: `Auftrag {n}` label
+  (i18n `taskJob`) **followed by the analyzed directive** (`.tran 0 10m`
+  / `.op` — first analysis line of the job's netlist, Task 54:
+  `firstAnalysisLine()` in `netlist.ts`), status text —
+  `taskQueued`/`taskBusy`/`taskDone`/
+  `taskError` — and `Dauer: {time}` (i18n `taskDuration`) on finished
+  jobs, plus a **result button** per finished/failed row (i18n
+  `taskResult`) — the result buttons live **only in the rows** (Task 54:
+  the bar's result button is gone). Errors
+  show only the status „Fehler" in bar/list; the result button of a
+  failed job opens the **error dialog**. Props: `jobs` (rows, newest
+  first), `activeText`, `timerText` (duration slot; empty while running
+  — Task 54), `progress` (ratio `0…1` =
+  determinate, `null` = indeterminate, `undefined` = track hidden — no
+  job running), `pctText` (small percent text, `''` = none — determinate
+  runs only, Task 54), `listAria` (icon `aria-label`, i18n
+  `taskListAria`), `resultText` (result-button label, i18n `taskResult`);
+  event `taskbar-action` with `detail: { jobId, action: 'result' }`.
+- **Completion toast** (Task 54 follow-up, user request: a notification
+  at the bottom right when a result is done): when a job transitions to
+  `done`, a **toast** appears at the bottom right of the viewer (above
+  the status bar, `z-index:50`; static overlay `[data-toast]` in
+  app-root): heading i18n `toastResultDone` (de „Ergebnis fertig" / en
+  „Result ready") + job line (`Auftrag {n}` + analyzed directive, e. g.
+  `.tran 0 10m`), primary button „Zeigen" (i18n `toastShow`) opens (or
+  focuses) that job's result tab, ✕ (i18n `closeAria`) dismisses it.
+  Auto-dismiss after ~8 s; a new completion replaces the toast (only
+  one at a time). **No toast for `error`** (errors stay reachable via
+  the row result button).
+- **Tab model**: **one editable main tab** (the current plan, state
+  unchanged) + **N read-only result tabs** (snapshot + result) — no
+  multiple editable tabs in v1. The **tab bar** sits below the menu bar
+  (between toolbar and canvas): main tab = file name (fallback i18n
+  `tabPlan`, de/en „Plan"), result tabs = i18n `tabResult` („Ergebnis
+  {n}" / „Result {n}", n = job ordinal) + ✕. Result tabs close via ✕
+  in the tab — the job's result **stays in the task list** (list =
+  source, tab = view); closing the active result tab switches back to
+  the main tab. The **`.result-panels` container hides while the main
+  tab is active** (Task 54 follow-up: with `flex: 1` it occupied the
+  top half of the viewer while a result tab existed but was inactive,
+  so the editable tab only worked in its bottom half — `[hidden]` +
+  CSS override `.result-panels[hidden] { display: none; }`, because
+  `display: flex` overrides the UA `[hidden]` rule). Submit happens
+  **only from the active editable tab**;
+  result tabs submit nothing. The result button of a job **focuses an
+  already open result tab** instead of creating a duplicate.
+- **Read-only result viewer** (one result tab per finished job):
+  `<svg>` rendered with the pure `renderSchematic(snapshot,
+  svgEl, symbols, defaultConfig)` (viewport `<g>`); symbol resolution
+  uses the **current** symbol map (library/session overrides apply).
+  The snapshot plan is **pan/zoomable** (Task 53 follow-up, user
+  request 2026-12-12; previously static — v1): `attachResultPanZoom()`
+  (`web/src/components/core/app-root/result-pan-zoom.ts`) wires the
+  same gesture model as `<ws-canvas>` on the result SVG — free drag
+  pan with the 4 px start threshold (a press without a move stays a
+  click on the hit targets), wheel zoom around the cursor (factor
+  1.25, `k` clamped 0.1…50), 2-finger pinch — with the **same pure
+  math** (`ws-canvas/viewport.ts`: `panDelta`/`zoomTarget`/`pinchStep`/
+  `clampK`); the transform lives on the viewport `<g>`
+  (`translate(t) scale(k)`), so labels/hit layers move with the plan.
+  The snapshot carries the **plan grid** (Task 54 follow-up): the same
+  `<pattern>` (50×50 world units, 1-px `non-scaling-stroke` `#38220E`)
+  + `<rect class="plan-grid">` as first children of the viewport `<g>`
+  as `<ws-canvas>`; the bounds follow every transform change via
+  `gridRect(visibleViewBox(…))` + a `ResizeObserver` (jsdom-guarded);
+  the **pattern id is unique per panel** (`plan-grid-<n>`, module
+  counter — several result panels share one shadow tree).
+  `.op`: DATAFLAG labels (last time point, see "Result Display on the
+  Schematic") + hover hints +
+  **operating-point report** (`formatOpReport`, moved from the old
+  simulation dialog) + warnings section. `.tran`: **plot section on
+  top** (pure `plot.ts`, receives the **filtered** result — only the
+  clicked nets; empty selection shows the click hint i18n `plotHint`)
+  + schematic with hit layer below: net clicks toggle the curve
+  `v(<net>)`, legend clicks remove it again (clicks change only the
+  display, the plan stays read-only) + warnings section. The plot
+  renders at the **full panel width** (Task 53 follow-up, user request
+  2026-12-12 — previously a fixed 720 px with letterboxing): the
+  measured element width (`plotSvg.clientWidth`, fallback `PLOT_WIDTH`
+  without layout, e. g. jsdom) is passed to `renderPlot`; a
+  `ResizeObserver` re-renders on width changes (absent in jsdom → the
+  fallback render stays). The tab panel
+  is built imperatively (the app root does not re-render).
+- **Error dialog** (`<ws-dialog>`, `[data-sim-error-dialog]`, title
+  i18n `taskErrorTitle`, de „Simulations-Fehler" / en „Simulation
+  error"): two contents — **run errors** (a job finished `error`): the
+  single fail-fast `simulation: …` string; **generator errors**
+  (`extractBlockSubckts`/`generateNetlist` fail at submit, **no job is
+  created**): the multi-error list under the `simNetlistErrors` heading
+  (one `li[data-sim-error-line]` per error, AST order — reused from the
+  old simulation dialog). Opened via the result button of a failed job
+  (bar/list) and directly on a generator error. The error dialog is the
+  **topmost** window of the Escape chain (Fehler → Export → Bibliothek
+  → Settings → Info → menus — replaces the old simulation dialog's
+  position; `syncEscapeTargets()`).
+- **i18n (Task 52)**: new keys `taskQueued`, `taskBusy`, `taskDone`,
+  `taskError`, `taskDuration`, `taskJob`, `taskResult`, `taskListAria`,
+  `tabPlan`, `tabResult`, `taskErrorTitle`; **removed** (simulation
+  dialog gone): `simTitle`, `simOk`, `simCopyResult`, `simCopied`,
+  `simBusy`, `simDuration`; **kept**: `simWarnings`, `simOpPoint`,
+  `plotTitle`, `plotHint`, `simNetlistErrors`, `closeAria`. „Ergebnis
+  kopieren" (2026-12-12) is **out of scope** — `formatTranCsv` stays in
+  `op-report.ts` (unused in the app path, like `simulate_op_collect`).
 
 ### Netlist-Generator (`web/src/sim/netlist.ts`, PURE)
 `generateNetlist(ast: Schematic, symbols: Map<string, AsySymbol>,
@@ -1106,9 +1261,9 @@ collect analogously (`errors: string[]`). Rules:
   export of `netlist.ts`): scans the **final netlist** line by line
   (comment-stripped lines, first token case-insensitive `.tran`) and
   reports whether a transient analysis is declared. The app root uses
-  it **after** `generateNetlist()` to decide plot pane vs. operating
-  point report (directive-based, not result-based; user decision
-  Task 47).
+  it **after** `generateNetlist()` to decide plot section vs.
+  operating point report in the result tab (directive-based, not
+  result-based; user decision Task 47).
 - **Include inlining** (bugfix 2026-12-04): directives with
   `.include`/`.inc`/`.lib` as first token (case-insensitive) are
   replaced by the model file content from `models` (lookup:
@@ -1260,21 +1415,25 @@ web/
 ├── index.html                          # mounts <app-root>
 ├── normalize-wasm.cjs                  # normalize WASM build → web/wasm/
 ├── copy-index.cjs                      # copy index.html → web/www/ (after stencil build)
+├── build-info.cjs                      # Task 54: writes src/build-info.ts (version + build time) before the stencil build
 ├── wasm/                               # normalized WASM package (committed)
 ├── splash/                             # splash hero image splash.png (Task 25; 1600×800, 2:1, final image; see "Start Experience")
 ├── webspice-symbols/                   # local import source (untracked, gitignored; see "User Symbol Library (Web)")
 └── src/
     ├── wasm.ts                         # lazy WASM loader (once, cached; Task 33: + `simulateOp()`; Task 40: + `simulateOpCollect()`; Task 50: run path = `simulateOpProgress(netlist, onProgress?)` with worker progress messages, single-string errors)
     ├── i18n.ts                         # Task 31: i18n (de/en) — translation table, `resolveLanguage()`/`setLanguage()`, locale mapping, plural helper, `{key}` formatter
+    ├── build-info.ts                   # Task 54 (generated by `build-info.cjs`, committed): `BUILD_VERSION`, `BUILD_TIME` — splash version line
     ├── types/ast.ts                    # TS interfaces = JSON contract (section "WASM / Web-Export")
-    ├── types/sim.ts                    # Task 33: TS interfaces `SimulationResult`/`Waveform` = JSON contract (section "Simulation (Task 33)"; Task 47: + `times`; Task 50: + `SimProgress` worker-protocol type)
+    ├── types/sim.ts                    # Task 33: TS interfaces `SimulationResult`/`Waveform` = JSON contract (section "Simulation (Task 33)"; Task 47: + `times`; Task 50: + `SimProgress` worker-protocol type; Task 52: + `SimJob`/`SimJobStatus` job types — section "Asynchrone Simulations-Aufträge (Task 52)")
     ├── sim/
     │   ├── netlist.ts                  # Task 33: PURE netlist generator (AST + symbols → SPICE netlist; rules see "Simulation (Task 33)" → "Netlist-Generator"; shared net machine `netsFromAst`/`emitComponentLines`; Task 47: `.tran` pass-through + `hasTranDirective()`)
     │   ├── netlist.spec.ts             # Task 33: unit tests (connectivity, net naming, SpiceLine/`?`, `.op` synthesis, error cases; Task 34: SpiceLine synthesis; Task 47: `.tran` pass-through, `hasTranDirective`)
     │   ├── plot.ts                     # Task 47: PURE SVG waveform plot (SimulationResult → axes/grid/polylines/legend; render values from render-config.json; see "Behavior of `<app-root>`" → "Plot pane (Task 48)")
     │   ├── plot.spec.ts                # Task 47: unit tests (nice ticks, degenerate ranges, polyline colors, legend, empty result)
     │   ├── block-extract.ts            # Bugfix 2026-12-05: block symbol extraction (PURE; schematic → `.subckt` text; see "Hierarchy (Block Symbols)")
-    │   └── block-extract.spec.ts       # Bugfix 2026-12-05: unit tests (parsed AST injected; see "Required test cases")
+    │   ├── block-extract.spec.ts       # Bugfix 2026-12-05: unit tests (parsed AST injected; see "Required test cases")
+    │   ├── job-queue.ts                # Task 52: FIFO job queue (PURE; `JobQueue` with injected `run` + `onChange`/`onJobProgress`; serial execution, RAM-only; see "Asynchrone Simulations-Aufträge (Task 52)")
+    │   └── job-queue.spec.ts           # Task 52: unit tests (FIFO order, status transitions, progress forwarding, errors, multiple submits)
     ├── symbol-library/                 # Task 15: user symbol library (directory/zip/archive → IndexedDB, Task 27: merge)
     │   ├── idb.ts                      # IndexedDB wrapper (DB `webspice-symbols` v2, stores `symbols`/`models`/`meta`; Task 27: `mergeLibrary()`; Task 32: `models` store + v1→v2 migration)
     │   ├── zip.ts                      # pure zip reader (EOCD + central directory; store + deflate-raw)
@@ -1292,9 +1451,10 @@ web/
     │   └── render.spec.ts              # jsdom unit tests (incl. `renderSymbolPreview`, Task 27)
     └── components/core/
         ├── app-root/                   # Task 46: application root `<app-root>` (section "Behavior of `<app-root>`") — orchestrates ws-toolbar + ws-canvas + ws-dialog instances + status bar; engine (ensureWasm/simulateOpProgress, Task 50), state, i18n, splash/wizard
-        │   ├── app-root.tsx           # <app-root> (renamed from <schematic-viewer>, Task 46): Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar via `<ws-toolbar>` (Task 44) + simulation dialog (Task 33) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel; drawing area (SVG host, pan/zoom) via `<ws-canvas>` (Task 45); plot pane for `.tran` results (Task 48)
+        │   ├── app-root.tsx           # <app-root> (renamed from <schematic-viewer>, Task 46): Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar via `<ws-toolbar>` (Task 44) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel; drawing area (SVG host, pan/zoom) via `<ws-canvas>` (Task 45); Task 52: tab bar (editable main tab + read-only result tabs) + `<ws-taskbar>` wiring (job submission, progress, result buttons) + error dialog (simulation dialog + plot pane removed)
         │   ├── app-root.css
-        │   └── app-root.spec.ts       # spec tests: Start Experience: splash + wizard + no-file (Task 25, supersedes 23/20), menu + settings (Task 22), library window + merge + archive (Task 27), simulation menu + simulation dialog + errors (Task 33); button queries match `button` and `ws-button` (Task 42); pan/zoom/pinch/plan-grid tests moved to `ws-canvas.spec.ts` (Task 45)
+        │   ├── result-pan-zoom.ts     # Task 53 follow-up: pan/zoom gestures (drag/wheel/pinch) for the result-tab schematic SVG — same model + pure math as `<ws-canvas>` (`ws-canvas/viewport.ts`), 4 px click threshold
+        │   └── app-root.spec.ts       # spec tests: Start Experience: splash + wizard + no-file (Task 25, supersedes 23/20), menu + settings (Task 22), library window + merge + archive (Task 27), simulation menu + jobs/task bar/result tabs/errors (Task 52, replaces the Task 33 simulation-dialog tests); button queries match `button` and `ws-button` (Task 42); pan/zoom/pinch/plan-grid tests moved to `ws-canvas.spec.ts` (Task 45)
         ├── ws-button/                  # Task 42: reusable button component (section "Button component (Task 42)")
         │   ├── ws-button.tsx          # <ws-button>: shadow-DOM button — variants primary/secondary, label via slot, props disabled/buttonTitle/type, focusButton() forwarding, programmatic-click guard while disabled
         │   ├── ws-button.css          # base + variant styles (deduplicated from the viewer CSS)
@@ -1312,7 +1472,11 @@ web/
         │   ├── ws-canvas.css          # :host + svg/panning styles (moved from the viewer CSS)
         │   ├── viewport.ts            # PURE: pan/zoom viewport math (Task 17, + pinchStep Task 21, + gridRect 2026-11-29, + visibleViewBox Task 30) — moved here from schematic-viewer/ (Task 45), unchanged
         │   ├── viewport.spec.ts       # unit tests: pan delta, zoom anchor, fit (Task 17), pinchStep (Task 21), gridRect (user request 2026-11-29), visibleViewBox (Task 30)
-        │   └── ws-canvas.spec.ts      # unit tests: host rendering via `ast` prop, transform preserved on requestRender, zoom clamping, free pan, pinch, plan grid, events (Task 45)
+        │   ├── ws-canvas.spec.ts      # unit tests: host rendering via `ast` prop, transform preserved on requestRender, zoom clamping, free pan, pinch, plan grid, events (Task 45)
+        ├── ws-taskbar/                 # Task 52: task bar component (section "Asynchrone Simulations-Aufträge (Task 52)" → "Task bar")
+        │   ├── ws-taskbar.tsx         # <ws-taskbar>: shadow-DOM task bar (docked in the status bar, left half — Task 53 follow-up) — props jobs/activeText/timerText/progress/pctText, event taskbar-action ({jobId, action}); drop-up job list (icon toggle, overlay above the bar; label + analysis text), progress bar (indeterminate/determinate + percent), result buttons in the rows only (Task 54)
+        │   ├── ws-taskbar.css         # task bar + list styles (in-flow host, list = absolute overlay above the bar)
+        │   └── ws-taskbar.spec.ts     # unit tests (bar text/progress states, list toggle, row rendering, taskbar-action payload, result buttons)
 ```
 
 ### Button component (Task 42): `<ws-button>`
@@ -1550,9 +1714,11 @@ SVG; only the host reference moves from viewer to canvas.
   Promise only wraps the instance-promise hop of the host proxy.
 - **`getViewportElement(): Promise<SVGElement | null>`** (`@Method()` —
   getters cannot be host-exposed) — the rendered `<g class="viewport">`
-  (`null` before the first render): the viewer appends
-  `<g data-sim-labels>` / `<g data-sim-hits>` into it so both pan/
-  zoom with the plan (docs "Result Display on the Schematic").
+  (`null` before the first render). The viewer used to append
+  `<g data-sim-labels>` / `<g data-sim-hits>` into it (sim layers on
+  the main plan); since Task 52 the result display lives in the
+  read-only result tabs — the method stays (public API, tested) but
+  has no consumer anymore.
 - **Events** (bubbles, composed): `canvas-zoom` (`detail: { k }`, fired on
   every effective `k` change) and `canvas-pan-end` (fired when a pan
   gesture completes — all pointers up). `canvas-click` omitted in v1
@@ -1614,16 +1780,15 @@ SVG; only the host reference moves from viewer to canvas.
     `menuSimulateOp` „`.op`-Analyse starten") — only **active** when a
     schematic is loaded
     (otherwise `disabled`; clicking without a schematic does nothing);
-    starts
-    `generateNetlist()` (see "Simulation (Task 33)" → "Netlist-Generator")
-    → WASM `simulateOpProgress()` (Task 50, rgspice R22; fail-fast
-    errors, progress samples drive the dialog) →
-    simulation dialog (opens when the run starts, remains at the end with
-    duration + „OK"; see "Behavior of `<app-root>`" →
-    "Simulation dialog"). Task 47: the run executes whatever the
-    schematic declares — `.tran` (transient) or `.op` (fallback);
-    on `.tran` success the **plot pane** opens (split pane above the
-    schematic — see "Plot pane (Task 48)" below).
+    since Task 52 it **submits a job** from the active editable tab:
+    block extraction + `generateNetlist()` (see "Simulation (Task 33)"
+    → "Netlist-Generator"; generator errors open the **error dialog**
+    with the error list, **no job is created**) → `JobQueue.submit()`
+    (FIFO, see "Asynchrone Simulations-Aufträge (Task 52)") → the task
+    bar shows the running state; the result appears as a **read-only
+    result tab** (opened via the task bar's result button). Task 47:
+    the run executes whatever the schematic declares — `.tran`
+    (transient) or `.op` (fallback).
   - **Help**: „Info" → small modal window (project info).
   - All menu texts (titles + entries) are i18n-cross-translatable (Task 31;
     Task 44: via the `menus` prop — `applyLanguage()` rebuilds it, because
@@ -1715,92 +1880,69 @@ SVG; only the host reference moves from viewer to canvas.
    ansehen…"; in the second case it sits **above** the open
    settings window (`z-index` above `z-30`, like settings above the
    splash); settings remains open underneath; Escape chain (Task 33
-   adds the simulation dialog as the topmost window,
+   adds the simulation dialog as the topmost window — since Task 52
+   the **error dialog** takes that position;
    Task 36 adds the export window above settings; Task 48 drops the
    plot window from the chain — the plot pane is no dialog):
-   Simulation → Export → Bibliothek → Settings → Info → menus.
-- **Simulation dialog (Task 33, `<ws-dialog class="sim-overlay">` /
-  `data-sim`, Task 43; since 2026-12-07 with timer + duration, user request)**:
-  modal dialog window per the Task-28 conventions
-  (header + drag + ✕, footer, Escape, theme Task 26 —
-  `role="dialog"`, A11y pattern like settings; **backdrop click
-  does not close**). The simulation menu item starts the `.op` run
-  and opens the dialog in the **running state** (busy text +
-  **live timer** + indeterminate bar, see "Result Display on the
-  Schematic" → "Simulation dialog with timer"); **at the end the
-  dialog stays open** — duration line `[data-sim-duration]` („Dauer: {time}"
-  / en „Duration: {time}", i18n `simDuration`) + footer button **„OK"**
-  (`[data-sim-ok]`, i18n `simOk`; hidden while the run is in progress).
-  Close via ✕ / „OK" / Escape; if the dialog is closed **during** the
-  run, it stays closed at the end (no popping back up).
-  Title „.op-Analyse" (en „.op analysis"). The card is limited to
-  **`max-height: min(75vh, 100%)`** (user request
-  2026-12-07: 75 % of the viewport height) — many error messages are
-  scrollable inside the dialog via `overflow-y: auto`. **Since 2026-12-06 without
-  a results table** (user request; see "Result Display on the
-  Schematic"): the values are shown on the schematic (DATAFLAG labels + hover hints);
-  when `warnings.length > 0` the dialog additionally shows the
-  warning section „Warnungen" / en "Warnings"
-  (`[data-sim-warnings]`, one line per entry). **On success** the
-  body shows the **operating point report** below the duration line
-  (user request 2026-12-07 „Ergebnis statt Netlist"; replaces the
-  former netlist box from the same day): `section.sim-report` with
-  heading (i18n `simOpPoint`, de/en „Operating Point") and
-  `pre[data-sim-report]` — one line per waveform
-  `V(<node>): <Wert> voltage` / `I(<name>): <Wert> device_current`
-  (number and order format see "Result Display on the
-  Schematic" → "Operating point report in the simulation dialog") in a
-  **scrollable box** (`max-height: 30vh`, `overflow: auto`),
-  **not red** (theme text color `#ECE5DA`, monospace, dark
-  surface); this also applies to success without warnings (hygiene
-  2026-12-07: an earlier error block no longer survives a successful
-  run). On **errors** (netlist generator or rgspice) the
-  dialog shows an error block `[data-sim-error]` (red,
-  theme error color) below the duration line — **without** the report box.
-  Generator errors (Task 39): list of **all** collected
-  generator errors — heading „Netlist-Fehler (N)" / en
-  "Netlist errors (N)" (`data-i18n="simNetlistErrors"`, counter
-  `count`), below it `ul[data-sim-errors]` with one line
-  `[data-sim-error-line]` per error (AST order,
-  `textContent`). rgspice errors (since Task 50, fail-fast): the
-  run path (`simulate_op_progress`) throws a **single**
-  `simulation: …` string → the error block shows it verbatim; the
-  Task-40 multi-error list is **dropped for sim runs** (user
-  decision 2026-12-11 — the i18n key `simRunErrors` is removed;
-  list display survives only for generator errors above). No
-  uncaught exception, no separate error panel.
-- **Plot pane (Task 48, `[data-plot-pane]`, split pane)**: opens on
-  **successful `.tran` runs** (the app root decides via
-  `hasTranDirective(netlist)` after `generateNetlist()` —
-  directive-based, not result-based; user decision). Task 48 user
-  request: the plot runs **in parallel** to the schematic — no dialog
-  above it, but a **pane in the upper area** of the app (between
-  toolbar and canvas in the `.viewer` flex column; the schematic stays
-  visible below). Header: title (i18n `plotTitle`, de „Transientanalyse"
-  / en „Transient analysis") + **✕ button top right** (i18n
-  `closeAria`) that closes the pane. The pane is **not a dialog**: no
-  `z-index` overlap with the simulation dialog, **not part of the
-  Escape chain** (chain since Task 48: Simulation → Export →
-  Bibliothek → Settings → Info → menus).
-  - **Only clicked nets are plotted** (Task 48): a click on a wire or
-    FLAG in the schematic (hit layer `<g data-sim-hits>` — the targets
-    carry `data-net`) **toggles** that net: the waveform `v(<net>)` is
-    added to the plot, a re-click on the same net removes the curve
-    again. Clicks need a `.tran` result — without one they do nothing.
-    `ws-canvas` keeps plain clicks clickable: a pan only starts (and
-    the pointer gets captured) after the pointer moved ≥ 4 px (client),
-    so a click on a wire is not swallowed by the pan gesture.
-  - **Legend entries are clickable** (2026-12-12, user request): a
+   Fehler → Export → Bibliothek → Settings → Info → menus.
+- **Tab bar (Task 52, `[data-tab-bar]`)**: below the menu bar (between
+  toolbar and canvas in the `.viewer` flex column): **one editable main
+  tab** (the current plan — file name, fallback i18n `tabPlan`, de/en
+  „Plan") + **N read-only result tabs** (i18n `tabResult`: „Ergebnis
+  {n}" / „Result {n}", n = job ordinal, + ✕). Tab switching is
+  imperative (the app root does not re-render): the main tab shows
+  `<ws-canvas>` (state unchanged), a result tab shows its panel
+  (static snapshot SVG + result content, read-only). Closing a result
+  tab (✕) switches back to the main tab; the job's result **stays in
+  the task list** (list = source, tab = view). The result button of a
+  finished/failed job **focuses an already open result tab** instead of
+  creating a duplicate. Details: "Asynchrone Simulations-Aufträge
+  (Task 52)" → "Tab model".
+- **Task bar (Task 52, `<ws-taskbar>`)**: fixed at the **bottom
+  right** — running/finished state (status text + timer/duration slot),
+  progress bar (indeterminate → determinate on the first `.tran`
+  progress sample — Task 50 mechanics) and the **drop-up job list**
+  (icon toggle; newest first, result button per finished/failed row).
+  Details: "Asynchrone Simulations-Aufträge (Task 52)" → "Task bar".
+- **Error dialog (Task 52, `[data-sim-error-dialog]`, `<ws-dialog>`)**:
+  **run errors** (a job finished `error`, opened via its result button
+  in the task bar list/bar): the single fail-fast `simulation: …`
+  string; **generator errors** at submit (block extraction or
+  `generateNetlist` fails — **no job is created**): the multi-error
+  list under the „Netlist-Fehler (N)" / "Netlist errors (N)" heading
+  (`simNetlistErrors`, counter `count`), one `li[data-sim-error-line]`
+  per error (AST order, `textContent`) — reused from the old
+  simulation dialog. The error dialog is the **topmost** window of the
+  Escape chain (Fehler → Export → Bibliothek → Settings → Info →
+  menus). **Replaces the simulation dialog (Task 33, gone since
+  Task 52)** — with it: the running state (busy text + live timer +
+  indeterminate bar, now in the task bar), the duration line, the „OK"
+  footer button, the report box (now in the result tab), the „Copy
+  result" button (out of scope) and the `max-height: min(75vh, 100%)`
+  card. No uncaught exception, no separate error panel.
+- **Plot in the result tab (Task 52; replaces the plot pane of
+  Task 48)**: the plot pane (`[data-plot-pane]`, split pane between
+  toolbar and canvas) is **gone** — the `.tran` plot lives in the
+  **read-only result tab**: plot section on top + schematic with hit
+  layer below (the tab is read-only — no pan/zoom, clicks only change
+  the display). The app root decides via `hasTranDirective(netlist)`
+  (directive-based, not result-based; user decision) which content the
+  tab shows. **Not a dialog**, not part of the Escape chain.
+  - **Only clicked nets are plotted** (unchanged from Task 48): a click
+    on a wire or FLAG in the tab's schematic (hit layer `<g
+    data-sim-hits>` — the targets carry `data-net`) **toggles** that
+    net: the waveform `v(<net>)` is added to the plot, a re-click on
+    the same net removes the curve again.
+    **Legend entries are clickable** (2026-12-12, user request): a
     click on a legend entry (color swatch or name — `<g
     data-legend-entry data-curve="v(<net>)">`) removes that curve —
-    the same toggle as a re-click on the net in the schematic; the
-    pane stays open (an empty selection shows the click hint again).
-    Clicks elsewhere in the plot SVG do nothing. The pointer cursor
-    is an interaction affordance, not a render-config value.
-  - The pane opens **empty** after a `.tran` run and shows the hint
-    text (i18n `plotHint`, de „Netz in der Skematik anklicken" / en
-    „Click a net in the schematic"); after closing via ✕ a net click
-    (with a `.tran` result present) **re-opens** the pane.
+    the same toggle as a re-click on the net; the tab stays open (an
+    empty selection shows the click hint again). Clicks elsewhere in
+    the plot SVG do nothing. The pointer cursor is an interaction
+    affordance, not a render-config value.
+  - The tab opens **empty** (plot section shows the hint text, i18n
+    `plotHint`, de „Netz in der Skematik anklicken" / en „Click a net
+    in the schematic").
   - Content: one SVG waveform plot built by the **pure** module
     `web/src/sim/plot.ts` (**unchanged** from Task 47; it receives only
     the **filtered** result — the selected waveforms, same `times`):
@@ -1813,7 +1955,7 @@ SVG; only the host reference moves from viewer to canvas.
       get fine-grained ticks (0.5ms, 1ms steps); degenerate ranges
       handled without NaN/Infinity: `min == max` → centered unit range;
       no waveforms or `times.length <= 1` → placeholder text instead of
-      a plot (the pane passes the click hint as `emptyText`).
+      a plot (the tab passes the click hint as `emptyText`).
     - One `<polyline>` per waveform, color from the `plotColors`
       palette (cycled over the **selected** curves); legend row per
       waveform (color swatch + name).
@@ -1821,15 +1963,14 @@ SVG; only the host reference moves from viewer to canvas.
       `render-config.json` (`plotGridColor`, `plotAxisColor`,
       `plotTextColor`, `plotFontSize`; see "Render configuration") —
       no render values hardcoded in `plot.ts`.
-  - `.op` runs do **not** open the plot pane (the operating point
-    report stays in the simulation dialog); **every new run resets the
-    pane** (closes it + clears the selection — the curves belong to the
-    previous `.tran` result only).
-- Schematic labels/hover hints (2026-12-06): DATAFLAG
-  labels (`???` → value) and net hover hints on the schematic — details see
-  "Result Display on the Schematic". (The separate
+  - `.op` result tabs show **no plot section** (the operating point
+    report + DATAFLAG labels + hover hints); each result tab owns its
+    selection (no shared state between tabs).
+- Schematic labels/hover hints: live in the **read-only result tabs**
+  since Task 52 (the main plan carries no sim layers anymore) — details
+  see "Result Display on the Schematic". (The separate
   progress spinner `[data-sim-busy]` has been dropped since 2026-12-07 —
-  run display is now part of the simulation dialog.)
+  run display is part of the task bar since Task 52.)
 - Loading a `.asc` via „Open…" (File menu) + dropzone; loading:
   `file.arrayBuffer()` → `Uint8Array` → WASM `parse()` → `JSON.parse`
 - `.asy` symbol resolution (sections "Symbol Rendering (.asy)" and
@@ -1852,7 +1993,12 @@ SVG; only the host reference moves from viewer to canvas.
   union of all imports, Task 27) — as a
   **status bar at the very bottom** of the viewer area (directly after
   the canvas in the DOM, like in desktop applications; user request 2026-11-28,
-  previously it sat directly below the menu bar)
+  previously it sat directly below the menu bar). Layout (Task 53
+  follow-up, user request 2026-12-12): a flex row — the **task bar on
+  the left** (`.status` > `<ws-taskbar>`, never shrinks), the parse
+  data **on the right** (`.status-data`, `margin-left: auto`, wraps);
+  the task bar's drop-up list is an overlay above the bar (the status
+  bar height stays constant)
 - Library management (Task 15, since Task 22 in the settings window,
   see above): „Datei importieren…" (`.zip`/`.json`, Task 29),
   „Verzeichnis…" (only if `showDirectoryPicker` exists) and
@@ -1942,19 +2088,29 @@ SVG; only the host reference moves from viewer to canvas.
   - **Lower CSS surface** (≈ 40%): app name „webspice", claim
     („LTspice-Schematics im Browser — .asc öffnen, .asy-Symbole
     importieren").
-  - Actions:
-    - **„Schematic öffnen"** — primary CTA, path-identical to File→„Open…"
-      (hidden `.asc` `<input>` + `onFileChange`/`loadFile`).
-    - **„Bibliothek einrichten"** — only rendered when `libraryMeta ===
-      null` (no library); opens/reopens the **wizard** (reset to
-      step 1) above the splash. Reopening after „Später" is possible.
-    - **„Später"** (subtle, card footer line) — ends the entire
+  - **Footer line** (Task 54 follow-up, user request: one line —
+    „Später" left, „Schematic öffnen" right; the former `.splash-actions`
+    block with the two buttons is gone):
+    - **„Später"** (subtle link, left) — ends the entire
       start experience (splash **and** wizard) — session-only, **no**
       IDB flag: the viewer continues in the empty-library state
       (status `keine Symbol-Bibliothek`); `ast === null` → the
       no-file notice becomes visible. At the next app start the splash
       appears again. No backdrop click, no Escape dismissal; the
       wizard also does **not** participate in the Escape chain.
+    - **„Schematic öffnen"** (primary, right) — path-identical to
+      File→„Open…" (hidden `.asc` `<input>` + `onFileChange`/`loadFile`);
+      **visible only when a library is loaded** (`libraryMeta !== null`,
+      `syncSplashOpen()`). With no library **neither** „Schematic öffnen"
+      **nor** a setup button appears (Task 54: the „Bibliothek einrichten"
+      button is gone entirely — the wizard opens automatically above the
+      splash anyway; reopening it after „Später" is only possible via
+      Settings → „Verzeichnis…").
+  - **Version line** (Task 54 follow-up): a small language-neutral line
+    under the claim text — `v<version> · Build <YYYY-MM-DD HH:mm>` —
+    from `web/src/build-info.ts` (generated by `web/build-info.cjs` at
+    build time: version = `package.json` version, build time = local
+    build moment; committed so the tests compile without a build).
 - **Setup wizard** (3 steps, imperative refs / no `@State`,
   `data-wizard`); card in **3:2** format (aspect ratio; width
   `min(480px, 100%)`, `min-height: 320px`, footer at the card bottom;
@@ -1968,8 +2124,10 @@ SVG; only the host reference moves from viewer to canvas.
     **adds to** the existing library (merge) — symbols and
     models with the same name are overwritten, Task 27/32).
     Footer: „Später" as a **subtle link**
-    (no button, like the splash footer line „Später") + primary CTA
-    „Weiter"; left-grouped.
+    (no button, like the splash footer line „Später") **left**, primary
+    CTA „Weiter" **right-aligned** (`.wizard-footer { justify-content:
+    space-between; }`, Task 54 follow-up; single-button footers stay
+    left).
   - **Step 2 — choose source:** „Verzeichnis wählen…" (only if
     `canPickDirectory`, `showDirectoryPicker()`; `AbortError` → silent,
     wizard stays on step 2) **or** „Zip-Datei wählen…" (its own
@@ -1986,8 +2144,8 @@ SVG; only the host reference moves from viewer to canvas.
     source selection is visible. „Import starten"
     becomes **active** only when `wizardSource !== null`. Footer
     `[Zurück | Import starten]` — „Zurück" as a **secondary**
-    button (dark surface + border, no UA white surface), left
-    directly next to „Import starten", grouped.
+    button (dark surface + border, no UA white surface) **left**,
+    „Import starten" **right-aligned** (Task 54 footer rule).
   - **Step 3 — progress + result (Task 26, Task 36:
     progress bar):** „Import läuft…"
     + visible progress: **directory import** → bar
@@ -2008,11 +2166,12 @@ SVG; only the host reference moves from viewer to canvas.
     (the Task-25 `setTimeout` of 1.2 s has been removed). Status line
     `Bibliothek: <source> · <n> Symbole` (Task 32: ` · <m> Modelle`
     additionally), IDB populated,
-    „Bibliothek einrichten" is now hidden
-    (`syncSetupButton`, `libraryMeta !== null`).
+    the splash footer's „Schematic öffnen" becomes visible
+    (`syncSplashOpen`, `libraryMeta !== null`).
     **Error**: red line `String(err)` in step 3, footer
-    `[Zurück | Später]` (Zurück → step 2, secondary button;
-    „Später" as a **subtle link** like in the splash; left-grouped;
+    `[Zurück | Später]` (Zurück → step 2, secondary button,
+    left; „Später" as a **subtle link** like in the splash, right —
+    Task 54 footer rule;
     Später = end start experience; without `data-wizard-cta` —
     stays clickable during a running import, but is
     hidden in that state); plus the **main** error
@@ -3065,6 +3224,114 @@ Publishing the build output `web/www/` via GitHub Pages
        and the hidden-while-running/error states are covered by
        `app-root.spec.ts`. Note: screenshot not visually verifiable
        (no image input), verification via DOM values.
+- `web/screenshots/task52-01-taskbar-done-2026-12-12.jpeg` — 2026-12-12
+       Task 52 (async simulation jobs): E2E in the browser with the
+       divider circuit (`teiler.asc`: V1 5 V, R1 = R2 = 1 k, 2-symbol
+       Zip library `res`+`voltage`) — two runs submitted; the task bar
+       (bottom right) shows „Fertig" + „Dauer: 0,0 s" with the progress
+       track hidden (DOM-verified: `tb.jobs` = 2, `activeText` = „Fertig",
+       `timerText` = „Dauer: 0,0 s", `progress` = undefined). Note:
+       screenshot not visually verifiable (no image input), verification
+       via DOM values.
+- `web/screenshots/task52-02-taskbar-list-2026-12-12.jpeg` — 2026-12-12
+       same session, drop-up job list open (icon toggle): rows „Auftrag 2"
+       / „Auftrag 1" (newest first, each „Fertig" + „Dauer: 0,0 s" +
+       „Ergebnis" button; DOM-verified incl. `listAria` = „Auftragsliste").
+       Note: screenshot not visually verifiable (no image input).
+- `web/screenshots/task52-03-result-tab-2026-12-12.jpeg` — 2026-12-12
+       same session, result tab opened via the bar result button: tab bar
+       shows the main tab „teiler.asc" + the active read-only tab
+       „Ergebnis 1" (✕ present), the canvas is hidden and the result panel
+       visible (DOM-verified). Panel content: snapshot schematic + hit
+       layer, DATAFLAG label „5 V" (`text-anchor: middle` at (200, 174),
+       net `out`), OP report „Operating Point" with the physically correct
+       divider values (`V(out): 5`, `V(mid): 2.5`, `I(R1): 0.0025`, …).
+       Note: screenshot not visually verifiable (no image input),
+       verification via DOM values.
+
+- `web/screenshots/task53-01-result-tab-tran-2026-12-12.png` — 2026-12-12
+        Task 53 follow-up (full-page, `.tran` result tab of the divider
+        circuit `teiler-tran.asc`: `.tran 0 10m`, DATAFLAG, 2-symbol Zip
+        library): tab labels without UA button box (computed style
+        `background-color: rgba(0, 0, 0, 0)`, `border: none`), result panel
+        without horizontal scrollbar (`scrollWidth` 800 = `clientWidth`
+        800), plot at the full panel width (viewBox `0 0 774 400` =
+        measured `clientWidth` 774, no letterboxing), snapshot schematic
+        with grab cursor + `touch-action: none` + `box-sizing:
+        border-box` (no scrollbar), status bar as flex row with the docked
+        task bar (left) + parse data (right). Pan/zoom verified live:
+        wheel → viewport `<g>` transform `scale(1.25)` anchored at the
+        cursor, drag pan 1:1, net click still toggles the `v(out)` curve.
+        The `.op` sibling panel (job „Auftrag 3", plain `teiler.asc`)
+        re-checked in the same session: DATAFLAG label „5 V", OP report,
+        hover hint `v(out) = 5.000 V` on `pointermove`, pan/zoom transform
+        — all coexist with the gesture layer. Note: screenshot not
+        visually verifiable (no image input), verification via DOM values.
+- `web/screenshots/task53-02-status-bar-taskbar-list-2026-12-12.png` —
+        2026-12-12 same session, viewport with the drop-up job list open:
+        rows „Auftrag 2 · Fertig · Dauer: 0,0 s · Ergebnis" + „Auftrag 1 ·
+        Fehler"; the list is `position: absolute` (overlay, z-index 40)
+        above the docked task bar; the status bar height stays constant
+        (55 px measured with list open and closed). The list bottom lies
+        ~12 px inside the status bar top (the task bar is vertically
+        centered in the 55 px bar) — accepted as the standard dropdown
+        look. Note: screenshot not visually verifiable (no image input),
+        verification via DOM values.
+- `web/screenshots/task54-01-splash-2026-12-13.png` — 2026-12-13
+        Task 54 (splash, library loaded): version line under the claim
+        `v0.1.0 · Build 2026-12-13 00:07` (`.splash-version`), footer
+        `.splash-footer` with „Später" (`.splash-skip`, left) +
+        „Schematic öffnen" (`.splash-primary`, right); no
+        `[data-splash-setup]`, no `.splash-actions` (Task 54 items 8/9/10).
+        Note: screenshot not visually verifiable (no image input),
+        verification via DOM values.
+- `web/screenshots/task54-02-toast-2026-12-13.png` — 2026-12-13
+        Task 54 (completion toast, bottom right): heading „Ergebnis
+        fertig", job line „Auftrag 3 · .tran 0 10m 0 20u"
+        (`[data-toast-job]`), „Zeigen" + ✕ buttons; captured right after
+        the job finished (`done` only — the later `error` run produced no
+        toast, `hidden: true`). Note: not visually verifiable (no image
+        input), verification via DOM values.
+- `web/screenshots/task54-03-taskbar-list-2026-12-13.png` — 2026-12-13
+        Task 54 (drop-up job list): rows with label „Auftrag 3" +
+        analysis text „.tran 0 10m 0 20u" (`.taskbar-analysis`) + status
+        „Fertig" + duration + result button (`.taskbar-row-result`);
+        the task bar itself has **no** result button
+        (`.taskbar-bar-result` absent, Task 54 item 5). Note: not
+        visually verifiable (no image input), verification via DOM values.
+- `web/screenshots/task54-04-result-tab-grid-2026-12-13.png` — 2026-12-13
+        Task 54 (result tab, plan grid): `rect.plan-grid` filled with
+        `url(#plan-grid-1)`, `<defs>` + `<rect>` as the **first children**
+        of the viewport `<g>` (below all plan elements), grid bounds set
+        from the visible viewBox; canvas hidden while the result tab is
+        active (Task 54 item 1). Note: not visually verifiable (no image
+        input), verification via DOM values.
+- `web/screenshots/task54-05-main-tab-full-canvas-2026-12-13.png` —
+        2026-12-13 Task 54 (main tab after a result tab existed):
+        `.result-panels` `display: none` (computed) + `hidden`, canvas
+        spans the full viewer height (rect top 61 → bottom 1201, i.e. the
+        editable tab is no longer limited to the bottom half — Task 54
+        item 2). Note: not visually verifiable (no image input),
+        verification via DOM values.
+- `web/screenshots/task54-06-running-progress-2026-12-13.png` —
+        2026-12-13 Task 54 (running `.tran` job): status „Rechnet …",
+        determinate progress bar (fill width `12 %`→`46 %` during the
+        capture, `taskbar-progress-fill--determinate`) + fixed-width
+        percent text `.taskbar-pct` („12 %" / „46 %"), **no** wall-clock
+        timer (`.taskbar-timer` absent while running; the duration text
+        only appears on finish, Task 54 item 3). Note: not visually
+        verifiable (no image input), verification via DOM values.
+- `web/screenshots/task54-07-no-library-wizard-splash-2026-12-13.png` —
+        2026-12-13 Task 54 (no-library start state, after „Bibliothek
+        entfernen" + reload): splash without library → `.splash-primary`
+        `hidden` (no „Schematic öffnen"), no `[data-splash-setup]`, no
+        `.splash-actions` (item 8); wizard auto-opens, step 1 footer
+        `.wizard-footer` `display: flex; justify-content: space-between`
+        with „Später" (`.wizard-skip`, left edge) + „Weiter"
+        (`.wizard-primary`, right edge), both vertically centered
+        (item 7). Library restored afterwards via the wizard Zip import
+        (`demo-symbols.zip`, IDB `res`+`voltage` re-verified). Note: not
+        visually verifiable (no image input), verification via DOM values.
 
 ### Limitations
 - `.asy`: no `SYMKEY`-/parameter binding (window slots are all
@@ -3721,13 +3988,18 @@ integration parts — ✕/footer close paths per dialog, splash without header):
     missing `InstName` during synthesis, see „From Task 34") and
     rgspice errors (`simulation: …`) → error block in the dialog, no
     exception; closing via ✕ / footer / Escape (Task-28 conventions).
+    **Superseded by Task 52** (simulation dialog gone; the result
+    display moved to the read-only result tab, errors to the error
+    dialog — coverage in „**From Task 52**" below).
   - i18n: all new strings for `de` **and** `en` in `i18n.ts`
     (menu title/entry, window title, footer, error frame,
     warnings).
 
 **From 2026-12-07 (simulation dialog with timer + duration,
 `app-root.spec.ts`; user request „Timer + Dauer + OK,
-max. 75 % Höhe"):**
+max. 75 % Höhe" — **superseded by Task 52**: the simulation dialog is
+gone; the running-state/timer/duration mechanics live in the task bar
+now, coverage in the „**From Task 52**" tests below):**
 - Run start: the dialog opens **immediately** in the running state —
   `.sim-run` with busy text (`simBusy`), `[data-sim-timer]`
   (format `1,2 s`/`1.2 s`) and `.sim-busy-bar-fill`; „OK"
@@ -4060,7 +4332,10 @@ max. 75 % Höhe"):**
   collect tests above stay.
 
 **From 2026-12-06 (result display on the schematic,
-`dataflag.spec.ts` / `app-root.spec.ts`):**
+`dataflag.spec.ts` / `app-root.spec.ts`; the **viewer bullets** below
+are superseded by Task 52 — labels/hover hints/progress live in the
+read-only result tab and the task bar now, coverage in „**From
+Task 52**"; the pure-module bullets stay):**
 - `parseDataFlags`: `DATAFLAG x y "expr"` → `{x, y, expr}` in
   file order; unquoted expression → rest of the line; other
   extras (`IOPIN`, `WINDOW`, defect lines) ignored; missing/invalid
@@ -4114,8 +4389,10 @@ max. 75 % Höhe"):**
   `ws-button`; the converted buttons keep their classes/data attributes on
   the host (`wizard-primary` class check, `[data-wizard-start]`,
   `[data-export-run]`, `[data-library-export]`, `[data-sim-ok]`,
-  `[data-splash-setup]`, `[data-splash] .splash-primary`); the raw
+  `[data-splash] .splash-primary`); the raw
   exceptions (menu titles/items, skip links) are unaffected.
+  (`[data-sim-ok]` is gone with the simulation dialog — Task 52;
+  `[data-splash-setup]` is gone with the setup button — Task 54.)
 
 **From Task 43 (`ws-dialog`, `ws-dialog.spec.ts`):**
 - Open/close: `open` prop reflects as the host attribute; host `display:none`
@@ -4234,20 +4511,10 @@ max. 75 % Höhe"):**
 
 **From Task 48 (split-pane plot, `app-root.spec.ts` /
 `ws-canvas.spec.ts` tests):**
-- `app-root.spec.ts`: `.tran` success opens the plot pane
-  `[data-plot-pane]` **empty** (click hint i18n `plotHint`, no
-  curves); a click on a wire/FLAG of the hit layer (`data-net`) adds
-  the waveform `v(<net>)` (curve + legend entry), a re-click on the
-  same net removes it again; after ✕ the pane stays closed until a
-  net click re-opens it (with a `.tran` result present); net clicks
-  without a `.tran` result do nothing; every new run resets the pane
-  (closed + selection cleared); Escape chain without the plot: the
-  first Escape closes the simulation dialog, the pane is unaffected.
-  Legend entry click (2026-12-12): a click on `[data-legend-entry]`
-  removes that curve (the selection drops the net; re-clicking the
-  net in the schematic re-adds it); removing the last curve re-shows
-  the click hint with the pane open; clicks outside legend entries
-  are a no-op.
+- `app-root.spec.ts`: **superseded by Task 52** — the plot pane is
+  gone; the equivalent coverage (net-click toggle, legend-click
+  removal, empty-selection hint) lives in the read-only result tab
+  tests, see "**From Task 52**" below.
 - `ws-canvas.spec.ts`: pan-start threshold (Task 48) — pointerdown
   alone arms/captures nothing; a move below 4 px neither pans nor
   captures (a plain click stays a click); the first move at/above
@@ -4279,29 +4546,194 @@ protocol updated by Task 50, see below):**
   rejects with exactly that **single string** (fail-fast error
   contract); the worker-error/duplicate-run/main-thread-fallback cases
   as above.
-- `app-root.spec.ts`: progress samples switch the running state —
-  timer span shows `t = <time> / <tstop> <unit>` (unit from `Tstop`:
-  s/ms/µs/ns), the bar fill gets `sim-busy-bar-fill--determinate` with
-  inline width `time / tstop`; a held `.op`-style run (no samples)
-  keeps the wall-clock timer + indeterminate bar; a sim-run error
-  (single string) renders the single error block — replaces the
-  Task-40 array-throw tests; the hygiene test uses a string error now.
+- `app-root.spec.ts`: **superseded by Task 52** — the progress
+  mechanics (determinate bar + `t = …` text on the first sample,
+  wall-clock timer while no sample arrives) moved from the simulation
+  dialog to the task bar; the coverage lives in the Task 52 tests
+  below. The Rust and `wasm.spec.ts` cases above are unchanged.
 
-**From 2026-12-12 (Copy result button, `op-report.spec.ts` /
-`app-root.spec.ts`; user request „copy result to clipboard"):**
+**From 2026-12-12 (Copy result button, `op-report.spec.ts`; user
+request „copy result to clipboard" — the app-root part is superseded
+by Task 52, the button is gone):**
 - `op-report.spec.ts` (pure, synthetic `SimulationResult`s):
   `formatTranCsv` — header `time,<waveform names>` + one row per time
   sample (numbers via `String()`, decimal point); waveforms without
   samples skipped; missing sample → empty cell; empty `times` → header
-  line only.
-- `app-root.spec.ts`: `[data-sim-copy]` hidden while the run is going
-  and after an error; shown on `.op` **and** `.tran` success. Click on
-  `.op` copies the report text (`formatOpReport` output); click on
-  `.tran` copies the CSV (`formatTranCsv` output). After a successful
-  copy the label switches to `simCopied` („Kopiert") and reverts to
-  `simCopyResult` after 1.5 s.
+  line only. (The function stays in `op-report.ts`, unused in the app
+  path since Task 52.)
+
+**From Task 52 (async simulation jobs, `job-queue.spec.ts` /
+`ws-taskbar.spec.ts` / `app-root.spec.ts`):**
+- `job-queue.spec.ts` (pure, injected `run`): FIFO order (submits run
+  in submission order, one at a time — a held run keeps the next job
+  `queued`); status transitions `queued → running → done` (result
+  attached) and `queued → running → error` (message attached); a
+  failing job does **not** block the queue (the next job still runs);
+  progress forwarded per job (`onJobProgress(jobId, progress)` with
+  the running job's id); `onChange` fired on every state change; job
+  fields (`id`, `createdAt`, `netlist`, `snapshot`) stored as
+  submitted; multiple submits while running all queue up.
+- `ws-taskbar.spec.ts`: bar renders `activeText` + `timerText`
+  (duration slot); progress `null` → indeterminate fill, ratio →
+  determinate inline width + `pctText` shown, `undefined` → track
+  hidden; list hidden by default, icon toggles it (drop-up); one row
+  per job (newest first as given: label, analysis text, status text,
+  duration); result button per `done`/`error` row fires
+  `taskbar-action` with `{jobId, action: 'result'}`; **no result
+  button in the bar** (Task 54); empty `jobs` → bar hidden.
+- `app-root.spec.ts` (replaces the Task 33 simulation-dialog suite):
+  - Submit: „Analyse starten" creates a job (netlist + deep-copied
+    snapshot) and shows the running state in the task bar (busy text +
+    indeterminate bar — **no timer**, Task 54); the task bar's list
+    shows the job (`taskQueued`/`taskBusy`/`taskDone`/`taskError`
+    texts).
+  - `.tran` progress: the first sample switches the bar to the
+    determinate fill (`time/tstop`) + percent text (Task 54 — no
+    `t = …` text, no wall clock); a held `.op`-style run (no samples)
+    stays indeterminate without percent.
+  - Result tab: the result button of a **done** job opens a read-only
+    tab (`tabResult` label) showing the snapshot SVG (`renderSchematic`
+    of the snapshot, not the live AST) — `.op`: DATAFLAG labels with
+    values + hover hints + OP report (`formatOpReport`) + warnings;
+    `.tran`: plot section (empty → `plotHint`) + net-click toggle
+    (`v(<net>)` curve/legend) + legend-click removal; the result
+    button of an **open** job focuses the existing tab (no duplicate);
+    ✕ closes the tab (switches back to the main tab), the job stays in
+    the task list.
+  - Errors: a **run error** (single fail-fast string) → job status
+    `error` + the result button opens the **error dialog** with the
+    verbatim message; a **generator error** (multi-error list) opens
+    the error dialog with the `simNetlistErrors` heading + one
+    `li[data-sim-error-line]` per error and creates **no job**; the
+    error dialog is topmost in the Escape chain (first Escape closes
+    it).
+  - The main plan carries **no** sim layers anymore (no DATAFLAG
+    labels/hover hints/hit layer after a run — the result display
+    lives in the result tabs); the simulation dialog markup is gone.
+
+**From Task 54 (UI follow-ups, `result-pan-zoom.spec.ts` /
+`netlist.spec.ts` / `ws-taskbar.spec.ts` / `app-root.spec.ts`):**
+- `netlist.spec.ts` (`firstAnalysisLine`): returns the first
+  analysis-directive line of a netlist (`.tran 0 10m` / `.op`,
+  case-insensitive keyword, trimmed), `null` when none; `.op`
+  synthesis never adds the directive line to the netlist itself —
+  the helper reads the **job netlist** lines only.
+- `result-pan-zoom.spec.ts`: the snapshot `<svg>` carries a
+  `<pattern>` + `.plan-grid` rect as first children of the viewport
+  `<g>`; the pattern id is unique per panel (two panels → two ids);
+  the grid rect bounds follow a transform change (`gridRect`).
+- `ws-taskbar.spec.ts`: row renders label + `analysisText`;
+  determinate progress renders `pctText`, indeterminate/hidden
+  progress render no percent; **no** `.taskbar-bar-result` element.
+- `app-root.spec.ts`:
+  - Result tab open + switch to the main tab → `.result-panels`
+    container `hidden` (canvas gets the full viewer again).
+  - Task bar while running: no timer text (no `timerText` content
+    while `running`); `.tran` sample → `progress` ratio + `pctText`
+    (`37 %`-style); finished job → duration text stays.
+  - List rows carry the analysis text (`firstAnalysisLine` of the
+    job netlist) after the label.
+  - Completion toast: job `done` → `[data-toast]` visible with the
+    job line; „Zeigen" opens/focuses the result tab; ✕ and auto-
+    dismiss (~8 s) hide it; `error` → no toast; a second completion
+    replaces the first toast.
+  - Splash: no library → neither the footer primary „Schematic
+    öffnen" nor a setup button; library loaded → footer primary
+    visible; the version line renders `v<version> · Build …`.
+  - Result panel snapshot shows the plan grid (pattern + rect
+    present inside the viewport `<g>`).
 
 ### Changelog
+- 2026-12-12 - Task 54 (UI-Follow-ups; User-Feedback auf Task 53,
+  10 Punkte): (1) **Plan-Grid in Ergebnis-Tabs** — `result-pan-zoom.ts`
+  installiert/pflegt dasselbe Grid wie `<ws-canvas>` (50×50-`<pattern>`,
+  `#38220E`, `non-scaling-stroke`, erste Kinder des Viewport-`<g>`;
+  Bounds via `gridRect(visibleViewBox(…))` bei Transform + Resize;
+  eindeutige Pattern-ID pro Panel). (2) **Obere Hälfte inaktiv bei
+  offenem Ergebnis-Tab** — `.result-panels` (`flex:1`) blieb sichtbar,
+  nur das innere Panel wurde `hidden` → Container jetzt bei
+  Plan-Tab `hidden` + `.result-panels[hidden]{display:none}`.
+  (3) **Kein Timer in der Taskbar** — Echtzeit-Timer und `t = …`-Text
+  entfallen (User: „der text springt"); neu: Balken (`.tran`:
+  determiniert `time/tstop` + kleine Prozent-Zahl fester Breite;
+  `.op`: unbestimmter Balken ohne Prozent); `formatSimProgress`,
+  Wall-Clock-Intervall, `taskWallText`/`taskSimText` raus; neuer
+  Prop `pctText`. (4) **Analyse-Text pro Job** —
+  `firstAnalysisLine(netlist)` in `netlist.ts`; neue Zeile
+  „Auftrag n · .tran 0 10m" (Feld `analysisText`). (5) **Result-Button
+  nur in der Drop-up-Liste** — `.taskbar-bar-result` entfällt.
+  (6) **Completion-Toast** — rechts unten bei Auftrags-Abschluss
+  (`done`): Heading + Auftrag/Zeilzeile, „Zeigen" öffnet/fokussiert
+  den Result-Tab, ✕, Auto-Dismiss ~8 s; i18n `toastResultDone`/
+  `toastShow`. (7) **Wizard-Footer** — `justify-content:
+  space-between`: „Später"/„Zurück" links, Primär-Button rechts.
+  (8) **Splash ohne Bibliothek** — weder „Schematic öffnen" noch
+  „Bibliothek einrichten" (Button + i18n-Key `splashSetup` entfallen;
+  `syncSetupButton` → `syncSplashOpen`). (9) **Splash-Footer** — eine
+  Zeile: „Später" links, „Schematic öffnen" rechts (nur mit
+  Bibliothek); `.splash-actions` entfällt. (10) **Version + Build im
+  Splash** — `web/build-info.cjs` generiert `web/src/build-info.ts`
+  (Version aus `package.json`, lokale Build-Zeit `YYYY-MM-DD HH:mm`;
+  committet); Zeile `v<version> · Build <…>` unter dem Claim. Docs:
+  „Run state in the task bar", „Simulation progress", Job-Queue-,
+  Taskbar-, Tab-Modell-, Read-only-Viewer-, Start-Experience-,
+  „Required test cases"- und „Structure"-Abschnitt in Sync.
+- 2026-12-12 - Task 53 (Ergebnis-Tab-Follow-ups; User-Feedback auf
+  Task 52): (1) **Tab-Titel ohne Kasten** — `.tab-label` war ein
+  ungestyler `<button>` (UA-Default `buttonface` + outset-Border);
+  Button-Reset (transparent, no border, inherit). (2) **Überflüssige
+  Scrollbar in Ergebnis-Tabs** — `.result-schematic`/`.result-plot`
+  (`width: 100%` + Border bei `content-box`) überliefen horizontal um
+  2 px; `box-sizing: border-box`. (3) **Plan in Ergebnis-Tabs
+  pan/zoombar** — neues `web/src/components/core/app-root/
+  result-pan-zoom.ts` (`attachResultPanZoom`): Drag-Pan mit 4-px-
+  Schwelle (Klicks auf Netz-Ziele bleiben), Wheel-Zoom um den Cursor
+  (Faktor 1.25, `k` 0.1…50), 2-Finger-Pinch — gleiche Gesten + pure
+  Mathik wie `<ws-canvas>` (`ws-canvas/viewport.ts`); Transform auf
+  dem Viewport-`<g>`, Labels/Hit-Layer bewegen sich mit. (4) **Plot
+  volle Breite** — das Ergebnis-Plot misst die Elementbreite
+  (`plotSvg.clientWidth`, Fallback `PLOT_WIDTH` ohne Layout) und
+  reicht sie an `renderPlot` weiter; `ResizeObserver` re-rendert bei
+  Größenänderung (vorher fest 720 px → Letterbox). (5) **Taskbar in
+  der Status-Bar** — `<ws-taskbar>` verliert die fixe Position unten
+  rechts (Kasten-Stil entfällt) und dockt **links in die Status-Bar**;
+  die Status-Bar wird eine Flex-Zeile (`.status` > Taskbar +
+  `.status-data` rechts, `margin-left: auto`); Drop-up-Liste =
+  Overlay über der Leiste (Höhe konstant); `.status[hidden] { display:
+  none }` (flex überschlägt die UA-`[hidden]`-Regel). Tests:
+  `app-root.spec.ts` (Status-Bar-Struktur, Result-Pan/Zoom),
+  `result-pan-zoom.spec.ts`. Docs: „Asynchrone Simulations-Aufträge
+  (Task 52)", Statuszeile, „Run state in the task bar", Structure.
+- 2026-12-12 - Task 52 (asynchrone Simulations-Aufträge: Job-Queue,
+  Task-Leiste, Ergebnis-Tabs; User-Request): Simulation läuft als
+  asynchrone „Aufträge" — FIFO-Queue (`web/src/sim/job-queue.ts`,
+  PURE, injizierter `run`-Adapter auf `simulateOpProgress`, seriell,
+  RAM-only) über den bestehenden geteilten Worker; Auftrag =
+  `{id, createdAt, status, netlist, snapshot, result?|error?}`
+  (`SimJob`/`SimJobStatus` in `types/sim.ts`; `snapshot` = Tiefkopie
+  des AST zum Auftragzeitpunkt). Neue `<ws-taskbar>`-Komponente
+  (unten rechts: Running-/Fertig-/Fehler-Zustand, Timer,
+  Fortschrittsbalken indeterminate→determinate bei ersterem
+  `.tran`-Sample — Task-50-Mechanik; Drop-up-Liste aller Aufträge,
+  Result-Button pro Auftrag). Tab-Modell in `<app-root>`: ein
+  editierbarer Haupt-Tab + N **read-only Ergebnis-Tabs**
+  (Snapshot-SVG via `renderSchematic` + Ergebnis-Layer: `.op` =
+  DATAFLAG-Labels + Hover-Hints + OP-Report; `.tran` = Plot oben +
+  Netz-Klicks/Legend-Klicks unten) — Tab-Leiste unter der Menüleiste,
+  Ergebnis-Tabs per ✕ schließen (Liste = Quelle, Tab = Ansicht),
+  Result-Button fokussiert vorhandene Tabs. **Simulations-Dialog
+  entfällt** (Running-State/Timer/Report/Kopieren; i18n-Keys
+  `simTitle`/`simOk`/`simCopyResult`/`simCopied`/`simBusy`/
+  `simDuration` entfernt, neue `task*`/`tab*`-Keys); Fehler-Dialog
+  (`[data-sim-error-dialog]`, topmost in der Escape-Kette) für
+  Run-Fehler (fail-fast-String) und Generator-Fehler (Liste, kein
+  Auftrag). Der Haupt-Plan trägt keine Sim-Layer mehr (keine
+  DATAFLAG-Labels/Hover-Hints/Plot-Pane auf dem Live-Plan). Tests:
+  `job-queue.spec.ts`, `ws-taskbar.spec.ts`, `app-root.spec.ts`
+  (Sim-Dialog-Suite ersetzt). Docs: neuer Abschnitt „Asynchrone
+  Simulations-Aufträge (Task 52)"; „Result Display on the
+  Schematic", „Behavior of `<app-root>`", „Structure", „Required
+  test cases" aktualisiert.
 - 2026-12-12 - Increased x-axis tick density in plots (user request):
   the x-axis now targets ~12 ticks (instead of 6) to provide denser tick
   marks, especially for short time ranges (< 5ms). The tick step adapts

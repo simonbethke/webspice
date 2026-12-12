@@ -1,3 +1,5 @@
+import type { Schematic } from './ast';
+
 /**
  * TypeScript mirror of the rgspice simulation JSON contract (Task 33).
  * Corresponds exactly to the serialization fields of `simulate_op`
@@ -38,4 +40,35 @@ export interface SimProgress {
   tstop: number;
   /** Timepoints dumped so far. */
   points: number;
+}
+
+/**
+ * Job lifecycle status (Task 52): submitted → `queued`, picked up by the
+ * queue → `running`, finished with a result → `done`, finished with an
+ * error → `error` (docs "Asynchrone Simulations-Aufträge (Task 52)").
+ */
+export type SimJobStatus = 'queued' | 'running' | 'done' | 'error';
+
+/**
+ * One asynchronous simulation job (Task 52; RAM only — the history is
+ * lost on reload). `netlist` is generated at submit time; `snapshot` is
+ * a **deep copy** of the schematic AST at job time (read-only, decoupled
+ * from the live drawing); exactly one of `result`/`error` is set once
+ * the job is finished.
+ */
+export interface SimJob {
+  /** Unique job id (`job-<n>`, submission counter). */
+  id: string;
+  /** Submission timestamp (`Date.now()`, milliseconds). */
+  createdAt: number;
+  /** Current lifecycle status. */
+  status: SimJobStatus;
+  /** The SPICE netlist to run (generated at submit time). */
+  netlist: string;
+  /** Deep-copied schematic AST at job time (read-only snapshot). */
+  snapshot: Schematic;
+  /** Simulation result — set when `status === 'done'`. */
+  result?: SimulationResult;
+  /** Fail-fast error string (`simulation: …`) — set when `status === 'error'`. */
+  error?: string;
 }

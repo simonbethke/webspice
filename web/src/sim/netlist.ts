@@ -743,3 +743,33 @@ export function hasTranDirective(netlist: string): boolean {
   }
   return false;
 }
+
+/** SPICE analysis keywords (Task 54): the directive set
+ *  `firstAnalysisLine` scans for. */
+const ANALYSIS_KEYWORDS = new Set([
+  '.op',
+  '.ac',
+  '.dc',
+  '.tran',
+  '.noise',
+  '.tf',
+  '.sp',
+]);
+
+/**
+ * First analysis directive line of a netlist (Task 54; docs „Task
+ * bar"): the trimmed line whose first token (case-insensitive) is an
+ * analysis keyword (`.tran 0 10m` / `.op` / `.ac` / …), `null` when the
+ * netlist has none. Same comment rule as `hasTranDirective` (`;`
+ * comments stripped, `*` lines skipped). The task bar shows this
+ * behind the job label — what was analyzed.
+ */
+export function firstAnalysisLine(netlist: string): string | null {
+  for (const raw of netlist.split(/\r?\n/)) {
+    const line = stripSpiceComment(raw).trim();
+    if (line === '' || line.startsWith('*')) continue;
+    const kw = (line.split(/\s+/)[0] ?? '').toLowerCase();
+    if (ANALYSIS_KEYWORDS.has(kw)) return line;
+  }
+  return null;
+}
