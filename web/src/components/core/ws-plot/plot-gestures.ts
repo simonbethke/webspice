@@ -11,6 +11,14 @@
  * coordinates, `PlotView` in `sim/plot.ts`) instead of an SVG transform —
  * the host re-renders the plot with the new view.
  *
+ * Since Task 56 the wiring lives with the `<ws-plot>` component (docs
+ * „Plot component (Task 56)"): `attachPlotGestures` returns a handle
+ * `{ detach, isDragging, rightClickCancel }` — `rightClickCancel()` is a
+ * **one-shot flag**: set when a right-button press cancels a running
+ * drag, consumed by the component's `contextmenu` handler (a
+ * right-click during a running drag = cancel, **no context menu** —
+ * Task 57 interplay).
+ *
  * Gestures (2026-12-13 gesture model — plot and schematic share it):
  * - **Pan**: left-click + drag moves the visible section 1:1 with the
  *   pointer (unbounded; double-click resets). A press without a move
@@ -110,16 +118,31 @@ export interface PlotGestureHost {
 }
 
 /**
- * Attach the plot gestures to the `.tran` plot `svg`. Returns a function
- * that removes all listeners again (the app root currently relies on the
- * panel being removed from the DOM — same tolerated pattern as
- * `attachResultPanZoom`).
+ * Handle returned by `attachPlotGestures` (Task 56, docs „Plot
+ * component (Task 56)"): `detach()` removes all listeners;
+ * `isDragging()` reports a running drag; `rightClickCancel()` is the
+ * **one-shot flag** for the context-menu suppression — `true` when a
+ * right-button press just canceled a running drag (consumed on read).
+ */
+export interface PlotGestureHandle {
+  /** Removes all listeners (and any running selection overlay). */
+  detach: () => void;
+  /** `true` while a pan/rect/pinch drag runs. */
+  isDragging: () => boolean;
+  /** Consumes the right-click-canceled-a-drag flag (one-shot). */
+  rightClickCancel: () => boolean;
+}
+
+/**
+ * Attach the plot gestures to the `.tran` plot `svg`. Returns the
+ * handle `{ detach, isDragging, rightClickCancel }` (Task 56 — the
+ * `<ws-plot>` component consumes it).
  */
 export function attachPlotGestures(
   svg: SVGSVGElement,
   host: PlotGestureHost,
   config: RenderConfig,
-): () => void {
+): PlotGestureHandle {
   /** Gesture mode: left-drag pan, middle-drag rect, two-finger pinch. */
   let mode: 'pan' | 'rect' | 'pinch' | null = null;
   /** All active pointers: `pointerId →` last position (client pixels). */
@@ -136,6 +159,10 @@ export function attachPlotGestures(
   let panStartView: PlotView | null = null;
   /** Pinch reference: previous midpoint (client pixels) + distance. */
   let pinchState: { prevMid: Point; dist: number } | null = null;
+  /** One-shot flag: a right-button press just canceled a running drag
+   *  (Task 56/57 interplay — the component's `contextmenu` handler
+   *  consumes it to suppress the menu). */
+  let rightClickCanceled = false;
 
   /**
    * The current view in **raw** data coordinates, derived from the model's
@@ -315,6 +342,9 @@ export function attachPlotGestures(
       if (mode !== null) {
         endDrag();
         removeSelectionEl();
+        // Task 56/57 interplay: the upcoming `contextmenu` event must
+        // not open the context menu (right-click during a drag = cancel).
+        rightClickCanceled = true;
       }
       return;
     }
@@ -716,15 +746,23 @@ export function attachPlotGestures(
   // `passive: false` so `preventDefault` suppresses the page scroll.
   svg.addEventListener('wheel', onWheel, { passive: false });
 
-  return () => {
-    svg.removeEventListener('pointerdown', onPointerDown);
-    svg.removeEventListener('pointermove', onPointerMove);
-    svg.removeEventListener('pointerup', onPointerUp);
-    svg.removeEventListener('pointercancel', onPointerCancel);
-    svg.removeEventListener('dblclick', onDblClick);
-    svg.removeEventListener('wheel', onWheel);
-    svg.classList.remove('panning');
-    svg.classList.remove('rect-drag');
-    removeSelectionEl();
+  return {
+    detach: () => {
+      svg.removeEventListener('pointerdown', onPointerDown);
+      svg.removeEventListener('pointermove', onPointerMove);
+      svg.removeEventListener('pointerup', onPointerUp);
+      svg.removeEventListener('pointercancel', onPointerCancel);
+      svg.removeEventListener('dblclick', onDblClick);
+      svg.removeEventListener('wheel', onWheel);
+      svg.classList.remove('panning');
+      svg.classList.remove('rect-drag');
+      removeSelectionEl();
+    },
+    isDragging: () => mode !== null,
+    rightClickCancel: () => {
+      const value = rightClickCanceled;
+      rightClickCanceled = false;
+      return value;
+    },
   };
 }

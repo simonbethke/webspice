@@ -229,10 +229,10 @@ export function visibleViewBox(vb: ViewBox, ew: number, eh: number): ViewBox {
 }
 
 /**
- * Clip-aware visible viewBox (2026-12-13 bugfix, user report): the
- * rect-zoom frame when the svg sits in a clip wrapper
- * `.result-schematic-area` that is **shorter than the svg** (a divider
- * drag froze the svg taller than the wrapper). `clipTop`/`clipHeight`
+ * Clip-aware visible viewBox (2026-12-13 bugfix; defensive fallback):
+ * the rect-zoom frame for the case where the svg sits in a clip
+ * wrapper `.result-schematic-area` that is **shorter than the svg**
+ * (e.g. a min-height overflow state). `clipTop`/`clipHeight`
  * are the visible band in element pixels (wrapper ∩ svg rect, offset
  * from the svg's top edge). The frame is the band's region of the
  * visible viewBox (top-anchored: element pixel `y` maps to

@@ -818,17 +818,24 @@ main plan.
   simulation result → label stayed `???` (real case:
   `Lumex.asc` DATAFLAGs at (1760, −48) and (1696, 624)).
 - **Schematic labels** (read-only result tab since Task 52,
-  `<g data-sim-labels>` in the tab's static viewport `<g>`): per
+  `[data-result-labels]` in the tab's viewport `<g>`): per
   DATAFLAG one `<text>` — without result or
   without value: `???` (LTspice placeholder); with result: formatted
-  evaluation value **with unit** (`<value> V`; all `.op` DATAFLAG values
+  evaluation value **with unit** (`<value> V`; all DATAFLAG values
   are node voltages — `formatDataFlagValue`: integer → integer,
   otherwise up to 4 decimal places, trailing zeros trimmed;
   e.g. `round($*10)/10` at 2.236 V → `2.2 V`). Net not in result
-  or evaluation `null` → stays `???` (without unit). **Sample choice
-  (Task 47)**: the label shows the value at the **last** time point
-  (`points[points.length - 1]`); for `.op` there is exactly one
-  sample, so the behavior is unchanged (`points[0]` ≙ last). Color via
+  or evaluation `null` → stays `???` (without unit). **Sample choice**:
+  `.op` labels show the value at the **last** time point
+  (`points[points.length - 1]`) — exactly one sample, so ≙ `points[0]`
+  (Task 47). The `.tran` result tab (2026-12-13 user request) shows
+  the **operating-point** value instead: the t = 0 sample (`points[0]`
+  when `times[0] === 0`) — rgspice solves the pre-transient op and
+  dumps t=0 as the first sample of a `.tran` run without `uic`
+  (`Tstart` gates output only), so this is the `.op` solution (matches
+  the standalone `.op` within convergence tolerance). No t = 0 sample
+  (`uic` or `Tstart > 0`) → `???` (rgspice does not export the
+  pre-transient op for those decks). Color via
   render config `dataFlagColor` (see "Render configuration"). The layer
   is built when the result tab opens (the result exists by then — the
   labels carry their values directly; since Task 52 there are no
@@ -1028,13 +1035,17 @@ cancellation and no parallel runs in v1.
   **only from the active editable tab**;
   result tabs submit nothing. The result button of a job **focuses an
   already open result tab** instead of creating a duplicate.
-- **Read-only result viewer** (one result tab per finished job):
+- **Read-only result viewer** (one result tab per finished job; since
+  Task 56 the panel is the `<ws-result-panel>` component — section "Result
+  panel component (Task 56)"):
   `<svg>` rendered with the pure `renderSchematic(snapshot,
   svgEl, symbols, defaultConfig)` (viewport `<g>`); symbol resolution
   uses the **current** symbol map (library/session overrides apply).
   The snapshot plan is **pan/zoomable** (Task 53 follow-up, user
   request 2026-12-12; previously static — v1): `attachResultPanZoom()`
-  (`web/src/components/core/app-root/result-pan-zoom.ts`) wires the
+  (`web/src/components/core/ws-result-panel/result-pan-zoom.ts`, moved
+  from `app-root/` in Task 56; returns the handle `{detach, isDragging,
+  rightClickCancel, resetView}`) wires the
   same gesture model as `<ws-canvas>` on the result SVG — free drag
   pan with the 4 px start threshold (a press without a move stays a
   click on the hit targets), wheel zoom around the cursor (factor
@@ -1048,16 +1059,16 @@ cancellation and no parallel runs in v1.
   vis.h/worldH)`; previously the raw `viewBox`, which fit the wrong
   frame whenever the element aspect deviated from the viewBox) +
   the rect world-center to the viewBox center. **Clip-aware frame
-  (2026-12-13 bugfix, user report):** in a `.tran` panel the frozen
-  schematic svg can be taller than its clip wrapper
-  `.result-schematic-area` (after a divider drag) — then the frame
-  is the **clipped visible region** (`clippedVisibleViewBox(vb,
+  (2026-12-13 bugfix, kept as a defensive fallback):** if the
+  schematic svg is ever taller than its wrapper
+  `.result-schematic-area` (e.g. a min-height overflow state) — then
+  the frame is the **clipped visible region** (`clippedVisibleViewBox(vb,
   elementW, elementH, clipTop, clipHeight)` from the wrapper ∩ svg
   rect, top-anchored) and the rect world-center goes to the middle
   of that region instead of the middle of the hidden svg (otherwise
-  the zoom lands in the wrong area). Unclipped (`.op` panel or
-  divider not dragging the area below the svg) → the frame equals
-  the plain visible viewBox (center = viewBox center, as before).
+  the zoom lands in the wrong area). Unclipped (`.op` panel, or the
+  wrapper ≥ svg) → the frame equals the plain visible viewBox (center
+  = viewBox center, as before).
   The overlay is `[data-result-selection]`) — with the **same pure
   math** (`ws-canvas/viewport.ts`: `panDelta`/`zoomTarget`/`pinchStep`/
   `clampK`); the transform lives on the viewport `<g>`
@@ -1077,14 +1088,20 @@ cancellation and no parallel runs in v1.
   clicked nets; empty selection shows the click hint i18n `plotHint`)
   + schematic with hit layer below: net clicks toggle the curve
   `v(<net>)`, legend clicks remove it again (clicks change only the
-  display, the plan stays read-only) + warnings section. The plot
+  display, the plan stays read-only) + `[data-result-labels]`
+  (DATAFLAG labels with the **operating-point** values — t = 0 sample,
+  `???` without a t=0 dump; 2026-12-13 user request, see "Result
+  Display on the Schematic") + warnings section. The plot
   renders at the **full panel width** (Task 53 follow-up, user request
   2026-12-12 — previously a fixed 720 px with letterboxing): the
   measured element width (`plotSvg.clientWidth`, fallback `PLOT_WIDTH`
   without layout, e. g. jsdom) is passed to `renderPlot`; a
   `ResizeObserver` re-renders on width changes (absent in jsdom → the
-  fallback render stays). The tab panel
-  is built imperatively (the app root does not re-render).
+  fallback render stays). Since Task 56 all of this (width measuring,
+  `ResizeObserver`, view state, gestures) lives in the `<ws-plot>`
+  component (section "Plot component (Task 56)"). The tab panel keeps
+  the imperative build (the app root does not re-render) — now inside
+  `<ws-result-panel>`.
 - **Hover highlight + cursor rules** (Task 55, user request
   2026-12-13; whole-net + subtler in the same-day follow-up):
   hovering **any target of a net highlights the whole net** (follow-up
@@ -1126,7 +1143,9 @@ cancellation and no parallel runs in v1.
    the rect (see "Canvas component (Task 45)" → Viewport).
 - **Draggable plot/schematic divider** (Task 55, user request
   2026-12-13; same-day follow-up: single margin-like drag area +
-  working drag): the `.tran` panel separates the plot and the schematic
+  working drag; Task 56: lives in `<ws-result-panel>` — the drag logic
+  moved verbatim, section "Result panel component (Task 56)"): the
+  `.tran` panel separates the plot and the schematic
   with a draggable divider (`[data-result-divider]`,
   `role="separator"`, cursor `row-resize`, pointer capture). Dragging
   vertically resizes the plot section — the plot re-renders with the
@@ -1146,25 +1165,21 @@ cancellation and no parallel runs in v1.
    in a **clip wrapper** `.result-schematic-area` (`flex: 1 1 0`,
    `min-height: 240px`, `overflow: hidden`) that fills the remaining
    height, and the panel scrolls (`overflow: auto`) when the minimums
-   no longer fit. **No rescale (2026-12-13 user request):** the plan
-   keeps the same scale at ANY divider position — dragging the divider
-   down never zooms the schematic out: the plan stays top-anchored and
-   its lower part is pushed out of the viewport (clipped by the
-   wrapper — no scrollable content growth). Mechanism: on the first
-   divider drag with a real layout (jsdom has none) the schematic
-   height freezes (inline `flex: none` + `height: <measured px>`); the
-   wrapper keeps filling the remaining space and simply clips the
-   taller svg. Dragging up reveals empty space below the plan (no
-   zoom-in). The initial framing stays as before (the freeze captures
-   the height the plan already renders at). **Freeze order (2026-12-13
-   bugfix, user report):** the current height is measured **before**
-   the freeze styles are applied — setting `flex: none` first drops
-   the flex-stretch sizing and the svg jumps to its intrinsic
-   aspect-ratio height (no CSS height pin → width × viewBox aspect,
-   e.g. 782 px wide → ~1198 px tall), so the subsequent `clientHeight`
-   read (which forces a relayout) would freeze that inflated height
-   and the plan would visibly enlarge on the first drag (the rect
-   zoom in that state targeted the wrong area, too). The `.op` panel
+   no longer fit. **The plan height follows the divider (2026-12-13
+   user report, superseding the earlier freeze/no-rescale rule):** the
+   schematic svg keeps its CSS sizing (`flex: 1 1 0`, `min-height:
+   240px`) and the drag applies **no inline styles** to it — dragging
+   the divider down shrinks the plan, dragging up enlarges it; the
+   plan rescales via `preserveAspectRatio="xMidYMid meet"` (letter-
+   boxed, like any canvas resize). No clipping mid-drag, no empty
+   band below the plan. (The former rule froze the schematic height
+   on the first real-layout drag — inline `flex: none` + measured px —
+   which pushed the plan out of the viewport when dragging down and
+   left an empty band when dragging up; that freeze is removed.) The
+   clip wrapper `.result-schematic-area` stays: it fills the remaining
+   height, its `overflow: hidden` only matters when the 240 px
+   minimums no longer fit (the panel scrolls then), and the clip-aware
+   rect-zoom frame remains as a defensive fallback. The `.op` panel
    has no divider. No i18n keys (no text).
 - **Plot zoom/pan/units** (2026-12-13, user request: "the user should
    have every possibility to zoom into the graph"); gesture-model
@@ -1189,8 +1204,9 @@ cancellation and no parallel runs in v1.
    `1.5 ms`; `V`/`A` from the curve names); a dashed horizontal
    **0 V line** is drawn across the full plot width whenever 0 lies
    in the visible y range — full rules in "Behavior of
-   `<app-root>`" → "Plot in the result tab"; wiring: `plot-gestures.ts`
-   (mirrors `result-pan-zoom.ts`).
+   `<app-root>`" → "Plot in the result tab"; wiring: `ws-plot/
+   plot-gestures.ts` (mirrors `ws-result-panel/result-pan-zoom.ts`;
+   both moved with their components in Task 56).
 - **Error dialog** (`<ws-dialog>`, `[data-sim-error-dialog]`, title
   i18n `taskErrorTitle`, de „Simulations-Fehler" / en „Simulation
   error"): two contents — **run errors** (a job finished `error`): the
@@ -1479,6 +1495,97 @@ collect analogously (`errors: string[]`). Rules:
   instance in AST order). **Resolvable** symbols **without pins**
   are skipped without a component line.
 
+### Simulation Command Dialog (Task 58): context menu „Edit" + dialog
+User request 2026-12-13: right-clicking a SPICE directive in the main
+plan adds an **Edit** entry to the context menu; selecting it opens the
+dialog „Edit Simulation Command" (model:
+`docs/spec/ltspice_edit_simulation_command_dokumentation.md`) —
+initially with only the tabs `Transient` (`.tran`) and `DC op pnt`
+(`.op`); `.ac`/`.dc`/`.noise`/`.tf` are out of scope (the tab list is
+built so adding them later is trivial).
+
+- **Directive marking (`render.ts`, `ascTextEl`)**: every `is_command`
+  TEXT gets `data-directive="1"` + `data-directive-index="<n>"` (index
+  in `ast.texts`) — pure data channel, like `data-sel` (no JSON
+  contract change). Free text (`;`/no prefix) and other elements carry
+  neither attribute.
+- **`<ws-canvas>`**: new prop `directiveContextItems?:
+  (directiveIndex: number) => ContextMenuItem[]` (plain data channel,
+  no `@Watch` — the consumer decides **per directive**; no logic or
+  texts in the component). `contextmenu` hit test:
+  `closest('[data-directive]')` → on a hit the menu opens with
+  `contextItems` **plus** the callback's entries (merged); on a miss
+  the unchanged menu. On a directive hit `<ws-canvas>` re-fires the
+  `context-select` from its host with `{ id, directiveIndex }` (the
+  original menu event is stopped there — the menu itself only knows
+  the id). The drag-cancel skip (`rightClickCanceled`) runs before the
+  hit test and is unchanged.
+- **`<app-root>`**: listens for `context-select` on `<ws-canvas>`.
+  `directiveContextItems` callback: the directive's **first token**
+  (leading `!` stripped, `;` comment stripped like the netlist
+  generator, case-insensitive) `.tran`/`.op` → entry
+  `{ id: 'edit-directive' }` (label „Bearbeiten…"/„Edit…", i18n
+  `ctxEditDirective`), otherwise an **empty** array (`.lib`, `.param`,
+  … → only „Zoom to fit view"). `edit-directive` → the dialog opens
+  with the TEXT at `directiveIndex`.
+- **Dialog** (`<ws-dialog class="simcmd-overlay" data-sim-cmd>`;
+  Escape chain: **topmost** — above Fehler → Export → Bibliothek →
+  Settings → Info; backdrop click does not close; ✕/Cancel/Escape
+  discard without changes):
+  - **Tab bar**: `Transient` + `DC op pnt`.
+  - **Constant size across tabs** (user request 2026-12-13): the card
+    must not resize when switching tabs. Both tab pages sit in one grid
+    cell (`.simcmd-pages`, `display: grid`, each page `grid-area: 1/1`),
+    so the page area always keeps the height of the tallest page (the
+    Transient page); the inactive page stays in the layout but is hidden
+    with `visibility: hidden` (CSS override of the `hidden` attribute's
+    `display: none` — the attribute itself stays, `visibility: hidden`
+    also removes it from the a11y tree and blocks pointer events).
+  - **Transient tab** (spec 2.1): fields `Stop time` (`Tstop`,
+    required), `Time to start saving data` (`Tstart`), `Maximum
+    Timestep` (`Tmaxstep`); checkboxes `startup`, `steady`,
+    `nodiscard` (only enabled while `steady` is checked — unchecking
+    `steady` clears `nodiscard`), `step`, `uic`; short description
+    (i18n de/en).
+  - **`DC op pnt` tab** (spec 2.6): no fields, description text only.
+  - **Lower area**: static syntax line (`.tran <Tprint> <Tstop>
+    [<Tstart> [<Tmaxstep>]] [<option> [<option>] ...]` / `.op`) +
+    **editable text field** with the generated directive + `OK`/
+    `Cancel` buttons (`ws-button`).
+- **Field ↔ text field (last change wins)**:
+  - a **field change** (input/change) regenerates the text field from
+    the fields and clears the invalid state;
+  - a **text field change** validates live: parse fails → class
+    `.sim-cmd-invalid` (red, theme color) + `OK` disabled. On leaving
+    (blur/tab switch) a **valid** text field is parsed and fills the
+    fields (parsed kind ≠ current tab → tab switch); a parse error on
+    leaving keeps the fields untouched and the text field red (no
+    silent reset). Changing a control above heals the invalid state
+    (regeneration).
+- **`.tran` generation** (LTspice convention, `Tprint = 0` fixed):
+  `.tran 0 <Tstop> [<Tstart> [<Tmaxstep>]] [<options> …]` — trailing
+  empty fields are omitted; `Tstart` is written as `0` when `Tmaxstep`
+  is set but `Tstart` is empty (positional necessity); options in
+  fixed order (`startup steady nodiscard step uic`), `nodiscard` only
+  with `steady`.
+- **Parsing/pre-fill** (`parseSimCommand`, case-insensitive, comment
+  stripping like the netlist generator): `.tran` → Transient tab
+  (unknown/empty values → empty field), `.op` → DC op pnt. The dialog
+  only opens for `.tran`/`.op` (first token), so parsing there always
+  yields a kind.
+- **Validation (minimal)**: `Tstop` missing/invalid → inline error
+  (i18n `simCmdErrTstop`), the dialog stays open, `OK` disabled;
+  `.op` is always valid. No further checks (e. g. `Tstart > Tstop`).
+- **OK**: the current text field content is written **in place** into
+  the AST — `texts[directiveIndex].text = '!' + <text field>` (the `!`
+  prefix is re-added; `x`/`y`/`align`/`size`/`is_command` stay) — and
+  the plan re-renders (`refreshSchematic()`); the netlist generator
+  runs over the updated AST at the next simulation run.
+- **Pure logic** (`web/src/sim/sim-command.ts`, no browser globals —
+  same rule as `netlist.ts`): `parseSimCommand(text)`,
+  `formatSimCommand(state)`, `isValidTstop(value)`,
+  `SIM_COMMAND_SYNTAX` (the syntax lines).
+
 ### Hierarchy (Block Symbols) (`web/src/sim/block-extract.ts`, pure core)
 Block symbols (asy `SpiceLine` parameter-only, see "Netlist-Generator")
 reference subcircuits whose bodies are **not** in the `.asy`,
@@ -1557,13 +1664,15 @@ web/
 ├── webspice-symbols/                   # local import source (untracked, gitignored; see "User Symbol Library (Web)")
 └── src/
     ├── wasm.ts                         # lazy WASM loader (once, cached; Task 33: + `simulateOp()`; Task 40: + `simulateOpCollect()`; Task 50: run path = `simulateOpProgress(netlist, onProgress?)` with worker progress messages, single-string errors)
-    ├── i18n.ts                         # Task 31: i18n (de/en) — translation table, `resolveLanguage()`/`setLanguage()`, locale mapping, plural helper, `{key}` formatter
+    ├── i18n.ts                         # Task 31: i18n (de/en) — translation table, `resolveLanguage()`/`setLanguage()`, locale mapping, plural helper, `{key}` formatter; 2026-12-13: selection status keys (`selectionOne`/`selectionMany`); Task 58: simulation command dialog keys (`ctxEditDirective`, `simCmd*`)
     ├── build-info.ts                   # Task 54 (generated by `build-info.cjs`, committed): `BUILD_VERSION`, `BUILD_TIME` — splash version line
     ├── types/ast.ts                    # TS interfaces = JSON contract (section "WASM / Web-Export")
     ├── types/sim.ts                    # Task 33: TS interfaces `SimulationResult`/`Waveform` = JSON contract (section "Simulation (Task 33)"; Task 47: + `times`; Task 50: + `SimProgress` worker-protocol type; Task 52: + `SimJob`/`SimJobStatus` job types — section "Asynchrone Simulations-Aufträge (Task 52)")
     ├── sim/
     │   ├── netlist.ts                  # Task 33: PURE netlist generator (AST + symbols → SPICE netlist; rules see "Simulation (Task 33)" → "Netlist-Generator"; shared net machine `netsFromAst`/`emitComponentLines`; Task 47: `.tran` pass-through + `hasTranDirective()`)
     │   ├── netlist.spec.ts             # Task 33: unit tests (connectivity, net naming, SpiceLine/`?`, `.op` synthesis, error cases; Task 34: SpiceLine synthesis; Task 47: `.tran` pass-through, `hasTranDirective`)
+    │   ├── sim-command.ts              # Task 58: PURE `.tran`/`.op` command logic (`parseSimCommand`, `formatSimCommand`, `isValidTstop`, `SIM_COMMAND_SYNTAX`; see "Simulation Command Dialog (Task 58)")
+    │   ├── sim-command.spec.ts         # Task 58: unit tests (parse full/partial/empty `.tran`, `.op`, case, comments, unknown → null; format omission/option order/`nodiscard`↔`steady`; round trip)
     │   ├── plot.ts                     # Task 47: PURE SVG waveform plot (SimulationResult → axes/grid/polylines/legend; 2026-12-13: + `PlotView` zoom, time rebase + `pickTimeUnit`, y-unit scaling (`pickValueUnit`, `yUnitScale`), visible-range ticks, polyline clipping, grid clipped to the full data range, `plotPixelToData`, unit suffixes on the tick texts; render values from render-config.json; see "Behavior of `<app-root>`" → "Plot in the result tab")
     │   ├── plot.spec.ts                # Task 47: unit tests (nice ticks, degenerate ranges, polyline colors, legend, empty result; 2026-12-13: zoom view, rebase/units, y-unit scaling, pixel mapping, clipped chunks → one polyline per chunk, grid clip)
     │   ├── block-extract.ts            # Bugfix 2026-12-05: block symbol extraction (PURE; schematic → `.subckt` text; see "Hierarchy (Block Symbols)")
@@ -1583,16 +1692,13 @@ web/
     │   └── export.spec.ts              # Task 36: unit tests (categories, model mapping)
     ├── render/
     │   ├── render-config.json          # LTspice theme/toggles (JSON, Task 10; default config for render.ts; Task 47: + plot keys)
-    │   ├── render.ts                   # PURE: AST → SVG DOM (Task 27: + `renderSymbolPreview()`)
+    │   ├── render.ts                   # PURE: AST → SVG DOM (Task 27: + `renderSymbolPreview()`); 2026-12-13: selection markers `data-sel`/`data-sel-label` on symbols + `.asc` TEXTs (object selection); Task 58: `data-directive`/`data-directive-index` on `is_command` TEXTs (directive context menu)
     │   └── render.spec.ts              # jsdom unit tests (incl. `renderSymbolPreview`, Task 27)
     └── components/core/
-        ├── app-root/                   # Task 46: application root `<app-root>` (section "Behavior of `<app-root>`") — orchestrates ws-toolbar + ws-canvas + ws-dialog instances + status bar; engine (ensureWasm/simulateOpProgress, Task 50), state, i18n, splash/wizard
-        │   ├── app-root.tsx           # <app-root> (renamed from <schematic-viewer>, Task 46): Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar via `<ws-toolbar>` (Task 44) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel; drawing area (SVG host, pan/zoom) via `<ws-canvas>` (Task 45); Task 52: tab bar (editable main tab + read-only result tabs) + `<ws-taskbar>` wiring (job submission, progress, result buttons) + error dialog (simulation dialog + plot pane removed)
-        │   ├── app-root.css
-        │   ├── result-pan-zoom.ts     # Task 53 follow-up: pan/zoom gestures (drag/wheel/pinch) for the result-tab schematic SVG — same model + pure math as `<ws-canvas>` (`ws-canvas/viewport.ts`), 4 px click threshold; 2026-12-13: middle-drag rect zoom (raw rect, centered contain-fit release), Space-pan removed; 2026-12-13 bugfix: rect-zoom frame = clipped visible region (wrapper ∩ svg, `clippedVisibleViewBox`) when the svg is clipped by `.result-schematic-area`
-        │   ├── plot-gestures.ts       # 2026-12-13: `.tran` plot gestures — left-drag pan + middle-drag rect zoom (raw rect, centered "cover" release, right-click cancel) + wheel zoom (uniform factor; plot region: zoom-out unbounded, y free; axis-region strips) + two-finger pinch (same uniform model) + double-click reset; Space-pan removed (attach/detach, mirrors `result-pan-zoom.ts`; pure math in `sim/plot.ts`; see "Plot in the result tab" → "Plot zoom/pan/units")
-        │   ├── plot-gestures.spec.ts  # 2026-12-13: unit tests (raw-rect zoom + centered release, uniform-factor wheel with unbounded zoom-out, y-free plot region, right-click cancel, axis-region wheel, 4 px threshold, legend-entry guard, reset, detach)
-        │   └── app-root.spec.ts       # spec tests: Start Experience: splash + wizard + no-file (Task 25, supersedes 23/20), menu + settings (Task 22), library window + merge + archive (Task 27), simulation menu + jobs/task bar/result tabs/errors (Task 52, replaces the Task 33 simulation-dialog tests); button queries match `button` and `ws-button` (Task 42); pan/zoom/pinch/plan-grid tests moved to `ws-canvas.spec.ts` (Task 45)
+        ├── app-root/                   # Task 46: application root `<app-root>` (section "Behavior of `<app-root>`") — orchestrates ws-toolbar + ws-canvas + ws-dialog instances + status bar; engine (ensureWasm/simulateOpProgress, Task 50), state, i18n, splash/wizard; Task 56: composition + state bridge only (tab bar → `<ws-tab-bar>`, plot → `<ws-plot>`, result panels → `<ws-result-panel>`)
+        │   ├── app-root.tsx           # <app-root> (renamed from <schematic-viewer>, Task 46): Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar via `<ws-toolbar>` (Task 44) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel; drawing area (SVG host, pan/zoom) via `<ws-canvas>` (Task 45); Task 52: tab bar + `<ws-taskbar>` wiring (job submission, progress, result buttons) + error dialog (simulation dialog + plot pane removed); Task 56: no imperative markup building left — tab-bar prop sync, result panels as `<ws-result-panel>` hosts; 2026-12-13: object selection — the status bar gains a center span fed by `canvas-selection` (i18n selection texts); Task 58: simulation command dialog — `context-select` listener on `<ws-canvas>`, „Edit" entry for `.tran`/`.op` directives, „Edit Simulation Command" dialog (topmost of the Escape chain)
+        │   ├── app-root.css           # viewer styles; Task 56: tab styles moved to `ws-tab-bar.css`, plot/divider/result-content styles moved to `ws-plot.css`/`ws-result-panel.css` (host rules — `.result-panel`, `[data-result-panels]` — stay here)
+        │   └── app-root.spec.ts       # spec tests: Start Experience: splash + wizard + no-file (Task 25, supersedes 23/20), menu + settings (Task 22), library window + merge + archive (Task 27), simulation menu + jobs/task bar/result tabs/errors (Task 52, replaces the Task 33 simulation-dialog tests); button queries match `button` and `ws-button` (Task 42); pan/zoom/pinch/plan-grid tests moved to `ws-canvas.spec.ts` (Task 45); Task 56: tab-bar queries route through the `<ws-tab-bar>` shadow root, result-panel content queries through `panel.shadowRoot` (hosts keep `data-tab-bar`/`data-result-panel`/`data-job-id`)
         ├── ws-button/                  # Task 42: reusable button component (section "Button component (Task 42)")
         │   ├── ws-button.tsx          # <ws-button>: shadow-DOM button — variants primary/secondary, label via slot, props disabled/buttonTitle/type, focusButton() forwarding, programmatic-click guard while disabled
         │   ├── ws-button.css          # base + variant styles (deduplicated from the viewer CSS)
@@ -1606,15 +1712,35 @@ web/
         │   ├── ws-toolbar.css         # menu bar styles (moved from the viewer CSS)
         │   └── ws-toolbar.spec.ts     # unit tests (open/toggle, outside click, Escape gate, menu-action payload, separator, disabled item)
         ├── ws-canvas/                 # Task 45: reusable canvas component (section "Canvas component (Task 45)")
-        │   ├── ws-canvas.tsx          # <ws-canvas>: shadow-DOM SVG host + pan/zoom viewport + plan grid + middle-drag rect zoom (2026-12-13 follow-up, raw rect + centered contain-fit release, right-click cancel) — props ast/renderConfig/symbols (symbols = data channel, no @Watch), @Method() requestRender/zoomIn/zoomOut/resetView/fitView/getViewportElement, events canvas-zoom/canvas-pan-end
-        │   ├── ws-canvas.css          # :host + svg/panning/rect-drag styles (moved from the viewer CSS)
+        │   ├── ws-canvas.tsx          # <ws-canvas>: shadow-DOM SVG host + pan/zoom viewport + plan grid + middle-drag rect zoom (2026-12-13 follow-up, raw rect + centered contain-fit release, right-click cancel) + right-click context menu (2026-12-13 user request, prop contextItems, zoom-fit → fitView; Task 58: prop directiveContextItems callback + `[data-directive]` hit test, enriched `context-select` re-fire) + object selection (2026-12-13 user request: click/Ctrl+click selects `[data-sel]` elements — geometric bbox hit-testing + world-space union dashed rect inside the viewport `<g>`, event `canvas-selection`) — props ast/renderConfig/symbols/contextItems/directiveContextItems (symbols/contextItems/directiveContextItems = data channels, no @Watch), @Method() requestRender/zoomIn/zoomOut/resetView/fitView/getViewportElement, events canvas-zoom/canvas-pan-end/canvas-selection/context-select ({id, directiveIndex?})
+        │   ├── ws-canvas.css          # :host + svg/panning/rect-drag styles (moved from the viewer CSS) + `sel-glow` (selection glow, 2026-12-13)
         │   ├── viewport.ts            # PURE: pan/zoom viewport math (Task 17, + pinchStep Task 21, + gridRect 2026-11-29, + visibleViewBox Task 30, + clippedVisibleViewBox 2026-12-13 bugfix: clip-wrapper-aware rect-zoom frame) — moved here from schematic-viewer/ (Task 45)
         │   ├── viewport.spec.ts       # unit tests: pan delta, zoom anchor, fit (Task 17), pinchStep (Task 21), gridRect (user request 2026-11-29), visibleViewBox (Task 30)
-        │   ├── ws-canvas.spec.ts      # unit tests: host rendering via `ast` prop, transform preserved on requestRender, zoom clamping, free pan, pinch, middle-drag rect zoom (raw rect, centered release, cancel), plan grid, events (Task 45)
+        │   ├── ws-canvas.spec.ts      # unit tests: host rendering via `ast` prop, transform preserved on requestRender, zoom clamping, free pan, pinch, middle-drag rect zoom (raw rect, centered release, cancel), plan grid, context menu (open/zoom-fit/drag-cancel suppression, 2026-12-13; Task 58: directive hit → merged directive items + enriched re-fire), object selection (click/Ctrl+click/clear/glow, 2026-12-13), rubber-band selection (Ctrl+drag, additive glow, 2026-12-13), events (Task 45)
         ├── ws-taskbar/                 # Task 52: task bar component (section "Asynchrone Simulations-Aufträge (Task 52)" → "Task bar")
         │   ├── ws-taskbar.tsx         # <ws-taskbar>: shadow-DOM task bar (docked in the status bar, left half — Task 53 follow-up) — props jobs/activeText/timerText/progress/pctText, event taskbar-action ({jobId, action}); drop-up job list (icon toggle, overlay above the bar; label + analysis text), progress bar (indeterminate/determinate + percent), result buttons in the rows only (Task 54)
         │   ├── ws-taskbar.css         # task bar + list styles (in-flow host, list = absolute overlay above the bar)
         │   └── ws-taskbar.spec.ts     # unit tests (bar text/progress states, list toggle, row rendering, taskbar-action payload, result buttons)
+        ├── ws-tab-bar/                 # Task 56: reusable tab bar component (section "Tab bar component (Task 56)")
+        │   ├── ws-tab-bar.tsx         # <ws-tab-bar>: shadow-DOM tab bar — declarative (like `<ws-taskbar>`): props mainLabel/tabs ({id,label}[])/activeTab/closeLabel, events tab-activate/tab-close ({id}); the app root keeps the tab state and syncs the props imperatively
+        │   ├── ws-tab-bar.css         # tab bar styles (moved unchanged from app-root.css)
+        │   └── ws-tab-bar.spec.ts     # unit tests (main + result tabs from props, active class, event payloads, ✕ label, label sync on language change)
+        ├── ws-plot/                    # Task 56: reusable plot host component (section "Plot component (Task 56)")
+        │   ├── ws-plot.tsx            # <ws-plot>: shadow-DOM `.tran` plot host (`<svg data-result-plot class="result-plot">`) — ws-canvas pattern: props result (@Watch → render)/renderConfig/emptyText/height (@Watch)/contextItems, @Method requestRender/resetView, event plot-legend-click ({curve}); owns the plot view state (PlotView | null) + ResizeObserver + its own `<ws-context-menu>` (zoom-fit)
+        │   ├── ws-plot.css            # plot host + cursor styles (`.result-plot` rules moved from app-root.css)
+        │   ├── plot-gestures.ts       # 2026-12-13: `.tran` plot gestures — left-drag pan + middle-drag rect zoom (raw rect, centered "cover" release, right-click cancel) + wheel zoom (uniform factor; plot region: zoom-out unbounded, y free; axis-region strips) + two-finger pinch (same uniform model) + double-click reset; Space-pan removed; Task 56: moved here from app-root/, attach returns the handle `{detach, isDragging, rightClickCancel}` (one-shot flag: a right-button press during a running drag cancels it and suppresses the context menu — Task 57 interplay); pure math stays in `sim/plot.ts` (see "Plot in the result tab" → "Plot zoom/pan/units")
+        │   ├── plot-gestures.spec.ts  # 2026-12-13: unit tests (raw-rect zoom + centered release, uniform-factor wheel with unbounded zoom-out, y-free plot region, right-click cancel, axis-region wheel, 4 px threshold, legend-entry guard, reset, detach); Task 56: handle contract (`detach`/`isDragging`/`rightClickCancel`)
+        │   └── ws-plot.spec.ts        # Task 56: unit tests (render via `result` prop, `height`/`emptyText`, view persists across result changes, legend-click event, context menu open/zoom-fit, right-click-during-drag suppresses the menu)
+        ├── ws-result-panel/            # Task 56: reusable result tab panel component (section "Result panel component (Task 56)")
+        │   ├── ws-result-panel.tsx    # <ws-result-panel>: shadow-DOM result panel — the whole `buildResultPanel` content, imperatively built (no declarative restructure): `.tran` = `<ws-plot>` + `[data-result-divider]` (drag clamps) + `.result-schematic-area` with the schematic + DATAFLAG labels (t=0/operating-point values); `.op` = schematic + DATAFLAG labels + hit targets + hover hint + OP report + warnings; props job/symbols/renderConfig + resolved texts; owns the net selection; hosts its own `<ws-context-menu>` for the schematic (zoom-fit)
+        │   ├── ws-result-panel.css    # panel content styles (divider/hit/labels/hint/report/warnings moved from app-root.css; the `.result-panel` host rule stays in app-root.css)
+        │   ├── result-pan-zoom.ts     # Task 53 follow-up: pan/zoom gestures (drag/wheel/pinch) for the result-tab schematic SVG — same model + pure math as `<ws-canvas>` (`ws-canvas/viewport.ts`), 4 px click threshold; 2026-12-13: middle-drag rect zoom (raw rect, centered contain-fit release), Space-pan removed; 2026-12-13 bugfix: rect-zoom frame = clipped visible region (wrapper ∩ svg, `clippedVisibleViewBox`); Task 56: moved here from app-root/, attach returns the handle `{detach, isDragging, rightClickCancel, resetView}` (reset = initial view k=1/tx=0/ty=0)
+        │   ├── result-pan-zoom.spec.ts # unit tests (pan/wheel/pinch, rect zoom + clip-aware fit, detach); Task 56: handle contract (`detach`/`isDragging`/`rightClickCancel`/`resetView`)
+        │   └── ws-result-panel.spec.ts # Task 56: unit tests (.tran/.op structure + child order, net-click toggle re-renders the plot, legend-click removes, divider clamps, hover whole-net highlight, schematic context menu zoom-fit, right-click-during-drag suppresses the menu)
+        └── ws-context-menu/            # Task 56: reusable context menu component (section "Context menu component (Task 56)")
+            ├── ws-context-menu.tsx    # <ws-context-menu>: shadow-DOM generic right-click menu — @Method openAt(x, y, items {id,label}[])/close(), event context-select ({id}); fixed position with viewport clamp; closes on select/outside pointerdown (outside check via composedPath()[0] — retargeting-safe, 2026-12-13 bugfix)/Escape; no hardcoded text (the consumer supplies the items and decides when to open)
+            ├── ws-context-menu.css    # menu styles (dark theme, consistent with the app)
+            └── ws-context-menu.spec.ts # unit tests (openAt renders items + position, selection event + close, outside click, retargeting regression — composedPath()[0] keeps an item click open, Escape, close(), viewport clamp)
 ```
 
 ### Button component (Task 42): `<ws-button>`
@@ -1858,6 +1984,83 @@ SVG; only the host reference moves from viewer to canvas.
   `canvas-zoom`; the fit basis is the **visible** viewBox (the grid
   already uses the same `visibleViewBox`; `fitView()` keeps the
   configured viewBox).
+- **Context menu** (2026-12-13 user request — the main plan joins the
+  result views, docs „Context menu component (Task 56)"):
+  **Prop** `contextItems?: ContextMenuItem[]` (plain data channel, no
+  `@Watch` — the consumer sets it once, like `symbols`); the component
+  hosts its own imperative `<ws-context-menu>` (created in
+  `componentDidLoad` into the shadow root, plot pattern — no declarative
+  host). `contextmenu` on the shadow svg → `preventDefault`, skipped
+  while a right-button press just canceled a running drag (one-shot
+  flag, set in the existing button-2 drag-cancel branch, mirrored from
+  `result-pan-zoom.ts` / `<ws-result-panel>`); otherwise
+  `openAt(ev.clientX, ev.clientY, contextItems)`. Selecting `zoom-fit` →
+  `fitView()` (content fit — analogous to „An Fenster anpassen"; the
+  user wording „Zoom to fit view" asks for fitting all content, not the
+  k=1 reset) + `close()`. The menu host is removed in
+  `componentWillUnmount`. **Directive entries** (Task 58, docs „Simulation
+  Command Dialog (Task 58)"): prop `directiveContextItems?:
+  (directiveIndex: number) => ContextMenuItem[]` (plain data channel);
+  `contextmenu` hit test `closest('[data-directive]')` — on a hit the
+  menu opens with `contextItems` + the callback entries (the consumer
+  decides per directive), and the `context-select` is re-fired from the
+  host with `{ id, directiveIndex }` (the original event is stopped);
+  on a miss everything stays as before.
+- **Object selection** (2026-12-13 user request): a left click on a circuit
+  symbol or an `.asc`-TEXT directive selects it — scope: resolved `.asy`
+  symbols, fallback boxes and `.asc` texts only (wires/flags/graphics stay
+  unselectable). `renderSchematic()` marks the selectable elements with
+  `data-sel="symbol"`/`data-sel="text"` + `data-sel-label` (symbol:
+  `InstName`; text: the displayed text) — a pure data channel, no
+  contract change. Click semantics (only when the pointer never armed a
+  pan — a plain click stays a click, Task 48 threshold): hit-testing is
+  **geometric**, not paint-based — the click point (converted to world
+  coordinates) is tested against the world-space bounding box of every
+  `[data-sel]` element and the **smallest-area** containing box wins, so
+  the entire rectangle around a symbol is clickable (not only its thin
+  strokes). Click → the selection is that element; **Ctrl+click** →
+  toggles membership (multi-select); a click outside every selectable
+  box → clears the selection. Visual feedback: every selected element
+  carries the class `sel-glow` (CSS `drop-shadow` glow, four warm
+  layers — pale core → orange halo, `ws-canvas.css`) — the glow is
+  the **only** visual selection feedback (user decision 2026-12-13:
+  the former white dashed union rect `[data-canvas-sel-rect]` was
+  removed). The hit test uses world-space boxes computed from
+  `getBoundingClientRect()` (client px) mapped back through
+  `clientToViewBox()` and the viewport transform (`world = (root − t)/k`)
+  — **not** `getBBox()`, whose local box excludes the element's own
+  `transform` (that bug placed the rect near the origin); boxes without
+  a usable, non-degenerate box (e.g. jsdom/mock-doc) are skipped. Any
+  selection change fires
+  `canvas-selection` (`detail: { labels: string[] }`, bubbles, composed);
+  a re-render clears the selection (the elements are gone) and fires the
+  event with an empty list — **exception**: after a symbol-drag commit
+  `<ws-canvas>` restores the selection by `data-sym-index` (section
+  „Symbol drag (Task 59)", follow-up 2026-12-13). The consumer
+  (`<app-root>`) shows the
+  selection in the status-bar center (i18n `selectionOne`/`selectionMany`:
+  „Ausgewählt: R27"/„Selected: R27", „Ausgewählt: n Objekte"/„Selected: n
+  items").
+- **Rubber-band selection** (user request 2026-12-13, revised the same
+  day): **Ctrl/Cmd + left press + drag** draws a selection rectangle
+  instead of panning — it also **wins over the symbol drag** on an
+  already selected symbol (user decision 2026-12-13). The drag overlay
+  is the same dashed `[data-canvas-selection]` rect as the rect zoom
+  (raw rect, press corner → pointer, arms at the 4 px threshold,
+  `rect-drag` crosshair from the first ≥ 1 px move). **Live feedback
+  while dragging (additive, user decision 2026-12-13)**: the glow set
+  is the **union** of the current selection and every `[data-sel]`
+  element whose world-space bbox **intersects** the rectangle (touching
+  counts — not only full containment); the intersected elements carry
+  the real selection glow `sel-glow` right away, elements leaving the
+  rect lose it again — updated on every move. On release: the
+  selection becomes that union (`setSelection` — `canvas-selection`
+  follows the existing contract; no event when the union equals the
+  current selection). Elements without a usable box (jsdom) are
+  skipped. A Ctrl/Cmd press+release below the threshold stays the
+  Ctrl+click toggle; a right-button press or pointercancel removes the
+  overlay and the preview glow (the existing selection keeps its
+  glow). Touch is unaffected (no Ctrl on touch; pinch/pan unchanged).
 - **Public methods** — all `@Method() async` (Stencil only proxies
   *decorated* members onto the host element, in the lazy build and in the
   spec-test env alike; plain class methods would be invisible to consumers
@@ -1875,8 +2078,10 @@ SVG; only the host reference moves from viewer to canvas.
   read-only result tabs — the method stays (public API, tested) but
   has no consumer anymore.
 - **Events** (bubbles, composed): `canvas-zoom` (`detail: { k }`, fired on
-  every effective `k` change) and `canvas-pan-end` (fired when a pan
-  gesture completes — all pointers up). `canvas-click` omitted in v1
+  every effective `k` change), `canvas-pan-end` (fired when a pan
+  gesture completes — all pointers up) and `canvas-selection`
+  (`detail: { labels: string[] }`, object selection — fired on every
+  selection change, empty list = cleared). `canvas-click` omitted in v1
   (no consumer yet).
 - **Plan grid + resize (moved with the component)**: `<pattern id="plan-grid">`
   + `<rect class="plan-grid">` as the FIRST children of the viewport `<g>`
@@ -1907,6 +2112,300 @@ SVG; only the host reference moves from viewer to canvas.
   the hook for future status feedback.
 - The component holds no schematic/model data (the viewer keeps the AST and
   passes it via props) and no i18n. Used by `<app-root>` only.
+
+### Symbol drag (Task 59): moving selected symbols, wires follow
+User request 2026-12-13: symbols in the editable view (main plan canvas)
+can be dragged **when selected**; the wires must follow and stay
+connected. User decisions (question, 2026-12-13): wire behaviour
+„endpoints follow + chained" (only wire ends attached to a dragged
+symbol's pin move; connectivity in this model is pure endpoint
+coincidence — wire end ↔ wire end / pin — so all existing connections
+stay intact); interaction „only selected symbols, free move" (no grid
+snap; drag on empty/unselected space stays the existing pan).
+**Follow-up 2026-12-13 (user)**: (1) dragged wires run **orthogonally
+only** — an attached wire is rerouted with one elbow („umbiegen mit
+Knick", LTspice-style) instead of becoming a diagonal straight line;
+this applies **only to drag rerouting** (existing `.asc` wires keep
+their geometry, diagonal ones included); (2) the **selection survives
+the drag commit** (mouse-up) — the dragged symbols stay selected.
+
+- **Wire model extension** (`web/src/types/ast.ts`): `Wire` gains the
+  **optional** `via?: Array<{ x; y }>` — elbow points between the two
+  ends; the wire path is `(x1,y1) → via[0..n] → (x2,y2)`. This is a
+  **web-side-only extension**: the Rust parser never emits `via`
+  (parser output/JSON contract from WASM unchanged), and connectivity,
+  junctions and the netlist keep using the two **ends** only — elbows
+  never create or break connections.
+- **Pure logic** (`web/src/edit/symbol-move.ts`, no browser globals —
+  same rule as `netlist.ts`/`sim-command.ts`):
+  - `attachedWireEnds(ast, symbols, symbolIndices)`: every wire end
+    within `PIN_TOLERANCE` (LE, exported from `render.ts`) of any pin
+    world position (`toWorld`, resolved `.asy` only — unresolved symbols
+    have no pins) of a listed symbol; unresolved symbols contribute
+    nothing.
+  - `rerouteWirePoints(points, movedEnd, dx, dy)`: the orthogonal
+    rerouting — the moved end goes to `end + (dx,dy)`, the other end
+    stays; the segment at the moved end **keeps the wire's original
+    axis** (horizontal original → path `P → (F.x, P.y) → F`, vertical
+    original → `P → (P.x, F.y) → F`; a diagonal original takes the
+    larger-extent axis); if the moved and the fixed end align (equal x
+    or y) the wire is straight again (no elbow). One elbow at most.
+  - `moveSymbolsWithWires(ast, symbols, symbolIndices, dx, dy)`: moves
+    the listed symbols (`x`/`y` += delta); a wire with **one** attached
+    end is rerouted orthogonally (above — an existing `via` is rebuilt
+    as the new L-path); a wire with **both** ends attached translates
+    rigidly (all points, `via` included — shape unchanged). Attachment
+    is computed **before** the move; mutates the AST in place and
+    returns the affected wire indices.
+- **DOM data channel (`render.ts`)**: every wire renders as one
+  `<polyline points="x1,y1 via… x2,y2">` (replacing the `<line>`;
+  straight wires simply carry two points) carrying
+  `data-wire-index="<n>"` (index in `ast.wires`); symbol `<g>`s
+  (resolved **and** fallback) carry `data-sym-index="<n>"` (index in
+  `ast.symbols`) — pure data channels like `data-directive`/`data-sel`,
+  no JSON/WASM contract change.
+- **`<ws-canvas>` drag gesture**: a left-button press **inside the
+  geometric bbox** (same hit test as the selection click — smallest
+  containing `[data-sel]` box, the whole symbol rectangle is
+  pressable, not only its strokes; 2026-12-13 follow-up: the original
+  `closest()`-on-target test only fired on the thin strokes, so a press
+  in a symbol's empty middle panned the plan) of an **already selected**
+  symbol (`data-sel="symbol"`, `sel-glow`) starts a symbol-drag
+  candidate — **no pan bookkeeping** for that press (the press either
+  drags the symbol or pans the plan, never both). A press on
+  unselected/empty space stays the pan. A press+release below the 4 px
+  threshold remains a plain selection click. The first move ≥
+  `PAN_START_THRESHOLD_PX` arms the drag (pointer capture,
+  `svg.symbol-drag { cursor: move }`): every further move applies the
+  **cumulative world delta** (`clientToViewBox` difference ÷ `k`)
+  directly to the DOM — the symbol `<g>`s get
+  `transform="translate(dx dy) <original>"` prepended (world-space
+  shift), the attached wire `<polyline>`s are **rerouted orthogonally
+  live** with the same `rerouteWirePoints` rule (attachment + original
+  points snapshotted at drag start via `attachedWireEnds`), and the
+  selection rect refreshes (`updateSelRect`). The AST is **not**
+  touched during the drag.
+- **Commit**: an armed release fires `symbol-drag-end` from the host
+  (bubbles, composed; `detail: { indices: number[]; dx: number;
+  dy: number }` — the cumulative world delta). `<app-root>` applies
+  `moveSymbolsWithWires(...)` to its AST and re-renders
+  (`refreshSchematic()`), so junctions, unconnected-pin markers and the
+  netlist generator see the new state. **Selection survives** (follow-up
+  2026-12-13): `<ws-canvas>` remembers the dragged symbols'
+  `data-sym-index`es at commit and re-applies the selection
+  (`sel-glow` + `canvas-selection` with the same labels) right after
+  the commit re-render — the general „a re-render clears the
+  selection" contract is unchanged for every other re-render.
+  A right-button press cancels the drag (like rect/pan): the symbol
+  transforms and wire geometries are restored from the drag-start
+  snapshot, no event.
+- **Known consequences** (existing contracts, unchanged): grid points
+  (junctions) and unconnected-pin circles stay at their old positions
+  **during** the drag (they are re-rendered on commit; elbows never
+  count as connection ends); flags/texts/graphics/BUSTAPs never move
+  (only wires follow, as requested); no undo (the viewer has none).
+  The result panel's wire hit targets and `pointOnWire` (DATAFLAG
+  naming) are polyline-aware — they walk the `via` segments.
+
+### Tab bar component (Task 56): `<ws-tab-bar>`
+Reusable Stencil tab bar (`web/src/components/core/ws-tab-bar/`, `shadow: true`),
+extracted from the imperative `renderTabBar()` of `<app-root>` (user request
+2026-12-13). **Declarative** like `<ws-taskbar>`/`<ws-toolbar>` — the tab bar
+carries no imperative SVG, so a Stencil re-render is safe:
+
+- **Props** (the app root sets them imperatively on the host element — the app
+  root itself does not re-render):
+  - `mainLabel: string` — the editable main tab label (file name, fallback
+    i18n `tabPlan`, resolved by the app root).
+  - `tabs: TabBarItem[]` — the result tabs, `{ id: string; label: string }`
+    (label = i18n `tabResult` „Ergebnis {n}" / „Result {n}", n = job ordinal),
+    in job order.
+  - `activeTab: string` — id of the active tab (`'main'` or a job id).
+  - `closeLabel: string` — aria label of the ✕ buttons (resolved by the app
+    root).
+- **Events**: `tab-activate` and `tab-close`, both `detail: { id: string }` —
+  the app root keeps the tab state (source of truth = job/tab state, Task 52);
+  the component only renders and reports.
+- **Render contract**: the shadow root renders `.tab-bar` (flex row): the main
+  tab (`button.tab`, no ✕ — the only editable one) + one `.tab` per result tab
+  (`button.tab-label` + `button.tab-close` ✕); the active tab carries
+  `.tab--active`. Rebuilt from the props on every change (language change =
+  new labels via prop sync — the `renderTabBar()` call sites become prop
+  assignments).
+- **Host attribute**: the app root puts `data-tab-bar` on the `<ws-tab-bar>`
+  host (the spec queries the host inside the app shadow — the host keeps the
+  attribute).
+- **Styles**: `ws-tab-bar.css` — the `.tab-bar`/`.tab`/`.tab--active`/
+  `.tab-label`/`.tab-close` rules moved **unchanged** from `app-root.css` (no
+  CSS behavior change); `:host { display: block }` inside the viewer flex
+  column.
+- Presentation-only: no state, no i18n (texts arrive resolved). Used by
+  `<app-root>` only.
+
+### Plot component (Task 56): `<ws-plot>`
+Reusable Stencil plot host (`web/src/components/core/ws-plot/`, `shadow: true`),
+extracted from the plot section of `buildResultPanel()` — **ws-canvas pattern**
+(imperative render contract, pure module unchanged):
+
+- **Shadow content**: `<svg data-result-plot class="result-plot">` (attributes
+  and class unchanged — data-attribute contract) + its own `<ws-context-menu>`
+  — both created **imperatively** in `componentDidLoad()` (ws-canvas pattern;
+  declarative children would be recreated by re-renders and lose the menu
+  state).
+- **Props**:
+  - `result: SimulationResult | null` — **data channel with `@Watch`** →
+    `requestRender()`; the consumer passes the **filtered** result (only the
+    selected waveforms, same `times`).
+  - `renderConfig: RenderConfig` — data channel (no `@Watch`; read at the next
+    render).
+  - `emptyText: string` — placeholder shown when nothing can be drawn
+    (i18n `plotHint`, resolved by the consumer; `@Watch` → re-render).
+  - `height: number` — plot height in px, **`@Watch` → `requestRender()`**;
+    default `PLOT_HEIGHT`; the divider drag of `<ws-result-panel>` sets it.
+  - `contextItems: ContextMenuItem[]` — context menu entries (currently only
+    „Zoom to fit view", i18n `ctxZoomFit`; the component has no hardcoded text).
+- **Render contract**: `@Method requestRender()` calls the **pure**
+  `renderPlot(result, svg, config, emptyText, width, height, view)`
+  (`sim/plot.ts` unchanged, like `render.ts` for `<ws-canvas>`); width =
+  measured `svg.clientWidth` with the `PLOT_WIDTH` fallback (no layout, e. g.
+  jsdom); a `ResizeObserver` on the svg (jsdom-guarded) re-renders on width
+  changes — the full-panel-width rule (Task 53 follow-up) moves with the
+  component. No `@State`: prop changes never rebuild the DOM outside the SVG
+  content.
+- **View state**: the component owns `view: PlotView | null` (raw data
+  coordinates; `null` = full range) — it **persists across result changes**
+  (per result tab); invalid views fall back to the full range (pure model).
+- **Gestures**: `plot-gestures.ts` moved into this folder (stays
+  DOM-attach-DOM, no Stencil). `attachPlotGestures(svg, host, config)` now
+  returns a **handle** `{ detach(), isDragging(), rightClickCancel() }`
+  instead of the plain detach function. `rightClickCancel()` is a **one-shot
+  flag**: set when a right-button (`button: 2`) pointerdown **cancels a
+  running drag**, consumed by the `contextmenu` handler — Task 57 interplay:
+  right-click during a running drag = cancel, **no menu**; the menu opens only
+  on a right-click without a running drag.
+- **Context menu**: `contextmenu` on the svg → `preventDefault` (the browser
+  menu is suppressed); skipped while `rightClickCancel()` is set; otherwise
+  `openAt(clientX, clientY, contextItems)`. Selecting `zoom-fit` →
+  `resetView()` (= full data range, the same as the double-click reset) +
+  `close()`. The action stays inside the component (it owns the view).
+- **Events**: `plot-legend-click` (`detail: { curve: string }`) — a click on a
+  legend entry (`[data-legend-entry]`); `<ws-result-panel>` toggles the curve
+  off. Net clicks stay with the result panel (not in this component).
+- **Methods**: `@Method requestRender()`, `@Method resetView()` (view = null
+  + render).
+- **Styles**: `ws-plot.css` — the `.result-plot` cursor rules moved from
+  `app-root.css` (idle `default`, `panning` → `grab`, `rect-drag` →
+  `crosshair` — "Hover highlight + cursor rules") scoped to the shadow svg;
+  `:host { display: block }`.
+- The component holds no simulation data of its own (the consumer passes the
+  filtered result) and no i18n. Used by `<ws-result-panel>` only.
+
+### Result panel component (Task 56): `<ws-result-panel>`
+Reusable Stencil result tab panel (`web/src/components/core/ws-result-panel/`,
+`shadow: true`), extracted from `buildResultPanel()` — the panel **keeps the
+imperative render contract** (no declarative restructure, task scope):
+
+- **Host**: the consumer (`<app-root>`) renders `<ws-result-panel>` hosts
+  inside the `[data-result-panels]` container; the host keeps the class
+  `result-panel` + the attribute `data-result-panel` (value = job id; the
+  spec queries it inside the app shadow — `data-job-id` lives on the
+  taskbar row) and the `[hidden]` toggling stays
+  with the app root. The `.result-panel` host CSS rule stays in
+  `app-root.css`.
+- **Props**: `job: SimJob` (id + result + directive kind), `symbols:
+  Map<string, AsySymbol>` (data channel — symbol resolution for the
+  snapshot, same type as the `<ws-canvas>` `symbols` prop),
+  `renderConfig: RenderConfig` (data channel), and the resolved
+  texts `plotHint`, `simOpPoint`, `warningsTitle`, `contextItems`
+  (the component has no i18n — same contract as `<ws-taskbar>`).
+  Language change: `applyLanguage()` re-syncs the resolved texts of the
+  open panels (the content lives in the panel shadow — `data-i18n` does
+  not reach it); the panel applies the new texts to the built content
+  (report/warnings headings, `<ws-plot>` `emptyText` + forwarded
+  `contextItems`) — no rebuild, the read-only views stay.
+- **Content** (built imperatively into the shadow root, as before):
+  - `.tran`: `<ws-plot>` on top + `[data-result-divider]` (`role="separator"`,
+    cursor `row-resize`, pointer capture) + `.result-schematic-area` clip
+    wrapper with the schematic svg (`renderSchematic(snapshot, …)` — the
+    snapshot plan is pan/zoomable via the moved `result-pan-zoom.ts`). The
+    divider drag moves **verbatim** from `app-root.tsx`: the clamps
+    (plot ≥ 100 px, panel height − 240 px schematic minimum) and the
+    plan-height-follows-divider rule (the schematic carries no inline
+    styles — its CSS `flex: 1 1 0` makes its height follow the
+    wrapper) — full rules in "Read-only result viewer" → "Draggable
+    plot/schematic divider". Dragging sets the `height` prop of
+    `<ws-plot>` (`@Watch` → plot re-render). The snapshot carries
+    `[data-result-labels]` too — DATAFLAG labels with the
+    **operating-point** values (t = 0 sample; `???` without a t=0
+    dump; 2026-12-13 user request).
+  - `.op`: schematic + `[data-result-labels]` (DATAFLAG labels, last time
+    point) + `[data-result-hits]` + `[data-result-net-highlight]` + hover hint
+    (`.sim-hint`) + `[data-sim-report]` (operating-point report) +
+    `[data-sim-warnings]`; **no divider**.
+  - `.tran` also carries the hit targets + the whole-net highlight layer
+    (hover rules unchanged — "Hover highlight + cursor rules").
+- **Interaction**: a net click on a `.tran` hit target **toggles** `v(<net>)`
+  in the selection the panel owns → the panel recomputes the filtered result
+  and sets it on the `<ws-plot>` `result` prop (`@Watch` → re-render); a
+  `plot-legend-click` removes the curve the same way. Hovering a target fills
+  `[data-result-net-highlight]` (whole net, thin lines + faint discs).
+- **Context menu**: the panel hosts its own `<ws-context-menu>` for the
+  schematic — `contextmenu` on the schematic svg → `preventDefault`, skipped
+  while `rightClickCancel()` is set (right-click during a drag = cancel,
+  Task 57 interplay), otherwise `openAt(…, contextItems)`; selecting
+  `zoom-fit` → `resetView()` on the pan/zoom handle (initial view, k=1/
+  tx=0/ty=0) + `close()`.
+- **Gestures**: `result-pan-zoom.ts` moved into this folder (stays
+  DOM-attach-DOM). `attachResultPanZoom(svg, viewport)` now returns a handle
+  `{ detach(), isDragging(), rightClickCancel(), resetView() }` instead of the
+  plain detach function; the gesture model itself is unchanged ("Read-only
+  result viewer").
+- **Styles**: `ws-result-panel.css` — the content rules moved from
+  `app-root.css` unchanged (divider, `.result-schematic-area`, hit targets,
+  `.sim-hint`, `.sim-report`, `.sim-warnings`, highlight layer).
+- Used by `<app-root>` only.
+
+### Context menu component (Task 56): `<ws-context-menu>`
+Generic right-click context menu (`web/src/components/core/ws-context-menu/`,
+`shadow: true`; user request 2026-12-13):
+
+- **No hardcoded content**: the entries come with each open — `@Method
+  openAt(x: number, y: number, items: ContextMenuItem[])` with
+  `ContextMenuItem = { id: string; label: string }`. The component knows
+  neither what was clicked nor which actions exist (the consumer decides; the
+  first entry is „Zoom to fit view" — **new i18n key `ctxZoomFit`, de/en
+  identical „Zoom to fit view"** (user wording, like `tabPlan` identical in
+  both languages); the label is resolved by the consumer, the component has no
+  text).
+- **Imperative content** (no `@State`, ws-canvas pattern): `openAt()` builds
+  the menu div (one `button[role=menuitem]` per entry) directly into the
+  shadow root — **no re-render, no update-queue side effects** (a state-driven
+  menu would be destroyed by consumer re-renders in the spec environment and
+  risks the same in production diffing). `render()` returns an empty host.
+- **Position**: fixed at the viewport coordinates `(x, y)`, **clamped to the
+  viewport** — the size is measured right after the insertion (synchronous
+  layout in the browser; no layout in jsdom/spec → no clamp).
+- **Closing**: selecting an entry, an outside `pointerdown` on the
+  document, Escape (`keydown` while open); `@Method close()` closes
+  programmatically (removes the menu div + the document listeners). The
+  outside check uses `ev.composedPath()[0]` (host + shadow root count as
+  inside) — **never `ev.target`**: on a click on a menu item the real
+  target is retargeted to the consumer host across the shadow boundary,
+  which made the old `el.contains(ev.target)` check false and closed the
+  menu on the item's pointerdown, before the `click` could select the
+  entry (so no action ever ran with a real mouse). Same pattern as
+  `<ws-toolbar>` `onDocClick` ("Toolbar component (Task 44)").
+- **Event**: `context-select` (`detail: { id: string }`) on selection — the
+  action lives with the consumer (e. g. `zoom-fit` → the plot/schematic resets
+  its view).
+- **Suppression**: the consumer suppresses the `contextmenu` default itself
+  and decides **when** to open — `<ws-plot>` and `<ws-result-panel>` skip the
+  menu when a right-button press just canceled a running drag (Task 57
+  interplay: right-click during a drag = cancel, no menu).
+- **Not part of the Escape chain** of `<app-root>`: while open the component
+  consumes Escape itself; when closed it intercepts nothing.
+- **Styles**: `ws-context-menu.css` (dark menu, hover states, consistent with
+  the app theme). Used by `<ws-plot>` and `<ws-result-panel>`.
 
 ### Behavior of `<app-root>`
 - **Menu bar (Task 22, Task 33, Task 44)** instead of a toolbar:
@@ -2043,12 +2542,16 @@ SVG; only the host reference moves from viewer to canvas.
    Task 36 adds the export window above settings; Task 48 drops the
    plot window from the chain — the plot pane is no dialog):
    Fehler → Export → Bibliothek → Settings → Info → menus.
-- **Tab bar (Task 52, `[data-tab-bar]`)**: below the menu bar (between
-  toolbar and canvas in the `.viewer` flex column): **one editable main
-  tab** (the current plan — file name, fallback i18n `tabPlan`, de/en
-  „Plan"; the label updates immediately after a successful load —
+- **Tab bar (Task 52, `[data-tab-bar]`, Task 56: `<ws-tab-bar>`)**: below the
+  menu bar (between toolbar and canvas in the `.viewer` flex column): **one
+  editable main tab** (the current plan — file name, fallback i18n `tabPlan`,
+  de/en „Plan"; the label updates immediately after a successful load —
   2026-12-13 bugfix) + **N read-only result tabs** (i18n `tabResult`: „Ergebnis
-  {n}" / „Result {n}", n = job ordinal, + ✕). Tab switching is
+  {n}" / „Result {n}", n = job ordinal, + ✕). Since Task 56 the bar is the
+  `<ws-tab-bar>` component (declarative — props `mainLabel`/`tabs`/`activeTab`/
+  `closeLabel`, events `tab-activate`/`tab-close`; the app root syncs the
+  props, the host keeps `data-tab-bar`; section "Tab bar component
+  (Task 56)"). Tab switching is
   imperative (the app root does not re-render): the main tab shows
   `<ws-canvas>` (state unchanged), a result tab shows its panel
   (static snapshot SVG + result content, read-only). Closing a result
@@ -2086,7 +2589,15 @@ SVG; only the host reference moves from viewer to canvas.
   layer below (the tab is read-only — no pan/zoom, clicks only change
   the display). The app root decides via `hasTranDirective(netlist)`
   (directive-based, not result-based; user decision) which content the
-  tab shows. **Not a dialog**, not part of the Escape chain.
+  tab shows. **Not a dialog**, not part of the Escape chain. Since Task
+  56 the panel is the `<ws-result-panel>` component and the plot host
+  is the `<ws-plot>` component (sections "Result panel component
+  (Task 56)" / "Plot component (Task 56)"). **Right-click** (without a
+  running drag) opens the context menu — single entry „Zoom to fit
+  view" (i18n `ctxZoomFit`) resets the plot (full data range, like the
+  double-click reset) or the schematic (initial view); a right-click
+  **during a running drag stays a cancel** (no menu — Task 57
+  interplay, section "Context menu component (Task 56)").
   - **Only clicked nets are plotted** (unchanged from Task 48): a click
     on a wire or FLAG in the tab's schematic (hit layer `<g
     data-sim-hits>` — the targets carry `data-net`) **toggles** that
@@ -2109,9 +2620,9 @@ SVG; only the host reference moves from viewer to canvas.
     schematic itself uses `default`.
   - **Draggable divider** (Task 55) between the plot and the
     schematic resizes the plot section vertically (plot re-render with
-    the new height); the divider drag **never rescales the plan**
-    (2026-12-13 user request; 2026-12-13 bugfix: the height freeze
-    measures before it applies `flex: none` — mechanism + history in
+    the new height); the plan height **follows the divider** (the
+    schematic keeps its CSS flex sizing — no inline styles;
+    superseding the earlier freeze/no-rescale rule, mechanism in
     "Read-only result viewer" → "Draggable plot/schematic divider").
   - **Plot zoom/pan/units** (2026-12-13, user request: "the user should
     have every possibility to zoom into the graph"; gesture-model
@@ -2266,12 +2777,14 @@ SVG; only the host reference moves from viewer to canvas.
         e. g. `-2.77556e-014 mV`).
     - The view state (raw data coordinates: seconds + waveform units)
       is kept **per result tab**; `null` = full range. Invalid views
-      (non-finite, empty span) fall back to the full range. The gesture
-      wiring lives in `web/src/components/core/app-root/
-      plot-gestures.ts` (attach/detach, mirrors `result-pan-zoom.ts`);
-      the selection-rectangle colors live there too (interaction
-      affordance, like the plan grid in `result-pan-zoom.ts` — not
-      render-config values).
+      (non-finite, empty span) fall back to the full range. Since Task 56
+      the view state lives in the `<ws-plot>` component (one instance per
+      `.tran` panel) and the gesture wiring in
+      `web/src/components/core/ws-plot/plot-gestures.ts` (attach returns
+      the handle `{detach, isDragging, rightClickCancel}`; mirrors
+      `ws-result-panel/result-pan-zoom.ts`); the selection-rectangle colors
+      live there too (interaction affordance, like the plan grid in
+      `result-pan-zoom.ts` — not render-config values).
   - Content: one SVG waveform plot built by the **pure** module
     `web/src/sim/plot.ts` (it receives only the **filtered** result —
     the selected waveforms, same `times`):
@@ -2344,7 +2857,13 @@ SVG; only the host reference moves from viewer to canvas.
   the left** (`.status` > `<ws-taskbar>`, never shrinks), the parse
   data **on the right** (`.status-data`, `margin-left: auto`, wraps);
   the task bar's drop-up list is an overlay above the bar (the status
-  bar height stays constant)
+  bar height stays constant). **Selection display** (2026-12-13 user
+  request): a center span (`.status-selection`, `flex: 1`, centered)
+  between task bar and parse data shows the object selection from
+  `<ws-canvas>` (`canvas-selection` event) — one element:
+  „Ausgewählt: R27"/„Selected: R27" (i18n `selectionOne`), several:
+  „Ausgewählt: n Objekte"/„Selected: n items" (`selectionMany`);
+  empty (no selection) = no text.
 - Library management (Task 15, since Task 22 in the settings window,
   see above): „Datei importieren…" (`.zip`/`.json`, Task 29),
   „Verzeichnis…" (only if `showDirectoryPicker` exists) and
@@ -2834,7 +3353,7 @@ uncaught exception.
 ### AST → SVG mapping
 | AST element | SVG |
 |---|---|
-| `wire` | `<line>` stroke `wireColor`, `stroke-width` = `penThickness` |
+| `wire` | `<polyline points="(x1,y1) (via…) (x2,y2)">` stroke `wireColor`, `stroke-width` = `penThickness` (every wire — straight ones carry two points; `via` elbows only from symbol-drag rerouting, section „Symbol drag (Task 59)") |
 | `flag` | Name `0` → ground symbol (vertical bar + three decreasing bars) in `symbolColor`, `penThickness`; otherwise **net label**: `<text>` with net name in `netlabelColor`, font per "Render configuration" |
 | `bustap` | `<rect>` 4×4 filled `pinColor` |
 | `text` | `<text>` at (x,y); `font-family`/`-weight`/`-size` from the config; `.asc`-`TEXT`: `font-size` = `fontSize·size/3` (1 decimal; size 4 clearly larger, size 2 clearly smaller than component labels); fill `textColor`; `align` (`Left`/`Center`/`Right`) → `text-anchor` (`start`/`middle`/`end`); **weight (Task 11):** `.asc`-`TEXT` bold per config, `.asy`-`TEXT` non-bold; **prefix strip (Task 11):** `.asc`-`TEXT` with leading `;`/`!` → first character is stripped for display (AST/`is_command` unchanged) |
@@ -3950,6 +4469,231 @@ Publishing the build output `web/www/` via GitHub Pages
         `build/index.esm.js` contains the 0.1.3 build info and
         `.nojekyll` answers 200. Note: the screenshot could not be
         visually inspected (no image input).
+- `web/screenshots/task56-result-panel-2026-12-13.jpeg` — Task 56
+        (Stencil components: tab bar / plot host / result panel +
+        divider), live at `localhost:8080` with `tmp/tran-ref.asc`
+        (V1 5 V + R1 1k, `.tran 20u 10m`; library
+        `webspice-task56-symbols.zip`, 3 symbols): `.tran` run via
+        toolbar „Simulation → Analyse starten", result tab opened via
+        taskbar „Ergebnis", net `1` clicked → the `<ws-result-panel>`
+        shows the tab bar (`tran-ref.asc` + `Ergebnis 1`), the
+        `<ws-plot>` with the curve (y-ticks 4.6–5.4 V, x-ticks 0–6 ms
+        in `[data-plot-labels]`), the `[data-result-divider]` at
+        y ≈ 469 px (plot svg 784×400 px, schematic 784×708 px below
+        it). Panel shadow children in order `<ws-plot>` +
+        `[data-result-divider]` + `.result-schematic-area` (DOM).
+        Note: not visually verifiable (no image input), verification
+        via DOM values.
+- `web/screenshots/task56-context-menu-plot-2026-12-13.jpeg` —
+        Task 56, the `<ws-context-menu>` open on the plot: right-click
+        (synthetic `contextmenu` at 45 %/40 % of the plot svg) opens
+        the menu (inside the `<ws-plot>` shadow) with the single entry
+        „Zoom to fit view" at (360 px, 229 px) — inside the 800×1242
+        viewport. End-to-end (DOM): wheel zoom re-ticks the visible
+        range (4.8–5.1 V / 3–4.5 ms), right-click → menu → select →
+        menu closes and the ticks return to the base view (identical
+        tick list); Escape closes the menu. The menu div lands one
+        animation frame after the event (the Stencil lazy `@Method`
+        proxy defers `openAt` by a frame — imperceptible in use).
+        Note: not visually verifiable (no image input), verification
+        via DOM values.
+- `web/screenshots/task56-context-menu-schematic-2026-12-13.jpeg` —
+        Task 56, the `<ws-context-menu>` open on the **result-panel
+        schematic**: right-click on `[data-result-schematic]` opens
+        the menu (in the panel shadow) with „Zoom to fit view" at
+        (400 px, 554 px), fully inside the 800×1242 viewport (clamp
+        not needed). Selecting the entry calls `resetView()` (the
+        viewport `<g>` gets `translate(0 0) scale(1)`) and closes the
+        menu; after a completed pan the menu still opens (verified:
+        the one-shot `rightClickCancel()` flag stays unset when the
+        pan ended cleanly). Note: not visually verifiable (no image
+        input), verification via DOM values.
+- `web/screenshots/task56-divider-drag-2026-12-13.jpeg` — Task 56,
+        the **divider-drag state** in `<ws-result-panel>`: after a
+        pointer drag up, the plot svg shrank 400 → **160 px**
+        (`<ws-plot>` `height` prop 160), the divider moved to
+        y ≈ 229 px, and the schematic **froze without rescale**
+        (`flex: 0 0 auto`, inline height 706 px — the clip wrapper
+        keeps the plan scale). Note: not visually verifiable (no
+        image input), verification via DOM values.
+- `web/screenshots/divider-height-follows-2026-12-13.jpeg` — 2026-12-13
+        User report (divider): **the plan height follows the divider**
+        (supersedes the freeze/no-rescale rule). Live at
+        `localhost:8080`, `tmp/tran-ref.asc`, `.tran` result panel:
+        after dragging the divider DOWN (y 553 → 700) the plot grew
+        400 → 547 px and the schematic shrank 624 → **477 px**; after
+        dragging UP (y → 300) the plot clamped at 147 px and the
+        schematic grew to **877 px** — the schematic bottom equals the
+        wrapper bottom (**gap 0 px**, no empty band). The schematic
+        svg carried **no inline `flex`/`height`** at any point (CSS
+        `flex: 1 1 0` follows the wrapper; the plan rescales via
+        `xMidYMid meet`, viewBox unchanged `14 -50 112 274`). The
+        screenshot shows the mid state (plot 307 px, divider y ≈ 460,
+        schematic 717 px). Note: not visually verifiable (no image
+        input), verification via DOM values.
+- `web/screenshots/tran-op-dataflag-labels-2026-12-13.jpeg` — 2026-12-13
+        User request (`.tran` operating-point display): the `.tran`
+        result tab carries `[data-result-labels]` with the operating
+        point values. Live at `localhost:8080`, `tmp/tran-ref.asc`
+        (V1 5 V + R1 1 k, `.tran 20u 10m`, `DATAFLAG 80 116
+        "round($*10)/10"`), `.tran` result panel: the DATAFLAG label
+        on net `1` shows **`5 V`** — the t = 0 (op) sample; the panel
+        carries plot + divider + schematic, no `[data-sim-report]`
+        (the report stays `.op`-only). The t=0-vs-last distinction is
+        covered by the unit tests (`app-root.spec.ts`: t=0 sample 5 V
+        → `5 V` instead of the last point 2.501 V → `2.5 V`; no t=0
+        dump → `???`). Note: not visually verifiable (no image
+        input), verification via DOM values.
+- `web/screenshots/context-menu-zoom-fit-2026-12-13.jpeg` —
+        2026-12-13 user report (context menu broken): the **main
+        plan** (zoomed, `scale(1.35)`) with the open context menu
+        („Zoom to fit view"). Live at `localhost:8080`,
+        `tmp/tran-ref.asc`, all three surfaces verified with
+        retargeting-faithful events (composed `pointerdown`,
+        document-level target = `<app-root>` — the real-mouse
+        condition that broke the menu before): (1) **main plan** —
+        `contextmenu` opens the hosted menu (the component had no
+        handler at all before), selecting the entry applies the
+        `fitView()` transform (content fit, equal to a direct
+        `fitView()` call); (2) **result schematic** — zoomed
+        (`scale(1.25)`) → menu → entry click → `translate(0 0)
+        scale(1)` (initial view); (3) **plot** — zoomed → menu →
+        entry click → the x ticks return to the full range (0…5 ms).
+        In all three the menu stayed open through the item's
+        pointerdown (the retargeting bug closed it before the
+        `click`). Note: not visually verifiable (no image input),
+        verification via DOM values (transforms, tick texts, menu
+        state).
+
+- `web/screenshots/object-selection-multi-2026-12-13.jpeg` — object
+  selection (2026-12-13 user request), real browser (Chromium via the
+  in-app browser) with `tests/fixtures/resistor-bridge.asc` loaded: R1
+  symbol + `.tran 10m` directive Ctrl+clicked → both elements glow
+  (`sel-glow`), ONE dashed white low-opacity rect spans the union bbox,
+  status-bar center „Ausgewählt: 2 Objekte"; a plain click selects only
+  that element („Ausgewählt: R1"), a click on empty space clears
+  (glow/rect/status gone). Note: not visually verifiable (no image
+  input), verification via DOM values (`sel-glow` classes,
+  `[data-canvas-sel-rect]` attributes, `.status-selection` text).
+  **Superseded in part by 0.2.13** (union rect removed — glow is the
+  only feedback; the click/selection semantics are unchanged).
+
+- `web/screenshots/selection-bbox-click-2026-12-13.jpeg` — object
+  selection bugfix (2026-12-13 user report), real browser (Chromium via
+  the in-app browser) with `tests/fixtures/resistor-bridge.asc` loaded,
+  R1 selected by a click **8 px inside its bbox corner, off any stroke**:
+  the dashed rect's client box equals the symbol's client box expanded by
+  exactly the pad (41.4 px = `SEL_RECT_PAD` 6 × scale on every side —
+  the rect sits ON the symbol, the old `getBBox` bug had placed it near
+  the origin), glow on R1, status „Ausgewählt: R1"; a click on empty
+  space cleared first (glow/rect/status gone). Note: not visually
+  verifiable (no image input), verification via DOM values
+  (`getBoundingClientRect` of symbol vs. rect, `sel-glow`,
+  `.status-selection`). **Superseded by 0.2.13** (the union rect was
+  removed; the world-space hit test is unchanged).
+
+- `web/screenshots/selection-glow-warm-2026-12-13.jpeg` — selection
+  glow color (2026-12-13 user request), real browser (Chromium via the
+  in-app browser) with `tests/fixtures/resistor-bridge.asc` loaded, R1
+  selected: `getComputedStyle` of the glowing symbol returns exactly the
+  four requested layers (`rgb(255,240,210)` 1 px → `rgb(255,165,50)` 3 px
+  → `rgba(255,120,15,.95)` 7 px → `rgba(240,90,0,.75)` 16 px), status
+  „Ausgewählt: R1", union rect present (removed in 0.2.13 — the glow layers are unchanged). Note: not visually verifiable
+  (no image input), verification via computed style values.
+
+- `web/screenshots/simcmd-context-menu-2026-12-13.jpeg` — Task 58,
+  real browser (Chromium via the in-app browser) with a synthetic
+  schematic (`tmp/simcmd-ref.asc`, `!.tran 20u 10m` + `!.op`):
+  right-click on the `.tran` directive → context menu with
+  „Zoom to fit view" + „Bearbeiten…" (DOM-verified: menu entries).
+  Note: not visually verifiable (no image input), verification via DOM
+  values (menu item labels).
+
+- `web/screenshots/simcmd-dialog-tran-2026-12-13.jpeg` — Task 58,
+  „Edit Simulation Command" opened from that menu: Transient tab
+  active, `Stop time` = `10m`, text field regenerated to
+  `.tran 0 10m`, `OK` enabled (DOM-verified: field/text values).
+
+- `web/screenshots/simcmd-ok-updated-2026-12-13.jpeg` — Task 58,
+  `Stop time` changed to `5m` (text regenerated to `.tran 0 5m`) +
+  `OK`: dialog closed, the directive re-rendered in place as
+  `.tran 0 5m` (DOM-verified: `[data-directive]` texts).
+
+- `web/screenshots/simcmd-tab-size-stable-tran-2026-12-13.jpeg` +
+  `web/screenshots/simcmd-tab-size-stable-op-2026-12-13.jpeg` — Task 58
+  follow-up (constant dialog size), real browser (Chromium via the
+  in-app browser) with the same synthetic schematic: the dialog card on
+  the `Transient` tab and on the `DC op pnt` tab — `.card`
+  `getBoundingClientRect()` identical on both tabs (727.1 × 526 px, same
+  top/left; also after switching back). The inactive page is
+  `visibility: hidden` (computed style verified), the `hidden` attribute
+  toggles as before. Note: not visually verifiable (no image input),
+  verification via DOM-measured card rects + computed visibility.
+
+- `web/screenshots/task59-symbol-drag-2026-12-13.png` — Task 59
+  (symbol drag), real browser (Chromium via the in-app browser) with
+  `sym/res.asy` injected as a session override + a synthetic
+  `drag59.asc` (`res` at (224,96), two wires on the pins): a click
+  selected the symbol (status „Ausgewählt: R1"), then a synthetic drag
+  (+80/+60 client px): during the drag the symbol `<g>` carried
+  `translate(18 13.5) translate(224 96)` (live DOM delta) and both
+  wire ends followed; after the armed release (commit) the symbol sat
+  at `translate(242 109.5)`, wire0 ran (258,125.5)–(160,112), wire1
+  (258,205.5)–(320,192) — the attached ends exactly on the new pin
+  positions, the free ends unchanged, the selection cleared
+  (re-render). The screenshot shows the final state (splash still
+  reads v0.2.8, taken before the version bump). Note: not visually
+  verifiable (no image input), verification via DOM values (transforms,
+  wire `x1/y1/x2/y2`, status text).
+- `web/screenshots/task59-drag-bbox-fix-2026-12-13.png` — Task 59
+  follow-up (drag hit test), real browser (Chromium via the in-app
+  browser), same setup as above: after selecting R1, a drag started
+  with the press target on the **SVG** (the symbol's empty middle, not
+  on a stroke): the drag armed (`symbol-drag` cursor), the symbol
+  followed live (`translate(18 13.5) translate(224 96)`) with both wire
+  ends, and the **viewport transform stayed `translate(0 0) scale(1)`**
+  (no pan); after the release the symbol sat at `translate(242 109.5)`,
+  the attached wire ends on the new pins (258, 125.5) / (258, 205.5).
+  Note: not visually verifiable (no image input), verification via DOM
+  values (symbol transform, wire coords, viewport transform).
+- Task 59 follow-up (orthogonal rerouting + selection survives the
+  commit, 2026-12-13): **no screenshot captured** — the in-app browser
+  reported „needs a visible tab" at verification time (desktop window
+  not visible), so this round has DOM-based verification only. Same
+  setup (`res` + two wires): select R1 → drag +80/+60 with the press on
+  the SVG → during the drag both attached wires rerouted orthogonally
+  live (`256,124 160,124 160,112` / `256,204 320,204 320,192`, elbows
+  at the fixed-end x), viewport transform stayed `translate(0 0)
+  scale(1)`; after the release the symbol sat at `translate(240, 108)`,
+  the wires kept their orthogonal `<polyline>` points, and the
+  **selection survived** (`sel-glow` back on, status „Ausgewählt: R1").
+
+- `web/screenshots/rubber-band-selection-0.2.12.jpeg` — rubber-band
+  selection (user request 2026-12-13), real browser (Chromium via the
+  in-app browser): `sym/res.asy` injected + synthetic `band.asc` (two
+  `res` at (40,40)/(140,40) + one wire). Ctrl+left press on empty
+  space did not pan; the armed drag drew the dashed overlay and
+  live-highlighted only the intersected symbol (`sel-preview` on R27,
+  not R28); growing the rect over both symbols previewed both; the
+  release **replaced** the selection (`sel-glow` on R27+R28, preview
+  classes gone, overlay gone, union rect `[data-canvas-sel-rect]`
+  present, status „Ausgewählt: 2 Objekte"). The screenshot shows the
+  final state (both symbols selected). Note: not visually verifiable
+  (no image input), verification via DOM values (classes, overlay
+  attrs, status text). **Superseded by 0.2.13** (replace → additive,
+  `sel-preview` → `sel-glow`, union rect removed).
+- `web/screenshots/rubber-band-additive-0.2.13.jpeg` — rubber-band
+  follow-up (2026-12-13), real browser (Chromium via the in-app
+  browser): `sym/res.asy` injected + synthetic `band.asc` (two `res`
+  R27/R28 + one TEXT „Hello"). A = R27 plain click, B = R28
+  Ctrl+click → both glowed; Ctrl+drag a rect over B+C (R28 + Hello,
+  not covering A): **during the drag** (before mouse-up) the glow was
+  the union — A kept its glow, B and C joined with the real selection
+  glow `sel-glow` (the screenshot shows exactly this drag state); the
+  release kept the union (A, B, C all `sel-glow`, overlay gone, no
+  `[data-canvas-sel-rect]` anywhere, status „Ausgewählt: 3 Objekte").
+  Note: not visually verifiable (no image input), verification via DOM
+  values (classes, overlay attrs, status text).
 
 ### Limitations
 - `.asy`: no `SYMKEY`-/parameter binding (window slots are all
@@ -5095,6 +5839,11 @@ Task 52**"; the pure-module bullets stay):**
 - Plan grid: pattern + rect are the FIRST children of the viewport `<g>`
   after every render; grid bounds cover the visible region (letterbox:
   element aspect ≠ viewBox aspect); window resize recomputes the bounds.
+- Context menu (2026-12-13 user request): `contextmenu` on the svg opens
+  the hosted menu with `contextItems` (position at the click); selecting
+  `zoom-fit` applies the `fitView()` effect (content fit) + closes; a
+  right-button press that cancels a running rect drag skips the menu
+  (one-shot flag, consumed on the `contextmenu`).
 - Viewer spec (integration): the View-menu actions reach the canvas
   (`ws-canvas` public methods); the viewer no longer owns the SVG host
   (the `.canvas` div contains `<ws-canvas>`); the sim layers are appended
@@ -5214,7 +5963,9 @@ by Task 52, the button is gone):**
     of the snapshot, not the live AST) — `.op`: DATAFLAG labels with
     values + hover hints + OP report (`formatOpReport`) + warnings;
     `.tran`: plot section (empty → `plotHint`) + net-click toggle
-    (`v(<net>)` curve/legend) + legend-click removal; the result
+    (`v(<net>)` curve/legend) + legend-click removal + DATAFLAG labels
+    with the **operating-point** values (t = 0 sample; no t = 0 dump
+    → `???`); the result
     button of an **open** job focuses the existing tab (no duplicate);
     ✕ closes the tab (switches back to the main tab), the job stays in
     the task list.
@@ -5307,17 +6058,15 @@ by Task 52, the button is gone):**
     resizes the plot: the plot `height` attribute changes to the new
     value (clamped ≥ 100 px and to the panel-height limit);
     `pointerup` ends the drag.
-  - **Height freeze (2026-12-13 bugfix, user report):** the first
-    pointermove with a layout freezes the schematic height — and the
-    freeze **measures before it applies the styles**: a dynamic
-    `clientHeight` stub (stretched height while `flex` is unset, the
-    inflated intrinsic aspect height once `flex: none` is set — the
-    browser relayout-on-read semantics) proves the frozen `height`
-    style is the **stretched** height, not the inflated one (the old
-    order froze the inflated height → the plan visibly enlarged on
-    the first drag). jsdom alone has no layout (`clientHeight` 0 →
-    the freeze stays a no-op), so the visual no-rescale behavior is
-    additionally GUI-verified (screenshot in the docs evidence).
+  - **The plan height follows the divider (2026-12-13 user report):**
+    a divider drag (pointerdown + pointermove) applies **no inline
+    styles** to the schematic svg (`style.flex`/`style.height` stay
+    empty) — the height follows the wrapper via the CSS `flex: 1 1 0`
+    (the former freeze — inline `flex: none` + measured px on the
+    first drag — is gone; it pushed the plan out of the viewport when
+    dragging down and left an empty band when dragging up). The
+    visual follow behavior is GUI-verified (screenshot in the docs
+    evidence).
   - The `.tran` hit targets carry the `result-hit` class (hover
     highlight + `copy` cursor); the `.op` hit targets do not.
   - `.tran` hover (whole-net highlight, follow-up 2026-12-13):
@@ -5465,7 +6214,475 @@ by Task 52, the button is gone):**
   the visible-span unit; every tick text carries its unit suffix, no
   `[data-plot-units]`).
 
+**From Task 56 (`ws-tab-bar.spec.ts` / `ws-plot.spec.ts` /
+`ws-result-panel.spec.ts` / `ws-context-menu.spec.ts`, moved gesture
+specs, `app-root.spec.ts`):**
+- `ws-tab-bar.spec.ts`: renders the main tab + one `.tab` per result tab
+  from the props (`mainLabel`/`tabs`); `.tab--active` on the active tab;
+  `tab-activate`/`tab-close` carry `{ id }` (main tab fires only
+  `tab-activate`, no ✕; result tabs both); the ✕ buttons carry
+  `closeLabel`; new props (language change) re-render the labels
+  (declarative prop sync).
+- `ws-context-menu.spec.ts`: `openAt(x, y, items)` renders one entry per
+  item (label + order, fixed position at the coordinates); selecting an
+  entry fires `context-select` `{ id }` and closes; outside
+  `pointerdown` closes; Escape closes (only while open); `close()`
+  closes; the viewport clamp keeps the menu inside (stubbed menu size;
+  no clamp without layout, e. g. jsdom). **Retargeting regression**
+  (2026-12-13 user report): a composed `pointerdown` whose
+  `composedPath()[0]` lies inside the menu shadow root (as a real click
+  on an entry produces, retargeted at the document) does **not** close
+  the menu — the outside check reads `composedPath()[0]`, never
+  `ev.target`.
+- `ws-plot.spec.ts`: renders via the `result` prop (`@Watch` →
+  `renderPlot` content: polylines + legend; `emptyText` placeholder when
+  nothing is drawn); the `height` prop sets the svg height attribute
+  (`@Watch` → re-render); the view **persists across result changes**
+  (zoomed → new filtered result stays zoomed); a legend click fires
+  `plot-legend-click` `{ curve }`; `contextmenu` on the svg opens the
+  menu with `contextItems`, selecting `zoom-fit` resets the view
+  (full-range ticks again) + closes; a right-click **during a running
+  drag** (`rightClickCancel()` set) does **not** open the menu;
+  `resetView()` → full range.
+- `ws-result-panel.spec.ts`: `.tran` panel structure — shadow children
+  in order: `<ws-plot>` + `[data-result-divider]` +
+  `.result-schematic-area` (with `[data-result-schematic]`); `.op` panel
+  — labels (`[data-result-labels]`) + report (`[data-sim-report]`) +
+  warnings (`[data-sim-warnings]`), **no divider**; a net click toggles
+  `v(<net>)` (the plot re-renders with/without the curve), a
+  `plot-legend-click` removes it; divider drag: clamps (≥ 100 px, panel
+  height − 240 px) + no inline styles on the schematic (the plan
+  height follows the divider); hover fills `[data-result-net-highlight]` (whole net);
+  the schematic context menu `zoom-fit` → initial view (k=1/tx=0/ty=0);
+  right-click during a drag = cancel, no menu.
+- Moved specs (`ws-plot/plot-gestures.spec.ts`,
+  `ws-result-panel/result-pan-zoom.spec.ts`): `attach…` returns the
+  **handle** — `detach()` via the handle removes all listeners;
+  `isDragging()` true while a drag runs; `rightClickCancel()` is
+  one-shot (set when a right-button press cancels a running drag,
+  consumed on read); `resetView()` (result-pan-zoom) restores the
+  initial view (k=1/tx=0/ty=0). The gesture behaviour tests are
+  unchanged.
+- `app-root.spec.ts` (migration, assertions unchanged or minimally
+  adapted): the tab-bar queries route through the `<ws-tab-bar>` shadow
+  root (`[data-tab-bar]` stays on the host); result-panel content
+  queries go through `panel.shadowRoot` (`[data-result-panel]`/
+  `[data-job-id]` stay on the host, `[hidden]` assertions stay on the
+  host); the plot svg is reached through the `<ws-plot>` shadow root;
+  tab switching, divider drag/clamps, plot gestures and net clicks
+  behave as before.
+
+**From object selection (2026-12-13 user request, `render.spec.ts` /
+`ws-canvas.spec.ts` / `app-root.spec.ts`):**
+- `render.spec.ts`: a resolved `.asy` symbol and a fallback box each carry
+  `data-sel="symbol"` + `data-sel-label` = `InstName`; an `.asc` text
+  carries `data-sel="text"` + label = the displayed text (leading
+  `;`/`!` stripped); wires/flags/graphics carry **no** `data-sel`.
+- `ws-canvas.spec.ts`:
+  - plain click on a symbol selects it: class `sel-glow` on the element
+    (`getBoundingClientRect` stub, client px = scale × world box),
+    `canvas-selection` fires with the label;
+  - the hit test maps client px through the CTM into world coordinates
+    (CTM scale 2: a click at the client center selects the symbol whose
+    **world** box contains the world point — transform-aware);
+  - a click **inside the symbol's bounding rectangle but off its strokes**
+    selects the symbol (geometric hit-testing, smallest-area box wins);
+    overlapping boxes resolve to the smallest containing box;
+  - a second plain click replaces the selection (one glow, on the new
+    element);
+  - Ctrl+click adds/toggles: two selected elements glow; Ctrl+click on
+    a selected element removes it again;
+  - a click on empty space clears (no glow, event with empty list);
+  - a pan drag (≥ 4 px) selects nothing; a re-render clears the
+    selection (and fires the event with an empty list).
+- `app-root.spec.ts`: a `canvas-selection` event updates the status-bar
+  center span (one label → `selectionOne` text, several → `selectionMany`
+  count text, empty → no text); a language change re-renders the
+  selection text in the new language.
+
+**From Task 58 (`sim-command.spec.ts` / `render.spec.ts` /
+`ws-canvas.spec.ts` / `app-root.spec.ts`):**
+- `sim-command.spec.ts`: parsing — `.tran` full (`.tran 0 5 4995m 1u
+  startup uic`), partial (missing `Tstart`/`Tmaxstep` → empty), options
+  in any order/case, `;` comments stripped, leading `!` tolerated,
+  unknown directive (`.lib`, `.param`, garbage) → `null`;
+  `isValidTstop` (plain, suffix `m`/`u`/`meg`/… → valid; empty/text →
+  invalid); formatting — empty trailing fields omitted, `Tstart`
+  positional `0` when `Tmaxstep` set, options in fixed order
+  (`startup steady nodiscard step uic`), `nodiscard` dropped without
+  `steady`, `Tprint = 0` fixed; round trip parse → format → parse.
+- `render.spec.ts`: an `is_command` TEXT carries `data-directive="1"` +
+  `data-directive-index` = its index in `ast.texts`; free text carries
+  neither.
+- `ws-canvas.spec.ts`: right-click on a `[data-directive]` element opens
+  the menu with `contextItems` **plus** the `directiveContextItems`
+  callback entries (callback receives the `data-directive-index`);
+  selecting an entry re-fires `context-select` from the host with
+  `{ id, directiveIndex }` (the original menu event does not reach the
+  host); right-click without a directive hit → unchanged (plain
+  `contextItems`, event untouched); the drag-cancel skip stays.
+- `app-root.spec.ts`: `context-select` `{ id: 'edit-directive',
+  directiveIndex }` opens the dialog with the parsed directive
+  (`.tran 20u 10m` → Transient tab, `Tstop = 10m` pre-filled, text
+  field regenerated); a `.lib` directive gets **no** edit entry (the
+  `directiveContextItems` callback returns `[]`); `OK` writes the
+  directive in place (`texts[i].text` = `!` + text field, position/
+  `align`/`size` kept) + re-renders; `Cancel`/✕/Escape change nothing;
+  invalid text field → `.sim-cmd-invalid` + `OK` disabled, a field
+  change above heals the state (text regenerated, `OK` enabled);
+  `Tstop` empty → inline error, `OK` disabled; both tab pages sit in one
+  `.simcmd-pages` grid container (constant dialog size across tabs).
+
+**From Task 59 (`symbol-move.spec.ts` / `render.spec.ts` /
+`ws-canvas.spec.ts` / `app-root.spec.ts` / `netlist.spec.ts`):**
+- `symbol-move.spec.ts`: `attachedWireEnds` — wire ends within
+  `PIN_TOLERANCE` (LE) of a listed symbol's pin (world, `toWorld`) are
+  attached (both ends when both pins belong to the symbol); ends beyond
+  the tolerance stay unattached; unresolved symbols (no `.asy`) contribute
+  no pins; multiple symbols merge. `rerouteWirePoints` — horizontal
+  original → elbow `(F.x, P.y)`, vertical original → elbow `(P.x, F.y)`,
+  diagonal original → larger-extent axis, aligned ends → straight (no
+  elbow). `moveSymbolsWithWires` — listed symbols' `x`/`y` += delta, a
+  one-ended wire is rerouted orthogonally (`via` set/removed, existing
+  `via` rebuilt), a two-ended wire translates rigidly (`via` included),
+  unattached ends stay, affected wire indices returned; attachment
+  computed before the move.
+- `render.spec.ts`: every wire renders as one `<polyline>` carrying
+  `data-wire-index` = index in `ast.wires` (two points when straight,
+  `via` points between the ends when bent); symbol `<g>`s (resolved
+  **and** fallback) carry `data-sym-index` = index in `ast.symbols`.
+- `ws-canvas.spec.ts`: press + move ≥ 4 px on an **already selected**
+  symbol arms the drag — symbol `<g>` transforms get
+  `translate(dx dy) <original>` prepended (cumulative world delta), the
+  attached wire `<polyline>`s reroute orthogonally live, an armed
+  release fires `symbol-drag-end` `{ indices, dx, dy }` from the host;
+  a press below the threshold stays a selection click (no event); a
+  press on an **unselected** symbol pans as before (no drag); a
+  right-button press cancels the drag (transforms/wire geometries
+  restored from the snapshot, no event); after the commit the next
+  render **restores the selection** by `data-sym-index` (`sel-glow`
+  back on, `canvas-selection` re-fired).
+- `app-root.spec.ts`: `symbol-drag-end` → the AST symbols move, the
+  attached wires reroute orthogonally (`moveSymbolsWithWires`), the
+  schematic re-renders and the dragged symbols stay selected.
+- `netlist.spec.ts`: `pointOnWire` walks the `via` segments — a point
+  on an elbow leg of a bent wire names its net.
+
+**Rubber-band selection (user request 2026-12-13, `ws-canvas.spec.ts`):**
+- Ctrl+left press on empty space does NOT pan; a ≥ 4 px move arms the
+  rubber band (dashed `[data-canvas-selection]` overlay) and every
+  moved frame live-highlights — with the REAL selection glow
+  (`sel-glow`) — the `[data-sel]` elements whose bbox **intersects**
+  the rect (touching counts; elements leaving the rect lose the glow
+  again). The glow set is the UNION of the current selection and the
+  intersected elements (additive, user decision 2026-12-13).
+- The release keeps that union as the selection (`canvas-selection`
+  labels; no event when the union equals the selection); a Ctrl
+  press+release below the threshold stays the Ctrl+click toggle; a
+  Ctrl+drag on an already selected symbol draws the rect (no symbol
+  drag, no `symbol-drag-end`); a right-button press or pointercancel
+  cancels (overlay gone, preview glow removed, the previous selection
+  keeps its glow); pinch/touch unaffected.
+
 ### Changelog
+- 2026-12-13 - User request (rubber-band follow-up, same day): (1) the
+  live highlight uses the **real selection glow** (`sel-glow`) instead
+  of the separate `sel-preview` class (removed from `ws-canvas.css`);
+  (2) the rubber band is **additive** (user change of mind): the glow
+  set during the drag is the **union** of the current selection and the
+  intersected elements — with A+B already selected, a rect around B+C
+  shows A, B and C glowing before mouse-up, and A, B and C stay
+  selected after the release (`setSelection` union; no event when
+  nothing is added); a cancel (right button/pointercancel) removes the
+  preview glow, the existing selection keeps its glow; (3) the white
+  dashed **union rect** `[data-canvas-sel-rect]` around all selected
+  elements was **removed** (user decision) — `sel-glow` is the only
+  visual selection feedback; the rubber-band drag overlay
+  (`[data-canvas-selection]`) stays. Tests: `ws-canvas.spec.ts` —
+  rubber-band block reworked (additive glow, union on release, cancel
+  keeps the selection), object-selection tests no longer assert the
+  union rect (the CTM test now verifies the hit test's world mapping).
+  GUI: `rubber-band-additive-0.2.13.jpeg` (see „Evidence (GUI
+  acceptance)"; DOM verification, no image input). Docs: „Object
+  selection", „Required test cases". Version 0.2.13.
+- 2026-12-13 - User request: **rubber-band selection** — Ctrl/Cmd +
+  left press + drag draws a selection rectangle instead of panning
+  (user decisions: it **wins over the symbol drag** on an already
+  selected symbol; the release **replaces** the selection). The
+  overlay reuses the rect-zoom `[data-canvas-selection]` rect (raw
+  rect, 4 px arm threshold, `rect-drag` crosshair); **live preview**
+  while dragging: every `[data-sel]` element whose world-space bbox
+  **intersects** the rect (touching counts, not full containment —
+  user clarification) carries the new `sel-preview` class
+  (`ws-canvas.css`, dim single-layer glow); on release the selection
+  is set to the intersected elements (`setSelection` — `sel-glow` +
+  union rect + `canvas-selection` per the existing contract), below
+  the threshold a Ctrl press+release stays the Ctrl+click toggle, a
+  right-button press or `pointercancel` cancels (overlay + preview
+  gone, selection untouched); touch/pinch unaffected. Tests:
+  `ws-canvas.spec.ts` (new „rubber-band selection" block: no pan,
+  arm + live preview incl. touching, release replaces, toggle below
+  threshold, rect wins over the symbol drag, right-button/
+  pointercancel cancel). GUI: `rubber-band-selection-0.2.12.jpeg`
+  (see „Evidence (GUI acceptance)"; DOM verification, no image
+  input). Docs: „Object selection" → „Rubber-band selection",
+  „Required test cases". Version 0.2.12.
+- 2026-12-13 - User request (Task 59 follow-up): (1) the **selection
+  survives the drag commit** (mouse-up) — `<ws-canvas>` remembers the
+  dragged `data-sym-index`es and re-applies `sel-glow` +
+  `canvas-selection` right after the commit re-render (the general
+  „re-render clears the selection" contract stays for other
+  re-renders); (2) wires reroute **orthogonally** during a drag
+  („Umbiegen mit Knick", LTspice-style, only during the drag —
+  existing `.asc` wires keep their geometry): `Wire` gains the
+  web-side-only optional `via` (elbow points; the Rust parser never
+  emits it, connectivity/junctions/netlist use the two ends only),
+  `rerouteWirePoints` builds the L-path (segment at the moved end
+  keeps the wire's original axis, aligned ends → straight, one elbow
+  at most), a two-ended wire translates rigidly (`via` included).
+  Every wire now renders as one `<polyline points>` (straight = two
+  points); `pointOnWire` and the result panel's wire hit targets +
+  hover overlays walk the `via` segments. Tests: `symbol-move.spec.ts`
+  (reroute + via cases), `render.spec.ts` (polyline), `ws-canvas.spec.ts`
+  (live reroute, sticky selection), `app-root.spec.ts` (full gesture,
+  selection kept), `netlist.spec.ts` (elbow leg), `ws-result-panel.spec.ts`
+  (polyline overlays). GUI: DOM-verified (no screenshot — browser window
+  not visible; see „Evidence (GUI acceptance)"). Docs: „Symbol drag
+  (Task 59)", render table, „Object selection", „Required test cases".
+  Version 0.2.11.
+- 2026-12-13 - User report (Task 59 follow-up): dragging a selected
+  symbol panned the plan instead of moving the symbol. Cause: the drag
+  candidate used `closest('[data-sel="symbol"]')` on the event **target**
+  — it only fired when the press landed on the symbol's thin strokes,
+  while the selection click uses the geometric bbox test (the whole
+  symbol rectangle is pressable); a press in the symbol's empty middle
+  therefore fell through to the pan. Fix: `onPointerDown` runs the same
+  geometric hit test (`selectionHitAt`, extracted from
+  `handleSelectionClick`) — a press inside the bbox of an **already
+  selected** symbol starts the drag with no pan bookkeeping (a press
+  either drags the symbol or pans the plan, never both). Tests: new
+  `ws-canvas.spec.ts` case (press on the SVG in the bbox → drag, no
+  pan); the 1:1-pan test's CTM stub gained `inverse()` (the pointerdown
+  hit test reads it). GUI: `task59-drag-bbox-fix-2026-12-13.png` (see
+  „Evidence (GUI acceptance)"; DOM verification, no image input). Docs:
+  „Symbol drag (Task 59)". Version 0.2.10.
+- 2026-12-13 - User request (Task 59): **drag selected symbols** in the
+  main plan — attached wire ends follow and stay connected (straight
+  lines). A press on an **already selected** symbol starts a drag
+  candidate; it arms at the 4 px `PAN_START_THRESHOLD_PX` (a plain click
+  stays a selection click); press on empty/unselected space stays a pan.
+  Free move (no grid snap); flags/texts/graphics/BUSTAPs never move;
+  right-button press or `pointercancel` cancels (snapshot restored, no
+  event). Attachment: a wire end within `PIN_TOLERANCE` of a dragged
+  symbol's pin (world coords via `toWorld`, resolved `.asy` pins only)
+  moves with the symbol — chains stay connected because connectivity is
+  endpoint coincidence. `<ws-canvas>` does the live DOM updates
+  (`translate(dx dy)` prepended to the symbol `<g>` transforms, attached
+  wire `<line>` ends re-set, selection rect refreshed) and fires
+  `symbol-drag-end` `{ indices, dx, dy }` (bubbles, composed) on the
+  armed release; `<app-root>` applies `moveSymbolsWithWires()` to the AST
+  + re-render (clears selection — existing DOM-based selection contract;
+  no undo). Pure logic in `web/src/edit/symbol-move.ts`; `render.ts`
+  exports `PIN_TOLERANCE` + `data-wire-index`/`data-sym-index` channels.
+  Known/documented consequences: junctions + unconnected-pin circles are
+  stale during the drag (fixed on the commit re-render). Tests:
+  `symbol-move.spec.ts` (13), `render.spec.ts` (data channels),
+  `ws-canvas.spec.ts` (5 drag tests), `app-root.spec.ts` (commit
+  handler, 2). GUI: `task59-symbol-drag-2026-12-13.png` (see „Evidence
+  (GUI acceptance)"; DOM verification, no image input). Docs: „Symbol
+  drag (Task 59)", „Required test cases". Version 0.2.9.
+- 2026-12-13 - User request (Task 58 follow-up): the „Edit Simulation
+  Command" dialog must not change size when switching between the
+  `Transient` and `DC op pnt` tabs. Both tab pages now sit in one grid
+  container (`.simcmd-pages`, `display: grid`, each page `grid-area: 1/1`)
+  — the page area always keeps the height of the tallest page; the
+  inactive page is hidden with `visibility: hidden` (CSS override of the
+  `hidden` attribute, attribute kept; no a11y/pointer impact). Tests:
+  `app-root.spec.ts` (pages share the grid container + `hidden` toggle
+  unchanged). GUI: `simcmd-tab-size-stable-…` (card rect identical on
+  both tabs; DOM-measured). Docs: „Simulation Command Dialog (Task 58)".
+  Version 0.2.8.
+- 2026-12-13 - User request (Task 58): right-click on a SPICE directive
+  in the main plan → context menu „Edit" entry → dialog „Edit
+  Simulation Command" (tabs `Transient` + `DC op pnt` only, per
+  `docs/spec/ltspice_edit_simulation_command_dokumentation.md`).
+  `render.ts` marks `is_command` TEXTs with `data-directive` +
+  `data-directive-index`; `<ws-canvas>` gains the prop
+  `directiveContextItems` (callback, consumer decides per directive) +
+  `[data-directive]` hit test + enriched `context-select` re-fire
+  `{ id, directiveIndex }`; `<app-root>` shows the edit entry only for
+  `.tran`/`.op` directives (first token) and opens the dialog — field ↔
+  text field „last change wins", invalid text field red (`.sim-cmd-invalid`)
+  with `OK` disabled until healed, minimal validation (`Tstop`), `OK`
+  writes the directive in place into the AST + re-render. Pure logic in
+  `web/src/sim/sim-command.ts`. New i18n keys (`ctxEditDirective`,
+  `simCmd*`). Tests: `sim-command.spec.ts` (parse/format/validate),
+  `render.spec.ts` (`data-directive`), `ws-canvas.spec.ts` (directive
+  hit → merged items + enriched re-fire), `app-root.spec.ts` (dialog
+  open/pre-fill, `.lib` → no entry, OK in place, Cancel/✕/Escape,
+  invalid → red + `OK` disabled + heal, empty `Tstop` error, `.op`
+  blur → tab switch). GUI: screenshots `simcmd-context-menu-…`,
+  `simcmd-dialog-tran-…`, `simcmd-ok-updated-…` (see „Evidence (GUI
+  acceptance)"; DOM verification, no image input). Docs: „Simulation
+  Command Dialog (Task 58)", „Canvas component (Task 45)", „Structure",
+  „Required test cases". Version 0.2.7.
+- 2026-12-13 - User request (selection glow color): `.sel-glow` changes
+  from the single white `drop-shadow(0 0 3px #FFFFFF)` to a four-layer
+  warm glow: `drop-shadow(0 0 1px rgba(255,240,210,1))
+  drop-shadow(0 0 3px rgba(255,165,50,1)) drop-shadow(0 0 7px
+  rgba(255,120,15,0.95)) drop-shadow(0 0 16px rgba(240,90,0,0.75))`
+  (web/src/components/core/ws-canvas/ws-canvas.css). Class mechanics,
+  semantics and the white union rect are unchanged. Version 0.2.6.
+- 2026-12-13 - User report (object-selection bugs, 2 points): (1) **The
+  selection rect sat far from the selected symbol**: the union rect was
+  built from `getBBox()`, which returns the element's **local** box and
+  excludes the symbol `<g>`'s own `transform` — the rect landed near the
+  viewBox origin. Fix: world-space boxes are computed from
+  `getBoundingClientRect()` (client px) mapped back through
+  `clientToViewBox()` and the viewport transform (`world = (root − t)/k`).
+  (2) **Clicking required too-precise aim**: hit-testing used
+  `closest('[data-sel]')`, which only hits painted strokes. Fix:
+  geometric hit-testing — the click point (world coords) is tested against
+  the world-space bbox of every `[data-sel]` element, smallest-area
+  containing box wins, so the **entire rectangle around a symbol** is
+  clickable; a click outside every box clears the selection. Tests:
+  `ws-canvas.spec.ts` (rect at the transformed world position,
+  off-stroke click inside the bbox selects, overlapping boxes resolve to
+  the smallest). GUI: screenshot `selection-bbox-click-2026-12-13.jpeg`
+  (see „Evidence (GUI acceptance)"; DOM verification, no image input).
+  Docs: „Object selection", „Required test cases". Version 0.2.5.
+- 2026-12-13 - User request (object selection on the main plan): a left
+  click **selects circuit symbols and `.asc` directives** (scope: resolved
+  `.asy` symbols, fallback boxes, `.asc` texts — wires/flags/graphics stay
+  unselectable). `renderSchematic()` marks them with `data-sel` +
+  `data-sel-label` (pure data channel, no contract change); `<ws-canvas>`
+  handles the click semantics (plain click = select, Ctrl+click =
+  toggle/add, click on empty space = clear — only when the pointer never
+  armed a pan, so pan drags and rect drags stay unaffected); visual
+  feedback = `sel-glow` class (CSS `drop-shadow`) on every selected
+  element + **one** dashed white low-opacity rect (`[data-canvas-sel-rect]`)
+  spanning the union bbox of all selected elements inside the viewport
+  `<g>` (pans/zooms with the plan; skipped without a usable `getBBox`).
+  New event `canvas-selection` `{labels}`; a re-render clears the
+  selection. `<app-root>` shows it in a new **status-bar center span**
+  (`.status-selection`, `flex: 1`, centered) with new i18n keys
+  `selectionOne`/`selectionMany` (de „Ausgewählt: R27" / „Ausgewählt: n
+  Objekte", en „Selected: R27" / „Selected: n items"), re-synced on
+  language change. Web only, no Rust changes, no new dependencies. Tests:
+  `render.spec.ts` (data attributes), `ws-canvas.spec.ts` (click/Ctrl+
+  click/clear/glow/union rect/pan-drag guard/re-render clear),
+  `app-root.spec.ts` (status span + language sync). GUI: screenshot
+  `object-selection-multi-2026-12-13.jpeg` (see „Evidence (GUI
+  acceptance)"; DOM verification, no image input). Docs: „Canvas
+  component (Task 45)" → „Object selection", „Behavior of `<app-root>`"
+  (status bar), „Structure", „Required test cases". Version 0.2.4.
+- 2026-12-13 - User report (context menu broken, 3 points): (1) **Retargeting
+  bug — „Zoom to fit" did nothing with a real mouse**: the document
+  `pointerdown` listener of `<ws-context-menu>` checked `ev.target`,
+  which the browser **retargets** to the consumer host across the shadow
+  boundary — on a click on a menu item the check was false, the menu
+  closed on the item's pointerdown, and the `click` never selected the
+  entry (plot + result schematic: menu opened, action never ran). Fix:
+  the outside check reads `composedPath()[0]` (host + shadow root count
+  as inside), same pattern as `<ws-toolbar>` `onDocClick`. (2) **Main
+  plan had no context menu at all** (no `contextmenu` handler in
+  `<ws-canvas>`): the component now hosts its own `<ws-context-menu>`
+  (plot pattern, created in `componentDidLoad`) — new prop
+  `contextItems` (plain data channel, no `@Watch`); `contextmenu` →
+  `preventDefault` + `openAt(clientX, clientY, contextItems)`, skipped
+  while a right-button press just canceled a running drag (one-shot
+  flag in the existing button-2 drag-cancel branch); selecting
+  `zoom-fit` → `fitView()` (content fit — analogous to „An Fenster
+  anpassen"). (3) `<app-root>` passes `contextItems` to the declarative
+  `<ws-canvas>` and re-syncs them on a language change (like the result
+  panels). Web only, no Rust changes, no new dependencies. Tests:
+  `ws-context-menu.spec.ts` (retargeting regression — composed pointerdown
+  with the real path keeps the menu open), `ws-canvas.spec.ts` (menu
+  opens with `contextItems`; `zoom-fit` = the `fitView()` effect;
+  drag-cancel suppression, one-shot). GUI evidence:
+  `context-menu-zoom-fit-2026-12-13.jpeg` (all three surfaces verified
+  live with retargeting-faithful events, see „Evidence (GUI
+  acceptance)"). Version 0.2.3.
+- 2026-12-13 - User request (`.tran` operating-point display): the
+  `.tran` result tab now carries **DATAFLAG labels with the operating
+  point values** — the t = 0 sample (`points[0]` when `times[0] === 0`)
+  is the DC operating-point solution (rgspice solves the pre-transient
+  op and dumps t=0 first on `.tran` runs without `uic`; `Tstart` gates
+  output only — verified empirically, matches the standalone `.op`
+  within convergence tolerance). No t = 0 sample (`uic` or
+  `Tstart > 0`) → labels stay `???` (rgspice does not export the
+  pre-transient op for those decks). Same label rendering as `.op`
+  (anchor, `dataFlagColor`, unit suffix). Tests: `.tran` result tab
+  labels (t=0 value; `???` without t=0) in `app-root.spec.ts`.
+  Evidence: screenshot `tran-op-dataflag-labels-2026-12-13.jpeg`.
+  Version 0.2.2.
+- 2026-12-13 - User report (split divider): **the plan height follows
+  the divider drag** — supersedes the freeze/no-rescale rule that came
+  with the draggable divider. Symptoms: dragging down pushed the plan
+  down without changing its height (its lower part got clipped by the
+  wrapper), dragging up left an empty band below the plan. Cause: the
+  divider drag froze the schematic height on the first real-layout
+  move (inline `flex: none` + measured px), so the svg kept a fixed
+  height while `.result-schematic-area` filled the remaining space.
+  Fix: the freeze is removed — the schematic keeps its CSS sizing
+  (`flex: 1 1 0`, `min-height: 240px`, no inline styles), its height
+  follows the wrapper, and the plan rescales via
+  `preserveAspectRatio="xMidYMid meet"`. Clamps unchanged (plot
+  ≥ 100 px, panel height − 240 px); the clip wrapper stays (min-height
+  edge case; the clip-aware rect-zoom frame remains as a defensive
+  fallback). Tests: the two freeze tests replaced by a
+  no-inline-styles assertion (`ws-result-panel.spec.ts`,
+  `app-root.spec.ts`). Evidence: screenshot
+  `divider-height-follows-2026-12-13.jpeg`. Version 0.2.1.
+- 2026-12-13 - Task 56 (Stencil components: plot host, tab bar,
+  result pane/split divider + context menu, user request): the
+  imperative markup building left `<app-root>` — four reusable Stencil
+  components (`shadow: true`), `app-root.tsx` keeps composition + state
+  bridge only: (1) **`<ws-tab-bar>`** — declarative (props
+  `mainLabel`/`tabs`/`activeTab`/`closeLabel`, events
+  `tab-activate`/`tab-close` `{id}`); `renderTabBar()` becomes a prop
+  sync, the host keeps `[data-tab-bar]`. (2) **`<ws-plot>`** —
+  ws-canvas pattern: shadow `<svg data-result-plot class="result-plot">`,
+  props `result`/`emptyText`/`height` (@Watch)/`renderConfig`/
+  `contextItems`, `@Method requestRender`/`resetView`, event
+  `plot-legend-click` `{curve}`; owns the plot view state
+  (`PlotView | null`) + the width `ResizeObserver`; `plot-gestures.ts`
+  moved here — attach returns the handle `{detach, isDragging,
+  rightClickCancel}` (one-shot flag: a right-button press during a
+  running drag cancels the drag and suppresses the context menu —
+  Task 57 interplay). (3) **`<ws-result-panel>`** — the whole
+  `buildResultPanel` content (schematic render, hit targets, whole-net
+  highlight, DATAFLAG labels, hover hint, OP report, warnings, divider
+  drag incl. the measure-before-freeze order and clamps), imperatively
+  built like before; props `job`/`symbols`/`renderConfig` + resolved
+  texts; `result-pan-zoom.ts` moved here — the handle adds `resetView`
+  (initial view); hosts its own `<ws-context-menu>` for the schematic.
+  (4) **`<ws-context-menu>`** — generic (`@Method openAt(x, y,
+  items)`/`close()`, event `context-select` `{id}`, viewport clamp,
+  closes on select/outside click/Escape, no hardcoded text); first
+  entry **„Zoom to fit view"** (new i18n key `ctxZoomFit`, de/en
+  identical — user wording) in the plot (full data range, like the
+  double-click reset) and the result schematic (initial view); the main
+  plan (`<ws-canvas>`) is **not** touched (task scope). The
+  data-attribute contract is unchanged (`data-tab-bar`,
+  `data-result-panels`/`data-result-panel`/`data-job-id`,
+  `data-result-plot`, `data-result-divider`, `data-result-schematic`,
+  … stay on the same elements — the spec queries route through the new
+  shadow roots); the pure modules (`sim/plot.ts`, `render.ts`) are
+  unchanged; no CSS behavior change (styles moved with the components,
+  host rules stay with the consumer); no new dependencies, no Rust, no
+  JSON/WASM contract. Tests: four new spec files + the moved gesture
+  specs (handle contract); `app-root.spec.ts` migrated (shadow-root
+  queries), assertions unchanged or minimally adapted. Docs: four new
+  component sections, „Structure", „Behavior of `<app-root>`", „Read-only
+  result viewer", „Required test cases", „Evidence (GUI acceptance)".
+  GUI evidence: `task56-result-panel-2026-12-13.jpeg` (tab bar + plot +
+  divider + schematic), `task56-context-menu-plot-2026-12-13.jpeg`
+  (plot menu + zoom/reset end-to-end),
+  `task56-context-menu-schematic-2026-12-13.jpeg` (schematic menu),
+  `task56-divider-drag-2026-12-13.jpeg` (plot 400 → 160 px, schematic
+  frozen) — all DOM-verified. Version 0.2.0 (user-requested minor
+  jump from 0.1.x).
 - 2026-12-13 - Deployment: 0.1.3 published on GitHub Pages (rebuild
   via `web/build.ps1` incl. `.nojekyll`, commit `6fc864c`, subtree
   push `f12061f` to `gh-pages`); live acceptance evidence

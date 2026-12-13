@@ -7,10 +7,18 @@
 import { HTMLStencilElement, JSXBase } from "@stencil/core/internal";
 import { AsySymbol, Schematic } from "./types/ast";
 import { RenderConfig } from "./render/render";
+import { ContextMenuItem } from "./components/core/ws-context-menu/ws-context-menu";
+import { ContextMenuItem as ContextMenuItem1 } from "./components/core/ws-context-menu/ws-context-menu";
+import { SimJob, SimulationResult } from "./types/sim";
+import { TabBarItem } from "./components/core/ws-tab-bar/ws-tab-bar";
 import { TaskbarJob } from "./components/core/ws-taskbar/ws-taskbar";
 import { ToolbarMenu } from "./components/core/ws-toolbar/ws-toolbar";
 export { AsySymbol, Schematic } from "./types/ast";
 export { RenderConfig } from "./render/render";
+export { ContextMenuItem } from "./components/core/ws-context-menu/ws-context-menu";
+export { ContextMenuItem as ContextMenuItem1 } from "./components/core/ws-context-menu/ws-context-menu";
+export { SimJob, SimulationResult } from "./types/sim";
+export { TabBarItem } from "./components/core/ws-tab-bar/ws-tab-bar";
 export { TaskbarJob } from "./components/core/ws-taskbar/ws-taskbar";
 export { ToolbarMenu } from "./components/core/ws-toolbar/ws-toolbar";
 export namespace Components {
@@ -80,6 +88,14 @@ export namespace Components {
          */
         "ast": Schematic | null;
         /**
+          * Context menu entries (2026-12-13 user request; docs „Canvas component (Task 45)" → „Context menu"). A prop **without** `@Watch` — a plain data channel like `symbols`: the consumer sets the resolved items once (the component has no i18n) and the right-click menu opens with them.
+         */
+        "contextItems"?: ContextMenuItem[];
+        /**
+          * Directive context entries (Task 58, docs „Simulation Command Dialog (Task 58)"): a callback **per directive** — the component hit-tests `closest('[data-directive]')` on `contextmenu` and asks the consumer for the entries of the hit directive (argument = the `data-directive-index` attribute). A hit merges the callback's entries after `contextItems`; a miss keeps the menu unchanged. Plain data channel like `contextItems` (no `@Watch`, no i18n, no logic in the component). On a directive hit the `context-select` is re-fired from the host with `{ id, directiveIndex }` (the original menu event is stopped there — the menu only knows the id).
+         */
+        "directiveContextItems"?: (directiveIndex: number) => ContextMenuItem[];
+        /**
           * „An Fenster anpassen": fit all content into the viewBox.
          */
         "fitView": () => Promise<void>;
@@ -111,6 +127,16 @@ export namespace Components {
           * „Heraus zoomen": zoom out around the viewBox center (factor 1/1.25).
          */
         "zoomOut": () => Promise<void>;
+    }
+    interface WsContextMenu {
+        /**
+          * Closes the menu (programmatic; selection/outside-click/Escape call the same path). Idempotent while closed.
+         */
+        "close": () => Promise<void>;
+        /**
+          * Opens the menu at the viewport coordinates `(x, y)` with the given entries (one entry per item, in order) and clamps it into the viewport (measured right after the insertion — no layout in jsdom/spec → no clamp there). Idempotent: re-opening replaces the open menu.
+         */
+        "openAt": (x: number, y: number, items: ContextMenuItem1[]) => Promise<void>;
     }
     /**
      * Task 43 (docs „Dialog component (Task 43)"): reusable dialog — the
@@ -158,6 +184,142 @@ export namespace Components {
           * @default false
          */
         "open": boolean;
+    }
+    /**
+     * Task 56 (docs „Plot component (Task 56)"): reusable `.tran` plot host
+     * for the read-only result tabs — the **ws-canvas pattern** (imperative
+     * render contract, pure module unchanged): the shadow svg is rendered by
+     * the pure `renderPlot()` (`sim/plot.ts`), the component owns the plot
+     * view state and the gesture wiring (`plot-gestures.ts`, moved here).
+     * The consumer passes the **filtered** result (only the selected
+     * waveforms) via the `result` prop; the filtered result and the plot
+     * height arrive as props (`@Watch` → re-render), a legend click leaves
+     * via `plot-legend-click`. The component has no i18n (texts arrive
+     * resolved — same contract as `<ws-taskbar>`).
+     */
+    interface WsPlot {
+        /**
+          * Context menu entries (Task 56; resolved by the consumer — the component has no i18n; currently only „Zoom to fit view").
+          * @default []
+         */
+        "contextItems": ContextMenuItem[];
+        /**
+          * Placeholder shown when nothing can be drawn (i18n `plotHint`, resolved by the consumer).
+          * @default ''
+         */
+        "emptyText": string;
+        /**
+          * Plot height in px — set by the `<ws-result-panel>` divider drag. `@Watch` → re-render.
+          * @default 400
+         */
+        "height": number;
+        /**
+          * Render config (data channel — read at the next render, no `@Watch`).
+          * @default defaultConfig
+         */
+        "renderConfig": RenderConfig;
+        /**
+          * Renders the plot into the shadow svg (pure `renderPlot`); width = the measured svg width with the `PLOT_WIDTH` fallback (no layout, e. g. jsdom).
+         */
+        "requestRender": () => Promise<void>;
+        /**
+          * Resets the view to the full data range (context menu „Zoom to fit view" — the same as the double-click reset).
+         */
+        "resetView": () => Promise<void>;
+        /**
+          * The (filtered) simulation result — `null` renders the empty placeholder (`emptyText`). `@Watch` → re-render.
+          * @default null
+         */
+        "result": SimulationResult | null;
+    }
+    /**
+     * Task 56 (docs „Result panel component (Task 56)"): reusable read-only
+     * result tab panel, extracted from `buildResultPanel()` — the panel keeps
+     * the **imperative render contract** (the content is built imperatively
+     * into the shadow root, as before; no declarative restructure, task
+     * scope). The consumer (`<app-root>`) renders `<ws-result-panel>` hosts
+     * inside the `[data-result-panels]` container; the host keeps the class
+     * `result-panel` + the attribute `data-result-panel` (value = job id) and
+     * the `[hidden]` toggling stays with the app root — the `.result-panel`
+     * host CSS rule stays in `app-root.css`.
+     * Data channels (the panel is built once, ws-canvas pattern — no
+     * declarative re-render): `job`, `symbols`, `renderConfig` + the
+     * resolved texts `plotHint`/`simOpPoint`/`warningsTitle`/`contextItems`
+     * (the component has no i18n — same contract as `<ws-taskbar>`). A
+     * language change re-syncs the text props (`applyLanguage()` — `data-
+     * i18n` does not reach the panel shadow); the `@Watch` handlers apply
+     * the new texts to the built content (headings, `<ws-plot>` `emptyText`
+     * + forwarded `contextItems`) — no rebuild. The panel owns the `.tran`
+     * net selection: a net click toggles `v(<net>)` → the filtered result
+     * goes to the `<ws-plot>` `result` prop (`@Watch` → re-render); a
+     * `plot-legend-click` removes the curve the same way.
+     */
+    interface WsResultPanel {
+        /**
+          * Context menu entries (Task 56; resolved by the consumer — the component has no i18n; currently only „Zoom to fit view").
+          * @default []
+         */
+        "contextItems": ContextMenuItem[];
+        /**
+          * The finished job (id + result + netlist/snapshot) — read at build.
+         */
+        "job": SimJob;
+        /**
+          * Placeholder for the empty plot (i18n `plotHint`, resolved).
+          * @default ''
+         */
+        "plotHint": string;
+        /**
+          * Render config (data channel).
+          * @default defaultConfig
+         */
+        "renderConfig": RenderConfig;
+        /**
+          * Heading of the operating-point report (i18n `simOpPoint`, resolved).
+          * @default ''
+         */
+        "simOpPoint": string;
+        /**
+          * Symbol map for the snapshot render (data channel; same type as the `<ws-canvas>` `symbols` prop).
+         */
+        "symbols": Map<string, AsySymbol>;
+        /**
+          * Heading of the warnings section (i18n `simWarnings`, resolved).
+          * @default ''
+         */
+        "warningsTitle": string;
+    }
+    /**
+     * Task 56 (docs „Tab bar component (Task 56)"): presentation-only tab
+     * bar under the menu bar — one editable main tab + N read-only result
+     * tabs (✕ closes). **Declarative** like `<ws-taskbar>`/`<ws-toolbar>`
+     * (the tab bar carries no imperative SVG, so a Stencil re-render is
+     * safe): state comes in as props, actions leave as events. The app root
+     * keeps the tab state (source of truth = job/tab state, Task 52) and
+     * syncs the props imperatively (`syncTabBar` — the app root itself does
+     * not re-render).
+     */
+    interface WsTabBar {
+        /**
+          * Id of the active tab: `'main'` or a result-tab job id.
+          * @default 'main'
+         */
+        "activeTab": string;
+        /**
+          * `aria-label` of the ✕ buttons (i18n `closeAria`, resolved by the app root).
+          * @default ''
+         */
+        "closeLabel": string;
+        /**
+          * Label of the editable main tab (file name, fallback i18n `tabPlan` — resolved by the app root).
+          * @default ''
+         */
+        "mainLabel": string;
+        /**
+          * The result tabs, in opening order (read-only snapshots).
+          * @default []
+         */
+        "tabs": TabBarItem[];
     }
     /**
      * Task 52 (docs „Asynchrone Simulations-Aufträge (Task 52)" → „Task
@@ -278,6 +440,12 @@ declare global {
         prototype: HTMLWsCanvasElement;
         new (): HTMLWsCanvasElement;
     };
+    interface HTMLWsContextMenuElement extends Components.WsContextMenu, HTMLStencilElement {
+    }
+    var HTMLWsContextMenuElement: {
+        prototype: HTMLWsContextMenuElement;
+        new (): HTMLWsContextMenuElement;
+    };
     /**
      * Task 43 (docs „Dialog component (Task 43)"): reusable dialog — the
      * presentation and interaction of the viewer dialogs (card, header, ✕,
@@ -291,6 +459,68 @@ declare global {
     var HTMLWsDialogElement: {
         prototype: HTMLWsDialogElement;
         new (): HTMLWsDialogElement;
+    };
+    /**
+     * Task 56 (docs „Plot component (Task 56)"): reusable `.tran` plot host
+     * for the read-only result tabs — the **ws-canvas pattern** (imperative
+     * render contract, pure module unchanged): the shadow svg is rendered by
+     * the pure `renderPlot()` (`sim/plot.ts`), the component owns the plot
+     * view state and the gesture wiring (`plot-gestures.ts`, moved here).
+     * The consumer passes the **filtered** result (only the selected
+     * waveforms) via the `result` prop; the filtered result and the plot
+     * height arrive as props (`@Watch` → re-render), a legend click leaves
+     * via `plot-legend-click`. The component has no i18n (texts arrive
+     * resolved — same contract as `<ws-taskbar>`).
+     */
+    interface HTMLWsPlotElement extends Components.WsPlot, HTMLStencilElement {
+    }
+    var HTMLWsPlotElement: {
+        prototype: HTMLWsPlotElement;
+        new (): HTMLWsPlotElement;
+    };
+    /**
+     * Task 56 (docs „Result panel component (Task 56)"): reusable read-only
+     * result tab panel, extracted from `buildResultPanel()` — the panel keeps
+     * the **imperative render contract** (the content is built imperatively
+     * into the shadow root, as before; no declarative restructure, task
+     * scope). The consumer (`<app-root>`) renders `<ws-result-panel>` hosts
+     * inside the `[data-result-panels]` container; the host keeps the class
+     * `result-panel` + the attribute `data-result-panel` (value = job id) and
+     * the `[hidden]` toggling stays with the app root — the `.result-panel`
+     * host CSS rule stays in `app-root.css`.
+     * Data channels (the panel is built once, ws-canvas pattern — no
+     * declarative re-render): `job`, `symbols`, `renderConfig` + the
+     * resolved texts `plotHint`/`simOpPoint`/`warningsTitle`/`contextItems`
+     * (the component has no i18n — same contract as `<ws-taskbar>`). A
+     * language change re-syncs the text props (`applyLanguage()` — `data-
+     * i18n` does not reach the panel shadow); the `@Watch` handlers apply
+     * the new texts to the built content (headings, `<ws-plot>` `emptyText`
+     * + forwarded `contextItems`) — no rebuild. The panel owns the `.tran`
+     * net selection: a net click toggles `v(<net>)` → the filtered result
+     * goes to the `<ws-plot>` `result` prop (`@Watch` → re-render); a
+     * `plot-legend-click` removes the curve the same way.
+     */
+    interface HTMLWsResultPanelElement extends Components.WsResultPanel, HTMLStencilElement {
+    }
+    var HTMLWsResultPanelElement: {
+        prototype: HTMLWsResultPanelElement;
+        new (): HTMLWsResultPanelElement;
+    };
+    /**
+     * Task 56 (docs „Tab bar component (Task 56)"): presentation-only tab
+     * bar under the menu bar — one editable main tab + N read-only result
+     * tabs (✕ closes). **Declarative** like `<ws-taskbar>`/`<ws-toolbar>`
+     * (the tab bar carries no imperative SVG, so a Stencil re-render is
+     * safe): state comes in as props, actions leave as events. The app root
+     * keeps the tab state (source of truth = job/tab state, Task 52) and
+     * syncs the props imperatively (`syncTabBar` — the app root itself does
+     * not re-render).
+     */
+    interface HTMLWsTabBarElement extends Components.WsTabBar, HTMLStencilElement {
+    }
+    var HTMLWsTabBarElement: {
+        prototype: HTMLWsTabBarElement;
+        new (): HTMLWsTabBarElement;
     };
     /**
      * Task 52 (docs „Asynchrone Simulations-Aufträge (Task 52)" → „Task
@@ -327,7 +557,11 @@ declare global {
         "app-root": HTMLAppRootElement;
         "ws-button": HTMLWsButtonElement;
         "ws-canvas": HTMLWsCanvasElement;
+        "ws-context-menu": HTMLWsContextMenuElement;
         "ws-dialog": HTMLWsDialogElement;
+        "ws-plot": HTMLWsPlotElement;
+        "ws-result-panel": HTMLWsResultPanelElement;
+        "ws-tab-bar": HTMLWsTabBarElement;
         "ws-taskbar": HTMLWsTaskbarElement;
         "ws-toolbar": HTMLWsToolbarElement;
     }
@@ -395,6 +629,14 @@ declare namespace LocalJSX {
          */
         "ast"?: Schematic | null;
         /**
+          * Context menu entries (2026-12-13 user request; docs „Canvas component (Task 45)" → „Context menu"). A prop **without** `@Watch` — a plain data channel like `symbols`: the consumer sets the resolved items once (the component has no i18n) and the right-click menu opens with them.
+         */
+        "contextItems"?: ContextMenuItem[];
+        /**
+          * Directive context entries (Task 58, docs „Simulation Command Dialog (Task 58)"): a callback **per directive** — the component hit-tests `closest('[data-directive]')` on `contextmenu` and asks the consumer for the entries of the hit directive (argument = the `data-directive-index` attribute). A hit merges the callback's entries after `contextItems`; a miss keeps the menu unchanged. Plain data channel like `contextItems` (no `@Watch`, no i18n, no logic in the component). On a directive hit the `context-select` is re-fired from the host with `{ id, directiveIndex }` (the original menu event is stopped there — the menu only knows the id).
+         */
+        "directiveContextItems"?: (directiveIndex: number) => ContextMenuItem[];
+        /**
           * Render configuration passed through to `renderSchematic()` (omitted = the `render.ts` default). Changing it re-renders.
          */
         "renderConfig"?: RenderConfig;
@@ -402,6 +644,8 @@ declare namespace LocalJSX {
           * Symbol resolution map for the renderer. A prop **without** `@Watch` — a pure data channel: Stencil only exposes decorated members on the host element (plain fields never reach the instance), and without a watcher the assignment triggers no render, so the consumer keeps a single render contract: set `symbols` **before** assigning `ast` or calling `requestRender()`.
          */
         "symbols"?: Map<string, AsySymbol>;
+    }
+    interface WsContextMenu {
     }
     /**
      * Task 43 (docs „Dialog component (Task 43)"): reusable dialog — the
@@ -449,6 +693,134 @@ declare namespace LocalJSX {
           * @default false
          */
         "open"?: boolean;
+    }
+    /**
+     * Task 56 (docs „Plot component (Task 56)"): reusable `.tran` plot host
+     * for the read-only result tabs — the **ws-canvas pattern** (imperative
+     * render contract, pure module unchanged): the shadow svg is rendered by
+     * the pure `renderPlot()` (`sim/plot.ts`), the component owns the plot
+     * view state and the gesture wiring (`plot-gestures.ts`, moved here).
+     * The consumer passes the **filtered** result (only the selected
+     * waveforms) via the `result` prop; the filtered result and the plot
+     * height arrive as props (`@Watch` → re-render), a legend click leaves
+     * via `plot-legend-click`. The component has no i18n (texts arrive
+     * resolved — same contract as `<ws-taskbar>`).
+     */
+    interface WsPlot {
+        /**
+          * Context menu entries (Task 56; resolved by the consumer — the component has no i18n; currently only „Zoom to fit view").
+          * @default []
+         */
+        "contextItems"?: ContextMenuItem[];
+        /**
+          * Placeholder shown when nothing can be drawn (i18n `plotHint`, resolved by the consumer).
+          * @default ''
+         */
+        "emptyText"?: string;
+        /**
+          * Plot height in px — set by the `<ws-result-panel>` divider drag. `@Watch` → re-render.
+          * @default 400
+         */
+        "height"?: number;
+        /**
+          * Render config (data channel — read at the next render, no `@Watch`).
+          * @default defaultConfig
+         */
+        "renderConfig"?: RenderConfig;
+        /**
+          * The (filtered) simulation result — `null` renders the empty placeholder (`emptyText`). `@Watch` → re-render.
+          * @default null
+         */
+        "result"?: SimulationResult | null;
+    }
+    /**
+     * Task 56 (docs „Result panel component (Task 56)"): reusable read-only
+     * result tab panel, extracted from `buildResultPanel()` — the panel keeps
+     * the **imperative render contract** (the content is built imperatively
+     * into the shadow root, as before; no declarative restructure, task
+     * scope). The consumer (`<app-root>`) renders `<ws-result-panel>` hosts
+     * inside the `[data-result-panels]` container; the host keeps the class
+     * `result-panel` + the attribute `data-result-panel` (value = job id) and
+     * the `[hidden]` toggling stays with the app root — the `.result-panel`
+     * host CSS rule stays in `app-root.css`.
+     * Data channels (the panel is built once, ws-canvas pattern — no
+     * declarative re-render): `job`, `symbols`, `renderConfig` + the
+     * resolved texts `plotHint`/`simOpPoint`/`warningsTitle`/`contextItems`
+     * (the component has no i18n — same contract as `<ws-taskbar>`). A
+     * language change re-syncs the text props (`applyLanguage()` — `data-
+     * i18n` does not reach the panel shadow); the `@Watch` handlers apply
+     * the new texts to the built content (headings, `<ws-plot>` `emptyText`
+     * + forwarded `contextItems`) — no rebuild. The panel owns the `.tran`
+     * net selection: a net click toggles `v(<net>)` → the filtered result
+     * goes to the `<ws-plot>` `result` prop (`@Watch` → re-render); a
+     * `plot-legend-click` removes the curve the same way.
+     */
+    interface WsResultPanel {
+        /**
+          * Context menu entries (Task 56; resolved by the consumer — the component has no i18n; currently only „Zoom to fit view").
+          * @default []
+         */
+        "contextItems"?: ContextMenuItem[];
+        /**
+          * The finished job (id + result + netlist/snapshot) — read at build.
+         */
+        "job": SimJob;
+        /**
+          * Placeholder for the empty plot (i18n `plotHint`, resolved).
+          * @default ''
+         */
+        "plotHint"?: string;
+        /**
+          * Render config (data channel).
+          * @default defaultConfig
+         */
+        "renderConfig"?: RenderConfig;
+        /**
+          * Heading of the operating-point report (i18n `simOpPoint`, resolved).
+          * @default ''
+         */
+        "simOpPoint"?: string;
+        /**
+          * Symbol map for the snapshot render (data channel; same type as the `<ws-canvas>` `symbols` prop).
+         */
+        "symbols": Map<string, AsySymbol>;
+        /**
+          * Heading of the warnings section (i18n `simWarnings`, resolved).
+          * @default ''
+         */
+        "warningsTitle"?: string;
+    }
+    /**
+     * Task 56 (docs „Tab bar component (Task 56)"): presentation-only tab
+     * bar under the menu bar — one editable main tab + N read-only result
+     * tabs (✕ closes). **Declarative** like `<ws-taskbar>`/`<ws-toolbar>`
+     * (the tab bar carries no imperative SVG, so a Stencil re-render is
+     * safe): state comes in as props, actions leave as events. The app root
+     * keeps the tab state (source of truth = job/tab state, Task 52) and
+     * syncs the props imperatively (`syncTabBar` — the app root itself does
+     * not re-render).
+     */
+    interface WsTabBar {
+        /**
+          * Id of the active tab: `'main'` or a result-tab job id.
+          * @default 'main'
+         */
+        "activeTab"?: string;
+        /**
+          * `aria-label` of the ✕ buttons (i18n `closeAria`, resolved by the app root).
+          * @default ''
+         */
+        "closeLabel"?: string;
+        /**
+          * Label of the editable main tab (file name, fallback i18n `tabPlan` — resolved by the app root).
+          * @default ''
+         */
+        "mainLabel"?: string;
+        /**
+          * The result tabs, in opening order (read-only snapshots).
+          * @default []
+         */
+        "tabs"?: TabBarItem[];
     }
     /**
      * Task 52 (docs „Asynchrone Simulations-Aufträge (Task 52)" → „Task
@@ -534,6 +906,20 @@ declare namespace LocalJSX {
         "closeLabel": string;
         "labelledby": string;
     }
+    interface WsPlotAttributes {
+        "emptyText": string;
+        "height": number;
+    }
+    interface WsResultPanelAttributes {
+        "plotHint": string;
+        "simOpPoint": string;
+        "warningsTitle": string;
+    }
+    interface WsTabBarAttributes {
+        "mainLabel": string;
+        "activeTab": string;
+        "closeLabel": string;
+    }
     interface WsTaskbarAttributes {
         "activeText": string;
         "timerText": string;
@@ -550,7 +936,11 @@ declare namespace LocalJSX {
         "app-root": AppRoot;
         "ws-button": Omit<WsButton, keyof WsButtonAttributes> & { [K in keyof WsButton & keyof WsButtonAttributes]?: WsButton[K] } & { [K in keyof WsButton & keyof WsButtonAttributes as `attr:${K}`]?: WsButtonAttributes[K] } & { [K in keyof WsButton & keyof WsButtonAttributes as `prop:${K}`]?: WsButton[K] };
         "ws-canvas": WsCanvas;
+        "ws-context-menu": WsContextMenu;
         "ws-dialog": Omit<WsDialog, keyof WsDialogAttributes> & { [K in keyof WsDialog & keyof WsDialogAttributes]?: WsDialog[K] } & { [K in keyof WsDialog & keyof WsDialogAttributes as `attr:${K}`]?: WsDialogAttributes[K] } & { [K in keyof WsDialog & keyof WsDialogAttributes as `prop:${K}`]?: WsDialog[K] };
+        "ws-plot": Omit<WsPlot, keyof WsPlotAttributes> & { [K in keyof WsPlot & keyof WsPlotAttributes]?: WsPlot[K] } & { [K in keyof WsPlot & keyof WsPlotAttributes as `attr:${K}`]?: WsPlotAttributes[K] } & { [K in keyof WsPlot & keyof WsPlotAttributes as `prop:${K}`]?: WsPlot[K] };
+        "ws-result-panel": Omit<WsResultPanel, keyof WsResultPanelAttributes> & { [K in keyof WsResultPanel & keyof WsResultPanelAttributes]?: WsResultPanel[K] } & { [K in keyof WsResultPanel & keyof WsResultPanelAttributes as `attr:${K}`]?: WsResultPanelAttributes[K] } & { [K in keyof WsResultPanel & keyof WsResultPanelAttributes as `prop:${K}`]?: WsResultPanel[K] };
+        "ws-tab-bar": Omit<WsTabBar, keyof WsTabBarAttributes> & { [K in keyof WsTabBar & keyof WsTabBarAttributes]?: WsTabBar[K] } & { [K in keyof WsTabBar & keyof WsTabBarAttributes as `attr:${K}`]?: WsTabBarAttributes[K] } & { [K in keyof WsTabBar & keyof WsTabBarAttributes as `prop:${K}`]?: WsTabBar[K] };
         "ws-taskbar": Omit<WsTaskbar, keyof WsTaskbarAttributes> & { [K in keyof WsTaskbar & keyof WsTaskbarAttributes]?: WsTaskbar[K] } & { [K in keyof WsTaskbar & keyof WsTaskbarAttributes as `attr:${K}`]?: WsTaskbarAttributes[K] } & { [K in keyof WsTaskbar & keyof WsTaskbarAttributes as `prop:${K}`]?: WsTaskbar[K] };
         "ws-toolbar": Omit<WsToolbar, keyof WsToolbarAttributes> & { [K in keyof WsToolbar & keyof WsToolbarAttributes]?: WsToolbar[K] } & { [K in keyof WsToolbar & keyof WsToolbarAttributes as `attr:${K}`]?: WsToolbarAttributes[K] } & { [K in keyof WsToolbar & keyof WsToolbarAttributes as `prop:${K}`]?: WsToolbar[K] };
     }
@@ -594,6 +984,7 @@ declare module "@stencil/core" {
              * plain fields + imperative DOM updates.
              */
             "ws-canvas": LocalJSX.IntrinsicElements["ws-canvas"] & JSXBase.HTMLAttributes<HTMLWsCanvasElement>;
+            "ws-context-menu": LocalJSX.IntrinsicElements["ws-context-menu"] & JSXBase.HTMLAttributes<HTMLWsContextMenuElement>;
             /**
              * Task 43 (docs „Dialog component (Task 43)"): reusable dialog — the
              * presentation and interaction of the viewer dialogs (card, header, ✕,
@@ -603,6 +994,53 @@ declare module "@stencil/core" {
              * shadow root.
              */
             "ws-dialog": LocalJSX.IntrinsicElements["ws-dialog"] & JSXBase.HTMLAttributes<HTMLWsDialogElement>;
+            /**
+             * Task 56 (docs „Plot component (Task 56)"): reusable `.tran` plot host
+             * for the read-only result tabs — the **ws-canvas pattern** (imperative
+             * render contract, pure module unchanged): the shadow svg is rendered by
+             * the pure `renderPlot()` (`sim/plot.ts`), the component owns the plot
+             * view state and the gesture wiring (`plot-gestures.ts`, moved here).
+             * The consumer passes the **filtered** result (only the selected
+             * waveforms) via the `result` prop; the filtered result and the plot
+             * height arrive as props (`@Watch` → re-render), a legend click leaves
+             * via `plot-legend-click`. The component has no i18n (texts arrive
+             * resolved — same contract as `<ws-taskbar>`).
+             */
+            "ws-plot": LocalJSX.IntrinsicElements["ws-plot"] & JSXBase.HTMLAttributes<HTMLWsPlotElement>;
+            /**
+             * Task 56 (docs „Result panel component (Task 56)"): reusable read-only
+             * result tab panel, extracted from `buildResultPanel()` — the panel keeps
+             * the **imperative render contract** (the content is built imperatively
+             * into the shadow root, as before; no declarative restructure, task
+             * scope). The consumer (`<app-root>`) renders `<ws-result-panel>` hosts
+             * inside the `[data-result-panels]` container; the host keeps the class
+             * `result-panel` + the attribute `data-result-panel` (value = job id) and
+             * the `[hidden]` toggling stays with the app root — the `.result-panel`
+             * host CSS rule stays in `app-root.css`.
+             * Data channels (the panel is built once, ws-canvas pattern — no
+             * declarative re-render): `job`, `symbols`, `renderConfig` + the
+             * resolved texts `plotHint`/`simOpPoint`/`warningsTitle`/`contextItems`
+             * (the component has no i18n — same contract as `<ws-taskbar>`). A
+             * language change re-syncs the text props (`applyLanguage()` — `data-
+             * i18n` does not reach the panel shadow); the `@Watch` handlers apply
+             * the new texts to the built content (headings, `<ws-plot>` `emptyText`
+             * + forwarded `contextItems`) — no rebuild. The panel owns the `.tran`
+             * net selection: a net click toggles `v(<net>)` → the filtered result
+             * goes to the `<ws-plot>` `result` prop (`@Watch` → re-render); a
+             * `plot-legend-click` removes the curve the same way.
+             */
+            "ws-result-panel": LocalJSX.IntrinsicElements["ws-result-panel"] & JSXBase.HTMLAttributes<HTMLWsResultPanelElement>;
+            /**
+             * Task 56 (docs „Tab bar component (Task 56)"): presentation-only tab
+             * bar under the menu bar — one editable main tab + N read-only result
+             * tabs (✕ closes). **Declarative** like `<ws-taskbar>`/`<ws-toolbar>`
+             * (the tab bar carries no imperative SVG, so a Stencil re-render is
+             * safe): state comes in as props, actions leave as events. The app root
+             * keeps the tab state (source of truth = job/tab state, Task 52) and
+             * syncs the props imperatively (`syncTabBar` — the app root itself does
+             * not re-render).
+             */
+            "ws-tab-bar": LocalJSX.IntrinsicElements["ws-tab-bar"] & JSXBase.HTMLAttributes<HTMLWsTabBarElement>;
             /**
              * Task 52 (docs „Asynchrone Simulations-Aufträge (Task 52)" → „Task
              * bar"): presentation-only task bar — state comes in as props, actions

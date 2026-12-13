@@ -254,10 +254,10 @@ describe('attachResultPanZoom (result-tab schematic pan/zoom)', () => {
   it('detach() removes the listeners (no further transform changes)', () => {
     const { svg, viewport } = setup();
     stubCtm(svg, 2);
-    const detach = attachResultPanZoom(svg, viewport);
+    const handle = attachResultPanZoom(svg, viewport);
     svg.dispatchEvent(wheelEvent({ clientX: 100, clientY: 100, deltaY: -100 }));
     expect(viewport.getAttribute('transform')).not.toBeNull();
-    detach();
+    handle.detach();
     const before = viewport.getAttribute('transform');
     svg.dispatchEvent(wheelEvent({ clientX: 100, clientY: 100, deltaY: -100 }));
     expect(viewport.getAttribute('transform')).toBe(before);
@@ -351,10 +351,11 @@ describe('attachResultPanZoom (result-tab schematic pan/zoom)', () => {
   });
 
   it('rect release fits + centers the CLIPPED visible region when the svg sits in a shorter clip wrapper (2026-12-13 bugfix)', () => {
-    // The `.tran` panel structure: the frozen schematic svg can be
-    // taller than its clip wrapper `.result-schematic-area` — then the
-    // fit frame + centering target are the wrapper ∩ svg region (the
-    // old full-svg frame put the rect center into the hidden part).
+    // The `.tran` panel structure: if the schematic svg is ever taller
+    // than its wrapper `.result-schematic-area` (defensive case, e.g. a
+    // min-height overflow) — then the fit frame + centering target are
+    // the wrapper ∩ svg region (the full-svg frame would put the rect
+    // center into the hidden part).
     const { svg, viewport } = setup();
     const wrapper = document.createElement('div');
     wrapper.classList.add('result-schematic-area');
@@ -362,7 +363,7 @@ describe('attachResultPanZoom (result-tab schematic pan/zoom)', () => {
     wrapper.appendChild(svg);
     svg.setAttribute('viewBox', '0 0 100 100');
     stubCtm(svg, 2);
-    // Frozen svg 400×600 px at top 100, wrapper clips the top 150 px
+    // Svg 400×600 px at top 100, wrapper clips the top 150 px
     // (non-zero tops: the band height must come from the INTERSECTION,
     // not from absolute bottom coordinates).
     stubRect(svg, { top: 100, left: 0, width: 400, height: 600 });
@@ -485,5 +486,59 @@ describe('attachResultPanZoom (result-tab schematic pan/zoom)', () => {
     expect(viewport.getAttribute('transform')).toBeNull();
     svg.dispatchEvent(pointerEvent('pointerup', { clientX: 101, clientY: 100 }));
     expect(svg.classList.contains('panning')).toBe(false);
+  });
+
+  // --- Handle contract (Task 56, docs „Required test cases") ----------------
+
+  it('handle: `isDragging()` tracks the drag (false while idle)', () => {
+    const { svg, viewport } = setup();
+    stubCtm(svg, 2);
+    const handle = attachResultPanZoom(svg, viewport);
+    expect(handle.isDragging()).toBe(false);
+    // A single left press arms the pan (the 4 px threshold only gates
+    // the transform) — a drag is running from the press on.
+    svg.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100 }));
+    expect(handle.isDragging()).toBe(true);
+    svg.dispatchEvent(pointerEvent('pointerup', { clientX: 100, clientY: 100 }));
+    expect(handle.isDragging()).toBe(false);
+  });
+
+  it('handle: `rightClickCancel()` is one-shot after a canceling right-press', () => {
+    const { svg, viewport } = setup();
+    stubCtm(svg, 2);
+    const handle = attachResultPanZoom(svg, viewport);
+    // Left-drag (panning) → running drag.
+    svg.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100 }));
+    svg.dispatchEvent(pointerEvent('pointermove', { clientX: 110, clientY: 100 }));
+    expect(handle.isDragging()).toBe(true);
+    // Right-press during the drag cancels it and sets the one-shot flag.
+    svg.dispatchEvent(
+      pointerEvent('pointerdown', { button: 2, clientX: 110, clientY: 100 })
+    );
+    expect(handle.isDragging()).toBe(false);
+    expect(handle.rightClickCancel()).toBe(true);
+    // Consumed on read — a second read stays false.
+    expect(handle.rightClickCancel()).toBe(false);
+    // A right-press without a running drag does not set the flag.
+    svg.dispatchEvent(
+      pointerEvent('pointerdown', { button: 2, clientX: 100, clientY: 100 })
+    );
+    expect(handle.rightClickCancel()).toBe(false);
+  });
+
+  it('handle: `resetView()` restores the initial transform (k=1/tx=0/ty=0)', () => {
+    const { svg, viewport } = setup();
+    svg.setAttribute('viewBox', '0 0 200 100');
+    stubCtm(svg, 2);
+    const handle = attachResultPanZoom(svg, viewport);
+    // Wheel zoom + pan → a transformed view.
+    svg.dispatchEvent(wheelEvent({ clientX: 100, clientY: 100, deltaY: -100 }));
+    svg.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100 }));
+    svg.dispatchEvent(pointerEvent('pointermove', { clientX: 110, clientY: 100 }));
+    expect(viewport.getAttribute('transform')).not.toBe(
+      'translate(0 0) scale(1)'
+    );
+    handle.resetView();
+    expect(viewport.getAttribute('transform')).toBe('translate(0 0) scale(1)');
   });
 });

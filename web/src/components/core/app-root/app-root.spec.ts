@@ -62,6 +62,10 @@ import { WsButton } from '../ws-button/ws-button';
 import { WsCanvas } from '../ws-canvas/ws-canvas';
 import { WsDialog } from '../ws-dialog/ws-dialog';
 import { TaskbarJob, WsTaskbar } from '../ws-taskbar/ws-taskbar';
+import { WsTabBar } from '../ws-tab-bar/ws-tab-bar';
+import { WsContextMenu } from '../ws-context-menu/ws-context-menu';
+import { WsPlot } from '../ws-plot/ws-plot';
+import { WsResultPanel } from '../ws-result-panel/ws-result-panel';
 import { WsToolbar } from '../ws-toolbar/ws-toolbar';
 
 /** State + private handlers of <app-root> (private, typed here). */
@@ -99,7 +103,18 @@ function canvasShadowOf(page: SpecPage): ShadowRoot {
 
 async function page(): Promise<SpecPage> {
   return newSpecPage({
-    components: [AppRoot, WsButton, WsCanvas, WsDialog, WsTaskbar, WsToolbar],
+    components: [
+      AppRoot,
+      WsButton,
+      WsCanvas,
+      WsContextMenu,
+      WsDialog,
+      WsPlot,
+      WsResultPanel,
+      WsTabBar,
+      WsTaskbar,
+      WsToolbar,
+    ],
     html: `<app-root></app-root>`,
   });
 }
@@ -3760,11 +3775,15 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     return el;
   }
 
-  /** Tab bar (Task 52, `[data-tab-bar]`). */
-  function tabBarOf(p: SpecPage): HTMLElement {
-    const bar = shadowOf(p).querySelector<HTMLElement>('[data-tab-bar]');
-    if (bar === null) throw new Error('tab bar (`[data-tab-bar]`) not found');
-    return bar;
+  /** Tab bar (Task 52, `[data-tab-bar]`; Task 56: the `<ws-tab-bar>`
+   *  host — the tabs live in its shadow root, so the queries return the
+   *  shadow root). */
+  function tabBarOf(p: SpecPage): ParentNode {
+    const host = shadowOf(p).querySelector<HTMLElement>('[data-tab-bar]');
+    if (host === null) throw new Error('tab bar (`[data-tab-bar]`) not found');
+    const root = host.shadowRoot;
+    if (root === null) throw new Error('ws-tab-bar shadow root not found');
+    return root;
   }
 
   /** Tab `id` of the tab bar (main tab: `id = 'main'`). */
@@ -3779,6 +3798,30 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     const panel = shadowOf(p).querySelector<HTMLElement>(`[data-result-panel="${jobId}"]`);
     if (panel === null) throw new Error(`result panel "${jobId}" not found`);
     return panel;
+  }
+
+  /** Plot svg of a `.tran` panel (Task 56: the svg carries
+   *  `[data-result-plot]` and lives inside the `<ws-plot>` shadow
+   *  root — which itself lives inside the `<ws-result-panel>` shadow
+   *  root). */
+  function plotSvgOf(panel: HTMLElement): SVGSVGElement {
+    const host = panelShadowOf(panel).querySelector('ws-plot');
+    if (host === null) throw new Error('ws-plot host not found');
+    const root = host.shadowRoot;
+    if (root === null) throw new Error('ws-plot shadow root not found');
+    const svg = root.querySelector<SVGSVGElement>('[data-result-plot]');
+    if (svg === null) throw new Error('plot svg not found');
+    return svg;
+  }
+
+  /** Shadow root of a result panel host (Task 56: the panel content —
+   *  plot/divider/schematic/hits/labels/hint/report/warnings — lives
+   *  inside the `<ws-result-panel>` shadow root; the host itself keeps
+   *  `data-result-panel` + the `[hidden]` toggling). */
+  function panelShadowOf(panel: HTMLElement): ParentNode {
+    const root = panel.shadowRoot;
+    if (root === null) throw new Error('result panel shadow root not found');
+    return root;
   }
 
   /** The `.canvas` wrapper — hidden while a result tab is active. */
@@ -4055,7 +4098,8 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     const panel = resultPanelOf(p, 'job-1');
     // DATAFLAG labels (moved from the plan into the result tab): net `1`
     // at (100,120): v(1) = 5.001 → round(50.01)/10 = 5 → `5 V`.
-    const labels = panel.querySelector('[data-result-labels]');
+    // Task 56: the panel content lives in the `<ws-result-panel>` shadow.
+    const labels = panelShadowOf(panel).querySelector('[data-result-labels]');
     expect(labels).not.toBeNull();
     expect(
       Array.from(labels!.querySelectorAll('text')).map((t) => t.textContent)
@@ -4065,18 +4109,20 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     expect(labels!.querySelector('text')!.getAttribute('text-anchor')).toBe(
       'middle'
     );
-    // Hover hints: hit layer (one line per wire + one circle per FLAG)
-    // with `data-net`; the hint shows net name + voltage.
-    const hits = panel.querySelector('[data-result-hits]');
+    // Hover hints: hit layer (one polyline per wire + one circle per
+    // FLAG) with `data-net`; the hint shows net name + voltage.
+    const hits = panelShadowOf(panel).querySelector('[data-result-hits]');
     expect(hits).not.toBeNull();
-    expect(hits!.querySelectorAll('line')).toHaveLength(3);
+    expect(hits!.querySelectorAll('polyline')).toHaveLength(3);
     expect(hits!.querySelectorAll('circle')).toHaveLength(2);
     // First wire (100,100)→(100,150) carries FLAG `1` → net `1`.
-    expect(hits!.querySelectorAll('line')[0].getAttribute('data-net')).toBe('1');
-    const hint = panel.querySelector<HTMLElement>('.sim-hint');
+    expect(hits!.querySelectorAll('polyline')[0].getAttribute('data-net')).toBe(
+      '1'
+    );
+    const hint = panelShadowOf(panel).querySelector<HTMLElement>('.sim-hint');
     expect(hint).not.toBeNull();
     expect(hint!.hidden).toBe(true);
-    hits!.querySelectorAll('line')[0].dispatchEvent(
+    hits!.querySelectorAll('polyline')[0].dispatchEvent(
       new MouseEvent('pointermove', { bubbles: true, clientX: 20, clientY: 20 })
     );
     expect(hint!.hidden).toBe(false);
@@ -4084,13 +4130,13 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     expect(hint!.querySelector('.sim-hint-value')?.textContent).toBe(
       'v(1) = 5.001 V'
     );
-    hits!.querySelectorAll('line')[0].dispatchEvent(
+    hits!.querySelectorAll('polyline')[0].dispatchEvent(
       new MouseEvent('pointerout', { bubbles: true })
     );
     expect(hint!.hidden).toBe(true);
     // Operating-point report (moved from the old simulation dialog):
     // one line per waveform, rgspice order, names capitalized.
-    const pre = panel.querySelector('[data-sim-report]');
+    const pre = panelShadowOf(panel).querySelector('[data-sim-report]');
     expect(pre).not.toBeNull();
     expect(pre?.textContent).toBe(
       [
@@ -4104,14 +4150,69 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
       'Operating Point'
     );
     // Not red: the report is no error block.
-    expect(panel.querySelector('.sim-error')).toBeNull();
+    expect(panelShadowOf(panel).querySelector('.sim-error')).toBeNull();
     // Warnings section (shared by `.op`/`.tran` result tabs).
-    const warnings = panel.querySelector<HTMLElement>('[data-sim-warnings]');
+    const warnings = panelShadowOf(panel).querySelector<HTMLElement>('[data-sim-warnings]');
     expect(warnings).not.toBeNull();
     expect(warnings!.querySelector('h3')?.textContent).toBe('Warnungen');
     expect(
       Array.from(warnings!.querySelectorAll('li')).map((li) => li.textContent)
     ).toEqual(['erste Warnung', 'zweite Warnung']);
+  });
+
+  it('language switch re-syncs the open result panels (Task 56: the content lives in the panel shadow — `data-i18n` does not reach it)', async () => {
+    await seedReferenceLibrary();
+    simState.result = JSON.stringify({
+      title: null,
+      times: [0],
+      waveforms: [
+        { name: 'v(1)', points: [5.001] },
+        { name: 'v(0)', points: [0] },
+      ],
+      warnings: ['erste Warnung'],
+    });
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    await clickTaskResult(p, 'job-1');
+    const panel = resultPanelOf(p, 'job-1');
+    // German warnings heading.
+    expect(
+      panelShadowOf(panel).querySelector('[data-sim-warnings] h3')?.textContent
+    ).toBe('Warnungen');
+    // Settings → English (the real user path). The Task-52 describe has
+    // no localStorage stub — the real jsdom storage persists across the
+    // file, so the persisted language is removed in `finally` (otherwise
+    // it leaks into the auto-detection tests below).
+    try {
+      menuTitleOf(p, 'file').click();
+      await flush();
+      buttonIn(menuPanelOf(p, 'file'), 'Einstellungen…').click();
+      await flush();
+      const sel = shadowOf(p).querySelector<HTMLSelectElement>(
+        'select[data-language-select]'
+      );
+      if (sel === null) throw new Error('language select not found');
+      sel.value = 'en';
+      sel.dispatchEvent(new Event('change'));
+      await p.waitForChanges();
+      // The heading follows the language — the SAME panel node (no
+      // rebuild; the read-only view stays).
+      expect(resultPanelOf(p, 'job-1')).toBe(panel);
+      expect(
+        panelShadowOf(panel).querySelector('[data-sim-warnings] h3')?.textContent
+      ).toBe('Warnings');
+      // Back to German.
+      sel.value = 'de';
+      sel.dispatchEvent(new Event('change'));
+      await p.waitForChanges();
+      expect(
+        panelShadowOf(panel).querySelector('[data-sim-warnings] h3')?.textContent
+      ).toBe('Warnungen');
+    } finally {
+      localStorage.removeItem('webspice.language');
+    }
   });
 
   it('DATAFLAG in the middle of a wire: label gets the segment net → value in the result tab', async () => {
@@ -4129,7 +4230,9 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     await clickTaskResult(p, 'job-1');
     // Wire-Endpunkt (100,100) → Netz `1` (FLAG (100,120) per
     // `pointOnWire` geattached): v(1) = 5.001 → `5 V`.
-    const labels = resultPanelOf(p, 'job-1').querySelector('[data-result-labels]');
+    const labels = panelShadowOf(resultPanelOf(p, 'job-1')).querySelector(
+      '[data-result-labels]'
+    );
     expect(
       Array.from(labels!.querySelectorAll('text')).map((t) => t.textContent)
     ).toEqual(['5 V']);
@@ -4145,7 +4248,9 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     await loadAst(p);
     await runSimulation(p);
     await clickTaskResult(p, 'job-1');
-    const labels = resultPanelOf(p, 'job-1').querySelector('[data-result-labels]');
+    const labels = panelShadowOf(resultPanelOf(p, 'job-1')).querySelector(
+      '[data-result-labels]'
+    );
     expect(labels).not.toBeNull();
     expect(labels!.querySelectorAll('text')).toHaveLength(0);
   });
@@ -4402,11 +4507,14 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     // The result button of the done job opens its tab.
     await clickTaskResult(p, 'job-1');
     expect(tabOf(p, 'job-1')).not.toBeNull();
-    // ✕ closes the tab (list = source, tab = view).
+    // ✕ closes the tab (list = source, tab = view). The tab bar is the
+    // `<ws-tab-bar>` component (Task 56) — its prop-driven re-render
+    // needs `waitForChanges` (plain `flush()` does not drain it).
     tabBarOf(p)
       .querySelector<HTMLButtonElement>('[data-tab-close="job-1"]')!
       .click();
     await flush();
+    await p.waitForChanges();
     expect(tabBarOf(p).querySelector('[data-tab="job-1"]')).toBeNull();
     expect(shadowOf(p).querySelector('[data-result-panel="job-1"]')).toBeNull();
     // Back to the main tab: canvas visible + active.
@@ -4521,21 +4629,21 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     await clickTaskResult(p, 'job-1');
     const panel = resultPanelOf(p, 'job-1');
     // Plot section: empty → click hint (i18n `plotHint`), no curves.
-    const plot = panel.querySelector<SVGSVGElement>('[data-result-plot]');
-    expect(plot).not.toBeNull();
-    expect(plot!.querySelector('[data-plot-empty]')?.textContent).toBe(
+    // Task 56: the plot svg lives inside the `<ws-plot>` shadow root.
+    const plot = plotSvgOf(panel);
+    expect(plot.querySelector('[data-plot-empty]')?.textContent).toBe(
       'Netz in der Skematik anklicken'
     );
     // The operating-point report is `.op`-specific → not in the tab.
-    expect(panel.querySelector('[data-sim-report]')).toBeNull();
+    expect(panelShadowOf(panel).querySelector('[data-sim-report]')).toBeNull();
     // Snapshot schematic with hit layer (read-only view).
-    expect(panel.querySelector('[data-result-schematic]')).not.toBeNull();
+    expect(panelShadowOf(panel).querySelector('[data-result-schematic]')).not.toBeNull();
     const curves = (): string[] =>
-      Array.from(plot!.querySelectorAll('polyline[data-curve]')).map(
+      Array.from(plot.querySelectorAll('polyline[data-curve]')).map(
         (curve) => curve.getAttribute('data-curve') ?? ''
       );
     const clickNet = (net: string): void => {
-      const target = panel.querySelector(
+      const target = panelShadowOf(panel).querySelector(
         `[data-result-hits] [data-net="${net}"]`
       );
       if (target === null) throw new Error(`hit target for net ${net} not found`);
@@ -4545,7 +4653,7 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     clickNet('1');
     expect(curves()).toEqual(['v(1)']);
     expect(
-      Array.from(plot!.querySelectorAll('[data-legend-entry]')).map((entry) =>
+      Array.from(plot.querySelectorAll('[data-legend-entry]')).map((entry) =>
         entry.getAttribute('data-curve')
       )
     ).toEqual(['v(1)']);
@@ -4556,12 +4664,12 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     clickNet('1');
     expect(curves()).toEqual(['v(0)']);
     // Legend entry click removes the curve (same toggle).
-    const entry = plot!.querySelector('[data-legend-entry][data-curve="v(0)"]');
+    const entry = plot.querySelector('[data-legend-entry][data-curve="v(0)"]');
     if (entry === null) throw new Error('legend entry v(0) not found');
     entry.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(curves()).toEqual([]);
     // Last removal re-shows the click hint.
-    expect(plot!.querySelector('[data-plot-empty]')).not.toBeNull();
+    expect(plot.querySelector('[data-plot-empty]')).not.toBeNull();
   });
 
   /* ---- Task 55: divider, hover class (+ 2026-12-13 gesture model) ---- */
@@ -4572,6 +4680,53 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     return resultPanelOf(p, 'job-1');
   }
 
+  it('`.tran` result tab: DATAFLAG labels show the operating-point (t = 0) values (2026-12-13)', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const panel = await openTranResultPanel(p);
+    // The label layer lives inside the result schematic.
+    const labels = panelShadowOf(panel).querySelector(
+      '[data-result-schematic] [data-result-labels]'
+    );
+    expect(labels).not.toBeNull();
+    // DATAFLAG on net `1`: `round($*10)/10` at the t = 0 sample (5 V —
+    // the operating point) → `5 V`, NOT the last time point (2.501 V →
+    // `2.5 V`).
+    expect(
+      Array.from(labels!.querySelectorAll('text')).map((t) => t.textContent)
+    ).toEqual(['5 V']);
+  });
+
+  it('`.tran` result tab: no t = 0 sample (`uic`/`Tstart > 0`) → labels stay `???` (2026-12-13)', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    // No t = 0 dump: the first stamp is > 0 (uic / Tstart decks — the
+    // op is not exported by rgspice then).
+    simState.result = JSON.stringify({
+      title: null,
+      times: [0.0005, 0.001],
+      waveforms: [
+        { name: 'v(1)', points: [4.2, 2.501] },
+        { name: 'v(0)', points: [0, 0] },
+      ],
+      warnings: [],
+    });
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const panel = await openTranResultPanel(p);
+    const texts = Array.from(
+      panelShadowOf(panel).querySelectorAll('[data-result-labels] text')
+    ).map((t) => t.textContent);
+    expect(texts).toEqual(['???']);
+  });
+
   it('`.tran` result tab: draggable divider between plot and schematic (Task 55)', async () => {
     await seedReferenceLibrary();
     simState.ast = TRAN_AST;
@@ -4581,17 +4736,16 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     await loadAst(p);
     await runSimulation(p);
     const panel = await openTranResultPanel(p);
-    const divider = panel.querySelector('[data-result-divider]');
+    const divider = panelShadowOf(panel).querySelector('[data-result-divider]');
     expect(divider).not.toBeNull();
     expect(divider!.getAttribute('role')).toBe('separator');
     expect(divider!.getAttribute('aria-orientation')).toBe('horizontal');
-    // DOM order: plot → divider → clip wrapper (2026-12-13
-    // divider-without-rescale); the schematic svg sits INSIDE the
-    // wrapper `.result-schematic-area`.
-    const children = Array.from(panel.children);
-    const plotIdx = children.findIndex((c) =>
-      c.hasAttribute('data-result-plot')
-    );
+    // DOM order: plot → divider → wrapper; the schematic svg sits
+    // INSIDE the wrapper `.result-schematic-area`. Task 56: the plot is the
+    // `<ws-plot>` host (its svg lives in the shadow root) — all three
+    // are shadow children of `<ws-result-panel>`.
+    const children = Array.from(panelShadowOf(panel).children);
+    const plotIdx = children.findIndex((c) => c.tagName === 'WS-PLOT');
     const dividerIdx = children.findIndex((c) =>
       c.hasAttribute('data-result-divider')
     );
@@ -4613,11 +4767,10 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     await runSimulation(p);
     await clickTaskResult(p, 'job-1');
     const panel = resultPanelOf(p, 'job-1');
-    expect(panel.querySelector('[data-result-divider]')).toBeNull();
-    // No clip wrapper either (2026-12-13 divider-without-rescale: the
-    // wrapper exists in `.tran` panels only).
-    expect(panel.querySelector('.result-schematic-area')).toBeNull();
-    const hits = panel.querySelector('[data-result-hits]')!;
+    expect(panelShadowOf(panel).querySelector('[data-result-divider]')).toBeNull();
+    // No wrapper either (the wrapper exists in `.tran` panels only).
+    expect(panelShadowOf(panel).querySelector('.result-schematic-area')).toBeNull();
+    const hits = panelShadowOf(panel).querySelector('[data-result-hits]')!;
     expect(hits.children.length).toBeGreaterThan(0);
     expect(hits.querySelector('.result-hit')).toBeNull();
   });
@@ -4631,8 +4784,8 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     await loadAst(p);
     await runSimulation(p);
     const panel = await openTranResultPanel(p);
-    const plot = panel.querySelector<SVGSVGElement>('[data-result-plot]')!;
-    const divider = panel.querySelector('[data-result-divider]')!;
+    const plot = plotSvgOf(panel);
+    const divider = panelShadowOf(panel).querySelector('[data-result-divider]')!;
     // jsdom has no layout: the panel keeps a fake size (upper clamp),
     // the plot's top edge is 0 (jsdom rects are all zero).
     fixSize(panel, 800, 600);
@@ -4655,7 +4808,7 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     expect(plot.getAttribute('height')).toBe('360');
   });
 
-  it('height freeze measures BEFORE applying `flex: none` (2026-12-13 bugfix): the frozen height is the stretched height', async () => {
+  it('divider drag applies no inline styles to the schematic (the plan height follows the divider via CSS, 2026-12-13 user report)', async () => {
     await seedReferenceLibrary();
     simState.ast = TRAN_AST;
     simState.result = TRAN_SIM_JSON;
@@ -4664,26 +4817,18 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     await loadAst(p);
     await runSimulation(p);
     const panel = await openTranResultPanel(p);
-    const divider = panel.querySelector('[data-result-divider]')!;
-    const svg = panel.querySelector<SVGElement>('[data-result-schematic]')!;
+    const divider = panelShadowOf(panel).querySelector('[data-result-divider]')!;
+    const svg = panelShadowOf(panel).querySelector<SVGElement>('[data-result-schematic]')!;
     fixSize(panel, 800, 600);
-    // Dynamic `clientHeight` stub = browser relayout-on-read semantics:
-    // the stretched height while `flex` is unset; applying `flex: none`
-    // drops the flex-stretch sizing → the next read returns the
-    // inflated intrinsic-aspect height (the old freeze order froze
-    // THAT height → the plan visibly enlarged on the first drag).
-    Object.defineProperty(svg, 'clientHeight', {
-      configurable: true,
-      get(): number {
-        const style = (svg as unknown as { style: CSSStyleDeclaration }).style;
-        return style.flex === 'none' ? 1196 : 714;
-      },
-    });
     divider.dispatchEvent(pointerEvent('pointerdown', { clientY: 400 }));
     divider.dispatchEvent(pointerEvent('pointermove', { clientY: 300 }));
+    // The plan height follows the divider: the schematic keeps its CSS
+    // flex sizing (`flex: 1 1 0`) — no inline `flex`/`height` (a pinned
+    // height would clip the plan when dragging down and leave an empty
+    // band when dragging up).
     const style = (svg as unknown as { style: CSSStyleDeclaration }).style;
-    expect(style.flex).toBe('none');
-    expect(style.height).toBe('714px');
+    expect(style.flex).toBe('');
+    expect(style.height).toBe('');
   });
 
   it('`.tran` result tab: rect-select zoom re-renders the plot with the zoomed section (2026-12-13)', async () => {
@@ -4695,9 +4840,9 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     await loadAst(p);
     await runSimulation(p);
     const panel = await openTranResultPanel(p);
-    const plot = panel.querySelector<SVGSVGElement>('[data-result-plot]')!;
+    const plot = plotSvgOf(panel);
     // Draw a curve (net click on `1`).
-    panel
+    panelShadowOf(panel)
       .querySelector('[data-result-hits] [data-net="1"]')!
       .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(plot.querySelectorAll('polyline[data-curve]')).toHaveLength(1);
@@ -4767,7 +4912,7 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     await loadAst(p);
     await runSimulation(p);
     const panel = await openTranResultPanel(p);
-    const hits = panel.querySelector('[data-result-hits]')!;
+    const hits = panelShadowOf(panel).querySelector('[data-result-hits]')!;
     expect(hits.children.length).toBeGreaterThan(0);
     for (const child of Array.from(hits.children)) {
       expect(child.classList.contains('result-hit')).toBe(true);
@@ -4783,8 +4928,8 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     await loadAst(p);
     await runSimulation(p);
     const panel = await openTranResultPanel(p);
-    const hits = panel.querySelector('[data-result-hits]')!;
-    const layer = panel.querySelector('[data-result-net-highlight]')!;
+    const hits = panelShadowOf(panel).querySelector('[data-result-hits]')!;
+    const layer = panelShadowOf(panel).querySelector('[data-result-net-highlight]')!;
     expect(layer).not.toBeNull();
     // Group the hit targets by net; the reference AST has a net whose
     // two wire segments share the endpoint (150, 200).
@@ -4799,10 +4944,10 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     let hoverTarget: Element | null = null;
     let hoverNet = '';
     for (const [net, group] of byNet) {
-      const lines = group.filter((t) => t.tagName === 'line');
-      if (lines.length >= 2) {
+      const wires = group.filter((t) => t.tagName === 'polyline');
+      if (wires.length >= 2) {
         hoverNet = net;
-        hoverTarget = lines[0];
+        hoverTarget = wires[0];
         break;
       }
     }
@@ -4814,14 +4959,11 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     hoverTarget.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
     expect(layer.children).toHaveLength(group.length);
     // Wire overlays mirror the hit-target geometry exactly.
-    for (const line of group.filter((t) => t.tagName === 'line')) {
+    for (const wire of group.filter((t) => t.tagName === 'polyline')) {
       const overlay = Array.from(layer.children).find(
         (child) =>
-          child.tagName === 'line' &&
-          child.getAttribute('x1') === line.getAttribute('x1') &&
-          child.getAttribute('y1') === line.getAttribute('y1') &&
-          child.getAttribute('x2') === line.getAttribute('x2') &&
-          child.getAttribute('y2') === line.getAttribute('y2')
+          child.tagName === 'polyline' &&
+          child.getAttribute('points') === wire.getAttribute('points')
       );
       expect(overlay).toBeDefined();
     }
@@ -4837,7 +4979,7 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     );
     expect(Array.from(layer.children)).toEqual(before);
     // Leaving the layer (related target outside) clears it.
-    const outside = panel.querySelector('[data-result-schematic]')!;
+    const outside = panelShadowOf(panel).querySelector('[data-result-schematic]')!;
     sibling.dispatchEvent(
       new MouseEvent('pointerout', { bubbles: true, relatedTarget: outside })
     );
@@ -4977,20 +5119,19 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     await runSimulation(p);
     await clickTaskResult(p, 'job-1');
     const panel = resultPanelOf(p, 'job-1');
-    const plot = panel.querySelector<SVGSVGElement>('[data-result-plot]');
-    expect(plot).not.toBeNull();
+    const plot = plotSvgOf(panel);
     // jsdom has no layout → `clientWidth` 0 → fallback `PLOT_WIDTH` (720).
-    expect(plot!.getAttribute('viewBox')).toBe('0 0 720 400');
+    expect(plot.getAttribute('viewBox')).toBe('0 0 720 400');
     // Measured width: stub `clientWidth`, re-render via a net click → the
     // viewBox now matches the measured element width (no letterboxing).
-    Object.defineProperty(plot!, 'clientWidth', {
+    Object.defineProperty(plot, 'clientWidth', {
       configurable: true,
       value: 800,
     });
-    const target = panel.querySelector('[data-result-hits] [data-net="1"]');
+    const target = panelShadowOf(panel).querySelector('[data-result-hits] [data-net="1"]');
     if (target === null) throw new Error('hit target for net 1 not found');
     target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(plot!.getAttribute('viewBox')).toBe('0 0 800 400');
+    expect(plot.getAttribute('viewBox')).toBe('0 0 800 400');
   });
 
   /* ---- Task 54 follow-ups (UI; docs „From Task 54") ---- */
@@ -5112,7 +5253,9 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     await loadAst(p);
     await runSimulation(p);
     await clickTaskResult(p, 'job-1');
-    const svg = resultPanelOf(p, 'job-1').querySelector('[data-result-schematic]');
+    const svg = panelShadowOf(resultPanelOf(p, 'job-1')).querySelector(
+      '[data-result-schematic]'
+    );
     expect(svg).not.toBeNull();
     // The grid `<defs>` + `rect.plan-grid` are the FIRST children of the
     // viewport `<g>` (below all plan elements).
@@ -5135,7 +5278,9 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     await flush();
     await runSimulation(p);
     await clickTaskResult(p, 'job-2');
-    const svg2 = resultPanelOf(p, 'job-2').querySelector('[data-result-schematic]');
+    const svg2 = panelShadowOf(resultPanelOf(p, 'job-2')).querySelector(
+      '[data-result-schematic]'
+    );
     expect(svg2).not.toBeNull();
     const pattern2 = svg2!.querySelector('pattern');
     expect(pattern2).not.toBeNull();
@@ -5572,5 +5717,511 @@ describe('Bugfix 2026-12-04: resolution status (path SYMBOL names)', () => {
     v.ast = astWithSymbol('Misc\\\\foo');
     v.symbols = new Map([['triode', triodeAsy]]);
     expect(v.resolution()).toEqual({ resolved: 0, total: 1 });
+  });
+});
+
+/* ==================================================================== *
+ * Object selection (2026-12-13 user request): the status-bar center
+ * span shows the `canvas-selection` report of `<ws-canvas>` (docs
+ * „Behavior of `<app-root>`" → status bar).
+ * ==================================================================== */
+
+describe('<app-root> object selection: status-bar center span', () => {
+  beforeEach((): void => {
+    Object.defineProperty(navigator, 'language', {
+      configurable: true,
+      value: 'de-DE',
+    });
+  });
+
+  afterEach((): void => {
+    Reflect.deleteProperty(navigator, 'language');
+  });
+
+  /** The center span of the status bar (`[data-selection]`). */
+  function selSpan(p: SpecPage): HTMLElement {
+    const el = p.root!.shadowRoot!.querySelector<HTMLElement>('[data-selection]');
+    if (el === null) throw new Error('status-selection span not found');
+    return el;
+  }
+
+  /** Fire a `canvas-selection` report on the `<ws-canvas>` host. */
+  function report(p: SpecPage, labels: string[]): void {
+    const canvas = p.root!.shadowRoot!.querySelector('ws-canvas');
+    if (canvas === null) throw new Error('ws-canvas not found');
+    canvas.dispatchEvent(
+      new CustomEvent('canvas-selection', { detail: { labels } })
+    );
+  }
+
+  it('fills the span: one label → selectionOne, several → selectionMany, empty → blank', async () => {
+    const p = await page();
+    const span = selSpan(p);
+    expect(span.textContent).toBe('');
+
+    report(p, ['R27']);
+    expect(span.textContent).toBe('Ausgewählt: R27');
+
+    report(p, ['R27', 'C1']);
+    expect(span.textContent).toBe('Ausgewählt: 2 Objekte');
+
+    report(p, []);
+    expect(span.textContent).toBe('');
+  });
+
+  it('language change re-renders the selection text (de → en)', async () => {
+    const p = await page();
+    const span = selSpan(p);
+    report(p, ['R27']);
+    expect(span.textContent).toBe('Ausgewählt: R27');
+
+    const sel = p.root!.shadowRoot!.querySelector<HTMLSelectElement>(
+      'select[data-language-select]'
+    );
+    expect(sel).not.toBeNull();
+    sel!.value = 'en';
+    sel!.dispatchEvent(new Event('change'));
+    await p.waitForChanges();
+    expect(span.textContent).toBe('Selected: R27');
+
+    report(p, ['R27', 'C1']);
+    expect(span.textContent).toBe('Selected: 2 items');
+  });
+});
+
+/* ==================================================================== *
+ * Task 58: Simulation command dialog (docs „Simulation Command Dialog
+ * (Task 58)"): the enriched `context-select` (`edit-directive` +
+ * `directiveIndex`) opens the dialog with the parsed directive; OK
+ * writes the directive in place into the AST; Cancel/✕/Escape discard.
+ * ==================================================================== */
+
+describe('<app-root> simulation command dialog (Task 58)', () => {
+  beforeEach((): void => {
+    // The selection block above switched the language to `en` via the
+    // select — jsdom `localStorage` persists over the whole file, so the
+    // stored value would win over `navigator.language` here.
+    try {
+      localStorage.removeItem('webspice.language');
+    } catch {
+      // no localStorage (Node env) → navigator only.
+    }
+    Object.defineProperty(navigator, 'language', {
+      configurable: true,
+      value: 'de-DE',
+    });
+  });
+
+  afterEach((): void => {
+    Reflect.deleteProperty(navigator, 'language');
+  });
+
+  /** Schematic whose TEXTs are the given directives (`is_command`). */
+  function schematicWith(texts: string[]): Schematic {
+    return {
+      version: null,
+      sheet: null,
+      wires: [],
+      flags: [],
+      bustaps: [],
+      symbols: [],
+      graphics: [],
+      texts: texts.map((text, i) => ({
+        x: 10,
+        y: 10 + i * 20,
+        align: 'Left',
+        size: 4,
+        is_command: true,
+        text,
+      })),
+    };
+  }
+
+  /** The `<ws-canvas>` host with its `ast` prop set (data channel). */
+  function canvasWith(p: SpecPage, ast: Schematic): HTMLElement {
+    const c = p.root!.shadowRoot!.querySelector<HTMLElement>('ws-canvas');
+    if (c === null) throw new Error('ws-canvas not found');
+    (c as HTMLElement & { ast: Schematic | null }).ast = ast;
+    return c;
+  }
+
+  function dialogOf(p: SpecPage): OverlayEl {
+    const el = p.root!.shadowRoot!.querySelector<OverlayEl>('[data-sim-cmd]');
+    if (el === null) throw new Error('sim-cmd dialog not found');
+    return el;
+  }
+
+  function fieldOf(p: SpecPage, name: string): HTMLInputElement {
+    const el = p.root!.shadowRoot!.querySelector<HTMLInputElement>(
+      `input[data-simcmd-field="${name}"]`
+    );
+    if (el === null) throw new Error(`field ${name} not found`);
+    return el;
+  }
+
+  function textFieldOf(p: SpecPage): HTMLInputElement {
+    const el = p.root!.shadowRoot!.querySelector<HTMLInputElement>(
+      'input[data-simcmd-text]'
+    );
+    if (el === null) throw new Error('text field not found');
+    return el;
+  }
+
+  function okButtonOf(p: SpecPage): HTMLElement & { disabled?: boolean } {
+    const el = p.root!.shadowRoot!.querySelector<HTMLElement & { disabled?: boolean }>(
+      'ws-button[data-simcmd-ok]'
+    );
+    if (el === null) throw new Error('OK button not found');
+    return el;
+  }
+
+  function errorElOf(p: SpecPage): HTMLElement {
+    const el = p.root!.shadowRoot!.querySelector<HTMLElement>('[data-simcmd-error]');
+    if (el === null) throw new Error('error element not found');
+    return el;
+  }
+
+  /** Fire the enriched `context-select` (as `<ws-canvas>` re-fires it). */
+  function selectDirective(p: SpecPage, index: number): void {
+    const c = p.root!.shadowRoot!.querySelector('ws-canvas');
+    if (c === null) throw new Error('ws-canvas not found');
+    c.dispatchEvent(
+      new CustomEvent('context-select', {
+        detail: { id: 'edit-directive', directiveIndex: index },
+      })
+    );
+  }
+
+  it('`edit-directive` opens the dialog with the parsed `.tran` pre-filled', async () => {
+    const p = await page();
+    const ast = schematicWith(['!.tran 20u 10m']);
+    viewer(p).ast = ast;
+    canvasWith(p, ast);
+    selectDirective(p, 0);
+
+    const dlg = dialogOf(p);
+    expect(dlg.open).toBe(true);
+    // Transient tab active, DC op pnt page hidden.
+    expect(
+      p.root!.shadowRoot!.querySelector<HTMLElement>('[data-simcmd-page="op"]')!.hidden
+    ).toBe(true);
+    expect(
+      p.root!.shadowRoot!.querySelector<HTMLElement>('[data-simcmd-page="tran"]')!.hidden
+    ).toBe(false);
+    // Fields + regenerated text (LTspice convention: Tprint = 0).
+    expect(fieldOf(p, 'tstop').value).toBe('10m');
+    expect(fieldOf(p, 'tstart').value).toBe('');
+    expect(fieldOf(p, 'tmaxstep').value).toBe('');
+    expect(textFieldOf(p).value).toBe('.tran 0 10m');
+    // Valid → no error, OK enabled.
+    expect(errorElOf(p).hidden).toBe(true);
+    expect(okButtonOf(p).disabled).toBeFalsy();
+  });
+
+  it('the directive callback returns the edit entry only for `.tran`/`.op`', async () => {
+    const p = await page();
+    const ast = schematicWith([
+      '!.tran 20u 10m',
+      '!.lib foo.lib',
+      '!.param R=1k',
+      '!.op',
+    ]);
+    viewer(p).ast = ast;
+    const v = viewer(p) as unknown as {
+      buildDirectiveContextItems: (
+        i: number
+      ) => Array<{ id: string; label: string }>;
+    };
+    const items = (i: number): Array<{ id: string; label: string }> =>
+      v.buildDirectiveContextItems(i);
+
+    expect(items(0)).toHaveLength(1);
+    expect(items(0)[0].id).toBe('edit-directive');
+    expect(items(0)[0].label).toBe('Bearbeiten…');
+    expect(items(1)).toEqual([]); // .lib → plain menu
+    expect(items(2)).toEqual([]); // .param → plain menu
+    expect(items(3)).toHaveLength(1); // .op → edit entry
+  });
+
+  it('OK writes the directive in place (position/align/size kept) and closes', async () => {
+    const p = await page();
+    const ast = schematicWith(['!.tran 20u 10m']);
+    viewer(p).ast = ast;
+    canvasWith(p, ast);
+    selectDirective(p, 0);
+
+    // Field change regenerates the text (last change wins).
+    const tstop = fieldOf(p, 'tstop');
+    tstop.value = '5m';
+    tstop.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(textFieldOf(p).value).toBe('.tran 0 5m');
+
+    okButtonOf(p).click();
+    await p.waitForChanges();
+
+    // The `!` prefix is re-added; position/align/size stay.
+    expect(ast.texts[0].text).toBe('!.tran 0 5m');
+    expect(ast.texts[0].x).toBe(10);
+    expect(ast.texts[0].y).toBe(10);
+    expect(ast.texts[0].align).toBe('Left');
+    expect(ast.texts[0].size).toBe(4);
+    expect(ast.texts[0].is_command).toBe(true);
+    expect(dialogOf(p).open).toBe(false);
+  });
+
+  it('Cancel, ✕ and Escape close without changing the directive', async () => {
+    const p = await page();
+    const ast = schematicWith(['!.tran 20u 10m']);
+    viewer(p).ast = ast;
+    canvasWith(p, ast);
+
+    // Cancel button.
+    selectDirective(p, 0);
+    p.root!.shadowRoot!
+      .querySelector<HTMLElement>('ws-button[data-simcmd-cancel]')!
+      .click();
+    expect(dialogOf(p).open).toBe(false);
+
+    // ✕ (header close button inside the dialog shadow).
+    selectDirective(p, 0);
+    dialogOf(p)
+      .shadowRoot!.querySelector<HTMLElement>('.dialog-close-x')!
+      .click();
+    expect(dialogOf(p).open).toBe(false);
+
+    // Escape (topmost of the Escape chain).
+    selectDirective(p, 0);
+    pressEscape();
+    expect(dialogOf(p).open).toBe(false);
+
+    // Nothing was written.
+    expect(ast.texts[0].text).toBe('!.tran 20u 10m');
+  });
+
+  it('invalid manual text → `.sim-cmd-invalid` + OK disabled; a field change heals', async () => {
+    const p = await page();
+    const ast = schematicWith(['!.tran 20u 10m']);
+    viewer(p).ast = ast;
+    canvasWith(p, ast);
+    selectDirective(p, 0);
+
+    const tf = textFieldOf(p);
+    tf.value = 'not a directive';
+    tf.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(tf.classList.contains('sim-cmd-invalid')).toBe(true);
+    expect(okButtonOf(p).disabled).toBe(true);
+
+    // Changing a control above regenerates the text (heals the state).
+    const tstop = fieldOf(p, 'tstop');
+    tstop.value = '7m';
+    tstop.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(tf.value).toBe('.tran 0 7m');
+    expect(tf.classList.contains('sim-cmd-invalid')).toBe(false);
+    expect(okButtonOf(p).disabled).toBeFalsy();
+  });
+
+  it('empty `Tstop` → inline error + OK disabled', async () => {
+    const p = await page();
+    const ast = schematicWith(['!.tran 20u 10m']);
+    viewer(p).ast = ast;
+    canvasWith(p, ast);
+    selectDirective(p, 0);
+
+    const tstop = fieldOf(p, 'tstop');
+    tstop.value = '';
+    tstop.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(errorElOf(p).hidden).toBe(false);
+    expect(okButtonOf(p).disabled).toBe(true);
+  });
+
+  it('a valid manual `.op` text fills the fields and switches the tab on blur', async () => {
+    const p = await page();
+    const ast = schematicWith(['!.tran 20u 10m']);
+    viewer(p).ast = ast;
+    canvasWith(p, ast);
+    selectDirective(p, 0);
+
+    const tf = textFieldOf(p);
+    tf.value = '.op';
+    tf.dispatchEvent(new Event('input', { bubbles: true }));
+    tf.dispatchEvent(new Event('blur'));
+
+    expect(
+      p.root!.shadowRoot!.querySelector<HTMLElement>('[data-simcmd-page="op"]')!.hidden
+    ).toBe(false);
+    expect(
+      p.root!.shadowRoot!.querySelector<HTMLElement>('[data-simcmd-page="tran"]')!.hidden
+    ).toBe(true);
+    expect(tf.value).toBe('.op');
+    expect(okButtonOf(p).disabled).toBeFalsy();
+  });
+
+  it('both tab pages share one grid container (constant card size)', async () => {
+    const p = await page();
+    const ast = schematicWith(['!.tran 20u 10m']);
+    viewer(p).ast = ast;
+    canvasWith(p, ast);
+    selectDirective(p, 0);
+
+    const root = p.root!.shadowRoot!;
+    const pages = root.querySelector('.simcmd-pages');
+    expect(pages).not.toBeNull();
+    // Both pages are children of the shared grid container.
+    expect(
+      pages!.querySelector<HTMLElement>('[data-simcmd-page="tran"]')
+    ).not.toBeNull();
+    expect(
+      pages!.querySelector<HTMLElement>('[data-simcmd-page="op"]')
+    ).not.toBeNull();
+
+    // Tab switch via the tab button: the `hidden` attribute still marks
+    // the inactive page (CSS hides it with `visibility: hidden` — the
+    // page stays in the layout, so the card size is constant).
+    const opTab = root.querySelector<HTMLElement>('[data-simcmd-tab="op"]');
+    opTab!.click();
+    expect(
+      root.querySelector<HTMLElement>('[data-simcmd-page="op"]')!.hidden
+    ).toBe(false);
+    expect(
+      root.querySelector<HTMLElement>('[data-simcmd-page="tran"]')!.hidden
+    ).toBe(true);
+  });
+});
+
+/* ==================================================================== *
+ * Symbol drag commit (Task 59, docs „Symbol drag (Task 59)"): the
+ * canvas reports `symbol-drag-end` `{ indices, dx, dy }` — the viewer
+ * applies `moveSymbolsWithWires` to its AST and re-renders.
+ * ==================================================================== */
+
+describe('<app-root> symbol drag commit (Task 59)', () => {
+  /** Schematic: one `res` symbol (pins at world (40,40)/(90,40)) + one wire on the first pin. */
+  function dragAst(): Schematic {
+    return {
+      version: null,
+      sheet: null,
+      wires: [{ x1: 40, y1: 40, x2: 0, y2: 40 }],
+      flags: [],
+      bustaps: [],
+      graphics: [],
+      symbols: [
+        {
+          name: 'res',
+          x: 40,
+          y: 40,
+          orientation: 'R0',
+          attributes: { InstName: 'R27', Value: '1k' },
+          windows: [],
+        },
+      ],
+      texts: [],
+    };
+  }
+
+  function pinAsy(): AsySymbol {
+    return {
+      version: '4',
+      symbolType: 'CELL',
+      properties: {},
+      windows: [],
+      graphics: [],
+      texts: [],
+      pins: [
+        { x: 0, y: 0, justification: 'NONE', offset: 0, properties: {} },
+        { x: 50, y: 0, justification: 'NONE', offset: 0, properties: {} },
+      ],
+    };
+  }
+
+  /** Fire `symbol-drag-end` on the `<ws-canvas>` host (as the canvas does). */
+  function fireDragEnd(
+    p: SpecPage,
+    detail: { indices: number[]; dx: number; dy: number }
+  ): void {
+    const c = p.root!.shadowRoot!.querySelector('ws-canvas');
+    if (c === null) throw new Error('ws-canvas not found');
+    c.dispatchEvent(new CustomEvent('symbol-drag-end', { detail }));
+  }
+
+  it('a drag commit moves the symbols, reroutes the wire orthogonally, re-renders and keeps the selection', async () => {
+    const p = await page();
+    const ast = dragAst();
+    viewer(p).ast = ast;
+    viewer(p).symbols = new Map([['res', pinAsy()]]);
+    const c = p.root!.shadowRoot!.querySelector<HTMLElement>('ws-canvas');
+    if (c === null) throw new Error('ws-canvas not found');
+    (c as HTMLElement & { ast: Schematic | null }).ast = ast;
+    await p.waitForChanges();
+
+    const svg = svgOf(p);
+    // CTM scale 1 → client px = world; stub the symbol box.
+    (svg as unknown as { getScreenCTM: () => unknown }).getScreenCTM = () => ({
+      a: 1, b: 0, c: 0, d: 1, e: 0, f: 0,
+      inverse: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+    });
+    const sym = svg.querySelector('[data-sel="symbol"]') as SVGGElement;
+    expect(sym).not.toBeNull();
+    (sym as unknown as { getBoundingClientRect: () => unknown })
+      .getBoundingClientRect = () => ({
+      left: 24,
+      top: 33,
+      right: 56,
+      bottom: 47,
+    });
+    const mk = (type: string, x: number, y: number): Event =>
+      Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+        clientX: x,
+        clientY: y,
+        button: 0,
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+      });
+
+    // Select, then drag (20, 10) — the full gesture path.
+    sym.dispatchEvent(mk('pointerdown', 40, 40));
+    sym.dispatchEvent(mk('pointerup', 40, 40));
+    sym.dispatchEvent(mk('pointerdown', 40, 40));
+    sym.dispatchEvent(mk('pointermove', 60, 50));
+    sym.dispatchEvent(mk('pointerup', 60, 50));
+    await p.waitForChanges();
+
+    // AST applied in place (moveSymbolsWithWires): orthogonal reroute.
+    expect(ast.symbols[0].x).toBe(60);
+    expect(ast.symbols[0].y).toBe(50);
+    expect(ast.wires[0]).toEqual({
+      x1: 60,
+      y1: 50,
+      x2: 0,
+      y2: 40,
+      via: [{ x: 0, y: 50 }],
+    });
+    // Re-render: the canvas shows the new state.
+    const wire = svgOf(p).querySelector('polyline[data-wire-index="0"]');
+    expect(wire).not.toBeNull();
+    expect(wire!.getAttribute('points')).toBe('60,50 0,50 0,40');
+    const sym2 = svgOf(p).querySelector('[data-sel="symbol"]');
+    expect(sym2).not.toBeNull();
+    expect(sym2!.getAttribute('transform')).toContain('translate(60 50)');
+    // Sticky selection: the dragged symbol stays selected (follow-up
+    // 2026-12-13).
+    expect(sym2!.classList.contains('sel-glow')).toBe(true);
+  });
+
+  it('a zero delta changes nothing (no re-render side effects)', async () => {
+    const p = await page();
+    const ast = dragAst();
+    viewer(p).ast = ast;
+    viewer(p).symbols = new Map([['res', pinAsy()]]);
+    const c = p.root!.shadowRoot!.querySelector<HTMLElement>('ws-canvas');
+    if (c === null) throw new Error('ws-canvas not found');
+    (c as HTMLElement & { ast: Schematic | null }).ast = ast;
+    await p.waitForChanges();
+
+    fireDragEnd(p, { indices: [0], dx: 0, dy: 0 });
+    await p.waitForChanges();
+    expect(ast.symbols[0].x).toBe(40);
+    expect(ast.symbols[0].y).toBe(40);
+    expect(ast.wires[0]).toEqual({ x1: 40, y1: 40, x2: 0, y2: 40 });
   });
 });

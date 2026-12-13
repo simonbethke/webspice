@@ -35,7 +35,7 @@ function flagIsGround(name: string): boolean {
 /** Ground symbol: bar below the flag position (LE). */
 const GROUND_H = 18;
 /** Unconnected pins: wire endpoint distance threshold (LE). */
-const PIN_TOLERANCE = 1;
+export const PIN_TOLERANCE = 1;
 
 /**
  * Render configuration (Task 10): theme, typography, and display toggles.
@@ -389,16 +389,33 @@ function windowInvisible(name: string): boolean {
 // Single elements
 // ---------------------------------------------------------------------------
 
-/** Wire → `<line>` (wireColor). */
-function wireEl(w: Wire, cfg: RenderConfig): SVGElement {
+/**
+ * The wire's path points: `(x1,y1) → via[0..n] → (x2,y2)` (docs
+ * „Symbol drag (Task 59)" — `via` elbows only from drag rerouting).
+ */
+export function wirePoints(w: Wire): Array<{ x: number; y: number }> {
+  const pts: Array<{ x: number; y: number }> = [{ x: w.x1, y: w.y1 }];
+  if (w.via !== undefined) {
+    for (const v of w.via) pts.push({ x: v.x, y: v.y });
+  }
+  pts.push({ x: w.x2, y: w.y2 });
+  return pts;
+}
+
+/**
+ * Wire → `<polyline points>` (wireColor; every wire — straight ones
+ * carry two points); `index` = position in `ast.wires`
+ * (`data-wire-index`, Task 59 drag — pure data channel).
+ */
+function wireEl(w: Wire, cfg: RenderConfig, index: number): SVGElement {
   const attrs: Record<string, string> = {
-    x1: String(w.x1),
-    y1: String(w.y1),
-    x2: String(w.x2),
-    y2: String(w.y2),
+    points: wirePoints(w)
+      .map((p) => `${p.x},${p.y}`)
+      .join(' '),
+    'data-wire-index': String(index),
   };
   Object.assign(attrs, lineAttrs('Normal', cfg, cfg.wireColor));
-  return el('line', attrs);
+  return el('polyline', attrs);
 }
 
 /**
@@ -451,8 +468,12 @@ function bustapEl(x: number, y: number, cfg: RenderConfig): SVGElement {
   });
 }
 
-/** `.asc` TEXT → `<text>` (size rule Task 10, textColor). */
-function ascTextEl(t: TextDirective, cfg: RenderConfig): SVGElement {
+/** `.asc` TEXT → `<text>` (size rule Task 10, textColor).
+ *  `directiveIndex`: the index in `ast.texts` — `is_command` TEXTs carry
+ *  `data-directive="1"` + `data-directive-index` (Task 58: the directive
+ *  context menu hit-tests `[data-directive]` and the consumer resolves
+ *  the TEXT; pure data channel, like `data-sel`). */
+function ascTextEl(t: TextDirective, cfg: RenderConfig, directiveIndex: number): SVGElement {
   let text = t.text;
   // Task 11: leading `;`/`!` is stripped for display (AST unchanged).
   const head = text.charAt(0);
@@ -463,7 +484,7 @@ function ascTextEl(t: TextDirective, cfg: RenderConfig): SVGElement {
       : t.align.toUpperCase().startsWith('RIGHT')
         ? 'end'
         : 'start';
-  return el(
+  const textEl = el(
     'text',
     {
       ...fontAttrs(cfg),
@@ -476,6 +497,17 @@ function ascTextEl(t: TextDirective, cfg: RenderConfig): SVGElement {
     },
     text
   );
+  // Object selection (2026-12-13): the directive is selectable; the
+  // label is the displayed text (leading `;`/`!` stripped, Task 11).
+  textEl.setAttribute('data-sel', 'text');
+  textEl.setAttribute('data-sel-label', text);
+  // Task 58: SPICE directives are addressable for the context menu
+  // (hit test + the consumer resolves the TEXT via the index).
+  if (t.is_command) {
+    textEl.setAttribute('data-directive', '1');
+    textEl.setAttribute('data-directive-index', String(directiveIndex));
+  }
+  return textEl;
 }
 
 /**
@@ -638,15 +670,22 @@ function uprightText(
 
 /**
  * Resolved `.asy` symbol (local frame): graphics, pins, .asy TEXT,
- * InstName + Value — upright text (Task 10).
+ * InstName + Value — upright text (Task 10). `index` = position in
+ * `ast.symbols` (`data-sym-index`, Task 59 drag — pure data channel).
  */
 function asySymbolEl(
   s: Symbol,
   asy: AsySymbol,
-  cfg: RenderConfig
+  cfg: RenderConfig,
+  index: number
 ): SVGElement {
   const g = document.createElementNS(SVG_NS, 'g');
   g.setAttribute('transform', symbolTransform(s));
+  // Object selection (2026-12-13): selectable as a whole; the label is
+  // the instance name (slot-0 `InstName` attribute).
+  g.setAttribute('data-sel', 'symbol');
+  g.setAttribute('data-sel-label', s.attributes['InstName'] ?? '?');
+  g.setAttribute('data-sym-index', String(index));
 
   // Graphics (local frame, orientation transform via group transform).
   for (const gr of asy.graphics) {
@@ -728,10 +767,15 @@ function asySymbolEl(
   return g;
 }
 
-/** Fallback box (32×14) + upright label (Task 08/10). */
-function fallbackSymbolEl(s: Symbol, cfg: RenderConfig): SVGElement {
+/** Fallback box (32×14) + upright label (Task 08/10); `index` = position
+ *  in `ast.symbols` (`data-sym-index`, Task 59 drag). */
+function fallbackSymbolEl(s: Symbol, cfg: RenderConfig, index: number): SVGElement {
   const g = document.createElementNS(SVG_NS, 'g');
   g.setAttribute('transform', symbolTransform(s));
+  // Object selection (2026-12-13): selectable like a resolved symbol.
+  g.setAttribute('data-sel', 'symbol');
+  g.setAttribute('data-sel-label', s.attributes['InstName'] ?? s.attributes['Value'] ?? '?');
+  g.setAttribute('data-sym-index', String(index));
   g.appendChild(
     el('rect', {
       ...lineAttrs('Normal', cfg, cfg.symbolColor),
@@ -899,8 +943,8 @@ export function renderSchematic(
   // pan/zoom transform — `svg.getScreenCTM()` stays pure (viewBox).
   const viewport = el('g', { class: 'viewport' });
 
-  // (1) Wires.
-  for (const w of ast.wires) viewport.appendChild(wireEl(w, cfg));
+  // (1) Wires (`data-wire-index` = index in `ast.wires`, Task 59).
+  ast.wires.forEach((w, i) => viewport.appendChild(wireEl(w, cfg, i)));
 
   // (2) Flags (ground symbol or netlabel).
   for (const f of ast.flags) viewport.appendChild(flagEl(f.name, f.x, f.y, cfg));
@@ -908,18 +952,21 @@ export function renderSchematic(
   // (3) BUSTAPs.
   for (const b of ast.bustaps) viewport.appendChild(bustapEl(b.x, b.y, cfg));
 
-  // (4) .asc-TEXTs.
-  for (const t of ast.texts) viewport.appendChild(ascTextEl(t, cfg));
+  // (4) .asc-TEXTs (index = `data-directive-index`, Task 58).
+  ast.texts.forEach((t, i) => viewport.appendChild(ascTextEl(t, cfg, i)));
 
   // (5) .asc graphics.
   for (const g of ast.graphics) viewport.appendChild(graphicEl(g, cfg));
 
-  // (6) Symbols (resolved .asy or fallback box).
-  for (const s of ast.symbols) {
+  // (6) Symbols (resolved .asy or fallback box; `data-sym-index` = index
+  // in `ast.symbols`, Task 59).
+  ast.symbols.forEach((s, i) => {
     const key = symbolLookupKey(s.name).toLowerCase();
     const asy = symbols?.get(key);
-    viewport.appendChild(asy ? asySymbolEl(s, asy, cfg) : fallbackSymbolEl(s, cfg));
-  }
+    viewport.appendChild(
+      asy !== undefined ? asySymbolEl(s, asy, cfg, i) : fallbackSymbolEl(s, cfg, i)
+    );
+  });
 
   // (7) Grid points (only when > 2 connection ends: wire ends + pins).
   if (cfg.showGridPoints) {

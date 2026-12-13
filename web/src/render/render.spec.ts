@@ -120,20 +120,30 @@ const noToggles = {
 };
 
 describe('render: Wires, Flags, BUSTAP', () => {
-  it('render Wires in wireColor and penThickness', () => {
+  it('render Wires as <polyline> in wireColor and penThickness', () => {
     const ast = schematic({ wires: [{ x1: 0, y1: 10, x2: 100, y2: 10 }] });
     const svg = svgHost();
     renderSchematic(ast, svg, undefined, noToggles);
 
-    const lines = Array.from(svg.querySelectorAll('line'));
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toEqualAttribute('x1', '0');
-    expect(lines[0]).toEqualAttribute('y1', '10');
-    expect(lines[0]).toEqualAttribute('x2', '100');
-    expect(lines[0]).toEqualAttribute('y2', '10');
-    expect(lines[0]).toEqualAttribute('stroke', '#FFA12E');
-    expect(lines[0]).toEqualAttribute('stroke-width', '1');
-    expect(lines[0]).toEqualAttribute('fill', 'none');
+    const wires = Array.from(svg.querySelectorAll('polyline'));
+    expect(wires).toHaveLength(1);
+    // Straight wire → two points (docs „Render configuration").
+    expect(wires[0]).toEqualAttribute('points', '0,10 100,10');
+    expect(wires[0]).toEqualAttribute('stroke', '#FFA12E');
+    expect(wires[0]).toEqualAttribute('stroke-width', '1');
+    expect(wires[0]).toEqualAttribute('fill', 'none');
+  });
+
+  it('a wire with `via` renders one polyline through all points (Task 59 drag)', () => {
+    const ast = schematic({
+      wires: [{ x1: 0, y1: 0, x2: 100, y2: 50, via: [{ x: 100, y: 0 }] }],
+    });
+    const svg = svgHost();
+    renderSchematic(ast, svg, undefined, noToggles);
+
+    const wires = Array.from(svg.querySelectorAll('polyline'));
+    expect(wires).toHaveLength(1);
+    expect(wires[0]).toEqualAttribute('points', '0,0 100,0 100,50');
   });
 
   it('render named FLAGs as netlabel text (netlabelColor)', () => {
@@ -228,6 +238,114 @@ describe('render: .asc TEXT', () => {
     expect(texts[2]).toEqualAttribute('text-anchor', 'end');
     expect(texts[2]).toEqualAttribute('font-size', '6.7');
     expect(texts[3]).toEqualAttribute('font-size', '13.3');
+  });
+});
+
+describe('Object selection (2026-12-13): selection markers', () => {
+  it('resolved .asy and fallback symbols carry data-sel="symbol" + the InstName label', () => {
+    const ast = schematic({
+      symbols: [
+        sym(0, 0, 'R0'),
+        {
+          name: 'UNKNOWN',
+          x: 40,
+          y: 40,
+          orientation: 'R0',
+          attributes: { InstName: 'X9' },
+          windows: [],
+        },
+      ],
+    });
+    const svg = svgHost();
+    renderSchematic(ast, svg, symbols(), noToggles);
+    const sel = Array.from(svg.querySelectorAll('[data-sel]'));
+    expect(sel).toHaveLength(2);
+    expect(sel[0]).toEqualAttribute('data-sel', 'symbol');
+    expect(sel[0]).toEqualAttribute('data-sel-label', 'R1');
+    expect(sel[1]).toEqualAttribute('data-sel', 'symbol');
+    expect(sel[1]).toEqualAttribute('data-sel-label', 'X9');
+  });
+
+  it('`.asc` TEXTs carry data-sel="text" + the displayed text (prefix stripped); wires/flags/netlabels carry none', () => {
+    const ast = schematic({
+      texts: [
+        { text: '.tran 20u 10m', x: 10, y: 20, align: 'Left', size: 4, is_command: true },
+        { text: '; comment', x: 10, y: 40, align: 'Left', size: 2, is_command: false },
+      ],
+      wires: [{ x1: 0, y1: 0, x2: 10, y2: 0 }],
+      flags: [{ name: 'out', x: 5, y: 5 }],
+    });
+    const svg = svgHost();
+    renderSchematic(ast, svg, undefined, noToggles);
+    const sel = Array.from(svg.querySelectorAll('[data-sel]'));
+    expect(sel).toHaveLength(2);
+    expect(sel[0]).toEqualAttribute('data-sel', 'text');
+    expect(sel[0]).toEqualAttribute('data-sel-label', '.tran 20u 10m');
+    expect(sel[1]).toEqualAttribute('data-sel', 'text');
+    expect(sel[1]).toEqualAttribute('data-sel-label', ' comment');
+    // Wire and netlabel text are not selectable.
+    expect(svg.querySelector('line[data-sel]')).toBeNull();
+    const netlabel = Array.from(svg.querySelectorAll('text')).find(
+      (t) => t.textContent === 'out'
+    );
+    expect(netlabel).toBeDefined();
+    expect(netlabel!.hasAttribute('data-sel')).toBe(false);
+  });
+
+  it('`is_command` TEXTs carry data-directive + data-directive-index (Task 58); free text carries none', () => {
+    const ast = schematic({
+      texts: [
+        { text: '; free text', x: 0, y: 0, align: 'Left', size: 2, is_command: false },
+        { text: '!.tran 20u 10m', x: 10, y: 20, align: 'Left', size: 4, is_command: true },
+        { text: '!.op', x: 20, y: 30, align: 'Left', size: 4, is_command: true },
+      ],
+    });
+    const svg = svgHost();
+    renderSchematic(ast, svg, undefined, noToggles);
+    const directives = Array.from(svg.querySelectorAll('[data-directive]'));
+    expect(directives).toHaveLength(2);
+    expect(directives[0]).toEqualAttribute('data-directive', '1');
+    expect(directives[0]).toEqualAttribute('data-directive-index', '1');
+    expect(directives[0]).toEqualAttribute('data-sel-label', '.tran 20u 10m');
+    expect(directives[1]).toEqualAttribute('data-directive', '1');
+    expect(directives[1]).toEqualAttribute('data-directive-index', '2');
+    // The free TEXT (index 0) carries no directive attributes.
+    const free = Array.from(svg.querySelectorAll('text')).find(
+      (t) => t.textContent === ' free text'
+    );
+    expect(free).toBeDefined();
+    expect(free!.hasAttribute('data-directive')).toBe(false);
+    expect(free!.hasAttribute('data-directive-index')).toBe(false);
+  });
+
+  it('wire <polyline>s carry data-wire-index and symbol <g>s (resolved + fallback) data-sym-index (Task 59)', () => {
+    const ast = schematic({
+      wires: [
+        { x1: 0, y1: 0, x2: 10, y2: 0 },
+        { x1: 10, y1: 0, x2: 20, y2: 0 },
+      ],
+      symbols: [
+        sym(0, 0, 'R0'), // resolved (`res` in the library)
+        {
+          name: 'UNKNOWN',
+          x: 40,
+          y: 40,
+          orientation: 'R0',
+          attributes: { InstName: 'X9' },
+          windows: [],
+        }, // fallback box
+      ],
+    });
+    const svg = svgHost();
+    renderSchematic(ast, svg, symbols(), noToggles);
+    const wires = Array.from(svg.querySelectorAll('polyline[data-wire-index]'));
+    expect(wires).toHaveLength(2);
+    expect(wires[0]).toEqualAttribute('data-wire-index', '0');
+    expect(wires[1]).toEqualAttribute('data-wire-index', '1');
+    const syms = Array.from(svg.querySelectorAll('[data-sel="symbol"]'));
+    expect(syms).toHaveLength(2);
+    expect(syms[0]).toEqualAttribute('data-sym-index', '0');
+    expect(syms[1]).toEqualAttribute('data-sym-index', '1');
   });
 });
 
@@ -892,9 +1010,8 @@ describe('Task 10: render configuration', () => {
     expect(value).toEqualAttribute('fill', '#222222');
 
     // Wire: wireColor + 2× penThickness (Normal=1×)
-    const wire = Array.from(svg.querySelectorAll('line')).find((l) => {
-      return l.getAttribute('x1') === '0' && l.getAttribute('y1') === '10';
-    }) as SVGLineElement;
+    const wire = svg.querySelector('polyline[data-wire-index]');
+    expect(wire).not.toBeNull();
     expect(wire).toEqualAttribute('stroke', '#123456');
     expect(wire).toEqualAttribute('stroke-width', '3');
 

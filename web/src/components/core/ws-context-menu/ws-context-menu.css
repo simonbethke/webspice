@@ -1,0 +1,41 @@
+/* Task 56 (docs „Context menu component (Task 56)"): dark menu, hover
+   states, consistent with the app theme (same palette as the toolbar
+   drop panel — `#1E1B17` surface, `#332E27` border, `#ECE5DA` text,
+   `#2A251E`/`#332E27` hover). The menu is fixed at the viewport
+   coordinates (set imperatively via the inline `left`/`top` style);
+   the host itself carries no box. */
+
+:host {
+  position: static;
+}
+
+.context-menu {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  padding: 4px;
+  background: #1E1B17;
+  border: 1px solid #332E27;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.context-menu-item {
+  padding: 6px 10px;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: #FFFFFF;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.context-menu-item:hover {
+  background: #2A251E;
+}

@@ -1,0 +1,154 @@
+/* Task 56: result panel content styles — moved unchanged from
+   `app-root.css` (docs „Result panel component (Task 56)"; no CSS
+   behavior change). The `.result-panel` HOST rule (flex column +
+   padding + overflow + position) stays in `app-root.css` — the host
+   element lives in the app shadow. These rules apply to the shadow
+   content of `<ws-result-panel>`. */
+
+/* Hover hint (2026-12-06, `data-sim-hint`): net name + voltage near the
+   mouse; positioned imperatively (`left`/`top`), clamped to the canvas. */
+.sim-hint {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  background: #1E1B17;
+  border: 1px solid #332E27;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 36;
+}
+
+.sim-hint[hidden] {
+  display: none;
+}
+
+.sim-hint-net {
+  color: #A29888;
+}
+
+.sim-hint-value {
+  color: #ECE5DA;
+}
+
+/* `warnings` section (visible only when there are entries). */
+.sim-warnings {
+  margin-top: 10px;
+}
+
+.sim-warnings h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sim-warnings ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: #A29888;
+}
+
+/* Operating-point report (User-Request 2026-12-07): a successful run
+   shows the LTspice-style V/I report — scrollable, not red (theme text
+   color; docs „Read-only result viewer"). */
+.sim-report {
+  margin-top: 10px;
+}
+
+.sim-report h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sim-report pre {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 30vh;
+  overflow: auto;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  color: #ECE5DA;
+  background: #141210;
+  border: 1px solid #332E27;
+  border-radius: 6px;
+  white-space: pre;
+}
+
+/* Schematic section of a result tab (frozen AST snapshot, read-only —
+   pan/zoom via `result-pan-zoom.ts`, moved into this folder with Task
+   56). Same `box-sizing` fix as `.result-plot`. Task 55 (user request
+   2026-12-13): the cursor is `default` (the former always-on `grab` is
+   gone); `grab` appears only during a pan drag (`.panning`, from the
+   first ≥ 1 px move), `crosshair` during a rect-zoom drag
+   (`.rect-drag`) — Space-pan is removed (2026-12-13 gesture model).
+   `flex: 1 1 0` (user follow-up 2026-12-13): the schematic fills the
+   height remaining after the (fixed) plot + divider; `min-height` keeps
+   it usable, the panel scrolls when the minimums no longer fit. */
+.result-schematic {
+  display: block;
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 240px;
+  box-sizing: border-box;
+  background: #141210;
+  border: 1px solid #332E27;
+  border-radius: 6px;
+  cursor: default;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.result-schematic.panning {
+  cursor: grab;
+}
+
+.result-schematic.rect-drag {
+  cursor: crosshair;
+}
+
+/* Wrapper around the schematic of a `.tran` panel — fills the height
+   remaining after the plot + divider; the schematic svg flexes inside
+   it, so its height follows the divider (the plan rescales).
+   `overflow: hidden` only matters when the 240 px minimums no longer
+   fit (the panel scrolls then). */
+.result-schematic-area {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 240px;
+  overflow: hidden;
+}
+
+/* Clickable `.tran` hit targets — `copy` cursor. The hover highlight
+   is whole-net (JS): `pointerover` on the hit layer fills
+   `[data-result-net-highlight]` with thin bright overlays — the
+   former single-segment CSS `:hover` brightening is gone. */
+.result-schematic .result-hit {
+  cursor: copy;
+}
+
+/* Task 55 + user follow-ups 2026-12-13: draggable divider between plot
+   and schematic of a `.tran` result tab (vertical resize; the plot
+   re-renders with the new height). Redesign: a **single margin-like
+   area** — no visible line (the former 2 px `::after` line is gone)
+   and no double margins: 8 px tall (consistent with the panel's 8 px
+   padding), the negative vertical margins cancel the panel row gap, so
+   plot → divider → schematic read as one plain 8 px margin that is the
+   drag handle. */
+.result-divider {
+  flex: none;
+  margin-top: -8px;
+  margin-bottom: -8px;
+  height: 8px;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}

@@ -1,6 +1,18 @@
 import { Component, Element, Method, Prop, Watch, h } from '@stencil/core';
 import { Box, RenderConfig, contentBox, renderSchematic } from '../../../render/render';
 import { AsySymbol, Schematic } from '../../../types/ast';
+import { attachedWireEnds, rerouteWirePoints } from '../../../edit/symbol-move';
+import { ContextMenuItem } from '../ws-context-menu/ws-context-menu';
+
+/**
+ * `<ws-context-menu>` host — the Stencil methods `<ws-canvas>` uses
+ * (docs „Context menu component (Task 56)"); the menu fires
+ * `context-select` `{ id }` (the action lives with the consumer).
+ */
+type ContextMenuEl = HTMLElement & {
+  openAt(x: number, y: number, items: ContextMenuItem[]): Promise<void>;
+  close(): Promise<void>;
+};
 import {
   Point,
   ViewBox,
@@ -31,6 +43,26 @@ const PAN_START_THRESHOLD_PX = 4;
  * `result-pan-zoom.ts` (Task 55).
  */
 const DRAG_CURSOR_THRESHOLD_PX = 1;
+
+/**
+ * Parse a `<polyline>` `points` attribute (`"x,y x,y …"`) into points;
+ * malformed/non-finite pairs are skipped (Task 59 drag snapshot — the
+ * wire geometry is read back from the DOM, not the AST).
+ */
+function parsePointsAttr(
+  raw: string | null
+): Array<{ x: number; y: number }> {
+  if (raw === null) return [];
+  const pts: Array<{ x: number; y: number }> = [];
+  // Pairwise scan over whitespace/comma-separated numbers.
+  const nums = raw.split(/[\s,]+/).filter((t) => t !== '').map(Number);
+  for (let i = 0; i + 1 < nums.length; i += 2) {
+    if (Number.isFinite(nums[i]) && Number.isFinite(nums[i + 1])) {
+      pts.push({ x: nums[i], y: nums[i + 1] });
+    }
+  }
+  return pts;
+}
 
 /**
  * `<ws-canvas>` (docs „Canvas component (Task 45)"): the drawing area —
@@ -73,7 +105,40 @@ export class WsCanvas {
    */
   @Prop() symbols?: Map<string, AsySymbol>;
 
+  /**
+   * Context menu entries (2026-12-13 user request; docs „Canvas
+   * component (Task 45)" → „Context menu"). A prop **without** `@Watch`
+   * — a plain data channel like `symbols`: the consumer sets the
+   * resolved items once (the component has no i18n) and the right-click
+   * menu opens with them.
+   */
+  @Prop() contextItems?: ContextMenuItem[];
+
+  /**
+   * Directive context entries (Task 58, docs „Simulation Command
+   * Dialog (Task 58)"): a callback **per directive** — the component
+   * hit-tests `closest('[data-directive]')` on `contextmenu` and asks
+   * the consumer for the entries of the hit directive (argument = the
+   * `data-directive-index` attribute). A hit merges the callback's
+   * entries after `contextItems`; a miss keeps the menu unchanged.
+   * Plain data channel like `contextItems` (no `@Watch`, no i18n, no
+   * logic in the component). On a directive hit the `context-select`
+   * is re-fired from the host with `{ id, directiveIndex }` (the
+   * original menu event is stopped there — the menu only knows the id).
+   */
+  @Prop() directiveContextItems?: (directiveIndex: number) => ContextMenuItem[];
+
   private svgEl: SVGSVGElement | null = null;
+  /** The hosted `<ws-context-menu>` (created in `componentDidLoad`). */
+  private menuEl: ContextMenuEl | null = null;
+  /** One-shot flag: a right-button press just canceled a running drag
+   *  (rect or pan) — the `contextmenu` that follows skips the menu
+   *  (mirrors `result-pan-zoom.ts` / `<ws-result-panel>`). */
+  private rightClickCanceled = false;
+  /** Task 58: `data-directive-index` of the directive under the last
+   *  `contextmenu` (`null` = no directive hit) — enriches the
+   *  `context-select` re-fire (the menu itself only knows the id). */
+  private directiveIndex: number | null = null;
   private viewportEl: SVGElement | null = null;
   /**
    * Plan grid `<rect>` (user request 2026-11-29): first children in the
@@ -128,8 +193,65 @@ export class WsCanvas {
    */
   private rectDrag: { pointerId: number; down: Point; armed: boolean } | null =
     null;
+  /**
+   * Symbol drag (Task 59, docs „Symbol drag (Task 59)"): a left-button
+   * press inside the bbox of an **already selected** symbol starts a
+   * candidate — the first move ≥ `PAN_START_THRESHOLD_PX` arms the drag
+   * (capture + `symbol-drag` cursor) and applies the cumulative world
+   * delta to the DOM (symbol `<g>` transforms + the attached wire
+   * `<polyline>`s rerouted orthogonally, points snapshotted at drag
+   * start); the AST is untouched until the armed release fires
+   * `symbol-drag-end`. `null` outside a symbol drag.
+   */
+  private symbolDrag: {
+    pointerId: number;
+    down: Point;
+    indices: number[];
+    symEls: Array<{ el: SVGElement; base: string }>;
+    /** Per attached wire: original points + which ends are attached. */
+    wireSnap: Array<{
+      el: SVGElement;
+      end1: boolean;
+      end2: boolean;
+      pts: Array<{ x: number; y: number }>;
+    }>;
+    delta: { dx: number; dy: number };
+    armed: boolean;
+  } | null = null;
+  /**
+   * Sticky selection (follow-up 2026-12-13, docs „Symbol drag
+   * (Task 59)"): the `data-sym-index`es of the symbols dragged in the
+   * last commit — the next `requestRender()` restores the selection on
+   * the fresh elements (the general „re-render clears the selection"
+   * contract stays for every other re-render). `null` when nothing is
+   * pending.
+   */
+  private stickySymIdx: number[] | null = null;
+  /**
+   * Rubber-band selection (user request 2026-12-13, docs „Object
+   * selection"): a Ctrl/Cmd + left press draws a selection rectangle
+   * instead of panning — it wins over the symbol drag (user decision).
+   * The first ≥ 4 px move arms it (overlay + the intersected `[data-sel]`
+   * elements join the selection glow live — ADDITIVE: the glow set is
+   * the union of the current selection and the intersected elements,
+   * touching counts); the release keeps that union as the selection.
+   * Below the threshold the press stays the Ctrl+click toggle. `null`
+   * outside a rubber band.
+   */
+  private selDrag: {
+    pointerId: number;
+    down: Point;
+    activated: boolean;
+    previewEls: SVGElement[];
+  } | null = null;
   /** Dashed overlay rect of the running rect drag (`null` when idle). */
   private selectionEl: SVGRectElement | null = null;
+  /**
+   * Selected elements (object selection, 2026-12-13 user request): the
+   * `[data-sel]` DOM elements themselves (no id mapping needed — the
+   * selection is cleared on every re-render, the elements are gone).
+   */
+  private selectedEls: SVGElement[] = [];
 
   /**
    * The rendered viewport `<g>` (`null` before the first render). The
@@ -162,10 +284,24 @@ export class WsCanvas {
     if (this.ast !== null) this.requestRender();
     // Grid bounds on window resize/rotation (moved with the component).
     window.addEventListener('resize', this.onWindowResize);
+    // Context menu (2026-12-13 user request): the menu host is created
+    // imperatively into the shadow root (plot pattern — a declarative
+    // child would be recreated by re-renders, losing the open menu).
+    if (this.svgEl !== null) {
+      this.svgEl.addEventListener('contextmenu', this.onContextMenu);
+    }
+    const menu = document.createElement('ws-context-menu') as ContextMenuEl;
+    menu.addEventListener('context-select', this.onContextSelect);
+    root.append(menu);
+    this.menuEl = menu;
   }
 
   componentWillUnmount(): void {
     window.removeEventListener('resize', this.onWindowResize);
+    this.svgEl?.removeEventListener('contextmenu', this.onContextMenu);
+    this.menuEl?.removeEventListener('context-select', this.onContextSelect);
+    this.menuEl?.remove();
+    this.menuEl = null;
   }
 
   /* ------------------------------------------------------------------ *
@@ -186,6 +322,10 @@ export class WsCanvas {
   async requestRender(): Promise<void> {
     const svg = this.svgEl;
     if (svg === null) return;
+    // Object selection (2026-12-13): a re-render replaces the elements —
+    // the selection is cleared (event with an empty list, so the
+    // consumer status updates).
+    this.setSelection([]);
     const ast = this.ast;
     if (ast === null) {
       svg.innerHTML = '';
@@ -203,6 +343,20 @@ export class WsCanvas {
     this.installPlanGrid();
     this.box = contentBox(ast);
     this.applyTransform();
+    // Sticky selection (follow-up 2026-12-13, docs „Symbol drag
+    // (Task 59)"): a symbol-drag commit re-renders — the dragged
+    // symbols stay selected (`sel-glow` + `canvas-selection` re-fired
+    // via `setSelection`); every other re-render still clears.
+    if (this.stickySymIdx !== null) {
+      const sticky = this.stickySymIdx;
+      this.stickySymIdx = null;
+      const els: SVGElement[] = [];
+      for (const idx of sticky) {
+        const el = svg.querySelector(`[data-sym-index="${idx}"]`);
+        if (el !== null) els.push(el as SVGElement);
+      }
+      if (els.length > 0) this.setSelection(els);
+    }
   }
 
   /**
@@ -541,6 +695,315 @@ export class WsCanvas {
   }
 
   /**
+   * Cancel the running rubber band (right-button press or
+   * `pointercancel`): the overlay is removed; elements that only joined
+   * the glow during the drag lose it again — the existing selection
+   * keeps its glow, everything else stays untouched.
+   */
+  private cancelSelDrag(): void {
+    const drag = this.selDrag;
+    if (drag === null) return;
+    this.selDrag = null;
+    const svg = this.svgEl;
+    if (svg !== null) svg.classList.remove('rect-drag');
+    this.removeSelectionEl();
+    for (const el of drag.previewEls) {
+      if (!this.selectedEls.includes(el)) {
+        el.classList.remove('sel-glow');
+      }
+    }
+    drag.previewEls = [];
+    this.releasePointerCaptureFinger(drag.pointerId);
+  }
+
+  /**
+   * Live preview of the rubber band (user request 2026-12-13, additive
+   * variant): the glow set is the **union** of the current selection and
+   * every `[data-sel]` element whose world-space bbox **intersects**
+   * the rect (`a`/`b` = the two corners in world coordinates, any
+   * order) — touching counts (inclusive bounds, not full containment).
+   * Intersected elements carry the real selection glow (`sel-glow`)
+   * right away; elements that left the rect (and are not selected) lose
+   * it again. Elements without a usable box (jsdom) are skipped. The
+   * union is stored on the drag for the release.
+   */
+  private updateSelPreview(a: Point, b: Point): void {
+    const svg = this.svgEl;
+    const drag = this.selDrag;
+    if (svg === null || drag === null) return;
+    const minX = Math.min(a.x, b.x);
+    const maxX = Math.max(a.x, b.x);
+    const minY = Math.min(a.y, b.y);
+    const maxY = Math.max(a.y, b.y);
+    const next: SVGElement[] = [...this.selectedEls];
+    for (const el of Array.from(svg.querySelectorAll('[data-sel]'))) {
+      const e = el as SVGElement;
+      const box = this.worldBBox(e);
+      const hit =
+        box !== null &&
+        box.minX <= maxX &&
+        box.maxX >= minX &&
+        box.minY <= maxY &&
+        box.maxY >= minY;
+      if (hit && !next.includes(e)) next.push(e);
+    }
+    // Apply the union: newcomers get the glow, leavers lose it (already
+    // selected elements keep theirs).
+    for (const e of drag.previewEls) {
+      if (!next.includes(e)) e.classList.remove('sel-glow');
+    }
+    for (const e of next) e.classList.add('sel-glow');
+    drag.previewEls = next;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Object selection (2026-12-13 user request; docs „Canvas component
+   * (Task 45)" → „Object selection")
+   * ------------------------------------------------------------------ */
+
+  /**
+   * A pointer release that never armed a pan (below the 4 px threshold,
+   * Task 48) is a click on the target. Hit-testing is **geometric**, not
+   * paint-based: the click point (world coordinates) is tested against
+   * the world-space bounding box of every `[data-sel]` element and the
+   * smallest-area containing box wins — so the entire rectangle around a
+   * symbol is clickable, not only its thin strokes. Ctrl/Meta+click
+   * toggles the element in the selection; a click outside every box
+   * clears it.
+   */
+  private handleSelectionClick(ev: PointerEvent): void {
+    const world = this.clientToWorld({ x: ev.clientX, y: ev.clientY });
+    const target = this.selectionHitAt(world);
+    if (target === null) {
+      this.setSelection([]);
+      return;
+    }
+    if (ev.ctrlKey || ev.metaKey) {
+      const idx = this.selectedEls.indexOf(target);
+      const next =
+        idx >= 0
+          ? this.selectedEls.filter((e) => e !== target)
+          : [...this.selectedEls, target];
+      this.setSelection(next);
+      return;
+    }
+    this.setSelection([target]);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Symbol drag (Task 59, docs „Symbol drag (Task 59)")
+   * ------------------------------------------------------------------ */
+
+  /**
+   * Geometric hit test (shared with the selection click, 2026-12-13
+   * follow-up): the **smallest-area** world-space `[data-sel]` bbox
+   * containing `world` — so the whole symbol rectangle is pressable,
+   * not only its thin strokes. `null` when the point is outside every
+   * box (or no usable box, e.g. jsdom).
+   */
+  private selectionHitAt(world: Point): SVGElement | null {
+    const svg = this.svgEl;
+    let target: SVGElement | null = null;
+    let bestArea = Infinity;
+    if (svg === null) return null;
+    for (const el of Array.from(svg.querySelectorAll('[data-sel]'))) {
+      const b = this.worldBBox(el as SVGElement);
+      if (b === null) continue;
+      if (
+        world.x < b.minX ||
+        world.x > b.maxX ||
+        world.y < b.minY ||
+        world.y > b.maxY
+      ) {
+        continue;
+      }
+      const area = (b.maxX - b.minX) * (b.maxY - b.minY);
+      if (area < bestArea) {
+        bestArea = area;
+        target = el as SVGElement;
+      }
+    }
+    return target;
+  }
+
+  /**
+   * Start the symbol-drag candidate: snapshot of every selected symbol
+   * `<g>` (its base transform + `data-sym-index`) and of every attached
+   * wire `<polyline>` (original `points` — the attachment is computed at
+   * the **old** pin positions via `attachedWireEnds`, grouped per wire).
+   * No DOM change yet — the drag arms at the 4 px threshold
+   * (`onPointerMove`).
+   */
+  private startSymbolDrag(pointerId: number, down: Point): void {
+    const ast = this.ast;
+    const svg = this.svgEl;
+    if (ast === null || svg === null) return;
+    const symEls: Array<{ el: SVGElement; base: string }> = [];
+    const indices: number[] = [];
+    for (const el of this.selectedEls) {
+      const idxAttr = el.getAttribute('data-sym-index');
+      if (idxAttr === null) continue;
+      const idx = Number(idxAttr);
+      if (!Number.isInteger(idx)) continue;
+      indices.push(idx);
+      symEls.push({ el, base: el.getAttribute('transform') ?? '' });
+    }
+    if (symEls.length === 0) return;
+    // Group the attached ends per wire (one entry per affected wire).
+    const byWire = new Map<number, { end1: boolean; end2: boolean }>();
+    for (const { wireIndex, end } of attachedWireEnds(ast, this.symbols, indices)) {
+      const rec = byWire.get(wireIndex) ?? { end1: false, end2: false };
+      if (end === 1) rec.end1 = true;
+      else rec.end2 = true;
+      byWire.set(wireIndex, rec);
+    }
+    const wireSnap: Array<{
+      el: SVGElement;
+      end1: boolean;
+      end2: boolean;
+      pts: Array<{ x: number; y: number }>;
+    }> = [];
+    for (const [wireIndex, rec] of byWire) {
+      const el = svg.querySelector(`[data-wire-index="${wireIndex}"]`);
+      if (el === null) continue;
+      wireSnap.push({
+        el: el as SVGElement,
+        end1: rec.end1,
+        end2: rec.end2,
+        pts: parsePointsAttr(el.getAttribute('points')),
+      });
+    }
+    this.symbolDrag = {
+      pointerId,
+      down,
+      indices,
+      symEls,
+      wireSnap,
+      delta: { dx: 0, dy: 0 },
+      armed: false,
+    };
+  }
+
+  /**
+   * Apply the cumulative world delta (press → current pointer, via
+   * `clientToWorld`) directly to the DOM: the symbol `<g>` transforms
+   * get `translate(dx dy)` prepended, the attached wire `<polyline>`s
+   * reroute **orthogonally** (`rerouteWirePoints`, the same rule the
+   * commit applies to the AST — a wire with both ends attached
+   * translates rigidly), and the selection rect refreshes. The AST
+   * stays untouched until the armed release (`symbol-drag-end`).
+   */
+  private applySymbolDrag(clientX: number, clientY: number): void {
+    const d = this.symbolDrag;
+    if (d === null) return;
+    const a = this.clientToWorld(d.down);
+    const b = this.clientToWorld({ x: clientX, y: clientY });
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    d.delta = { dx, dy };
+    for (const { el, base } of d.symEls) {
+      el.setAttribute('transform', `translate(${dx} ${dy}) ${base}`);
+    }
+    for (const w of d.wireSnap) {
+      let pts: Array<{ x: number; y: number }>;
+      if (w.end1 && w.end2) {
+        // Rigid translation (shape unchanged).
+        pts = w.pts.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+      } else {
+        pts = rerouteWirePoints(w.pts, w.end1 ? 1 : 2, dx, dy);
+      }
+      w.el.setAttribute('points', pts.map((p) => `${p.x},${p.y}`).join(' '));
+    }
+  }
+
+  /**
+   * Cancel a running symbol drag (right-button press or pointercancel):
+   * the symbol transforms and the wire `<polyline>` points are restored
+   * from the drag-start snapshot. No event — the consumer's AST was
+   * never touched.
+   */
+  private cancelSymbolDrag(): void {
+    const d = this.symbolDrag;
+    if (d === null) return;
+    for (const { el, base } of d.symEls) {
+      el.setAttribute('transform', base);
+    }
+    for (const w of d.wireSnap) {
+      w.el.setAttribute(
+        'points',
+        w.pts.map((p) => `${p.x},${p.y}`).join(' ')
+      );
+    }
+    this.symbolDrag = null;
+  }
+
+  /**
+   * Client pixels → world coordinates: `clientToViewBox()` (root viewBox
+   * coords) minus the viewport transform (`world = (root − t)/k`).
+   */
+  private clientToWorld(p: Point): Point {
+    const v = this.clientToViewBox(p);
+    return { x: (v.x - this.tx) / this.k, y: (v.y - this.ty) / this.k };
+  }
+
+  /**
+   * World-space bounding box of an element. `getBoundingClientRect()`
+   * returns client pixels and **includes the element's own `transform`
+   * and the viewport transform** (unlike `getBBox()`, whose local box
+   * excludes them — that bug placed the selection rect near the
+   * origin); the corners are mapped back through `clientToViewBox()`
+   * and `world = (root − t)/k`. Non-finite or degenerate (zero-size,
+   * e.g. jsdom/mock-doc) boxes are `null`.
+   */
+  private worldBBox(el: SVGElement): Box | null {
+    const r = el.getBoundingClientRect();
+    if (
+      !Number.isFinite(r.left) ||
+      !Number.isFinite(r.top) ||
+      !Number.isFinite(r.right) ||
+      !Number.isFinite(r.bottom)
+    ) {
+      return null;
+    }
+    const a = this.clientToViewBox({ x: r.left, y: r.top });
+    const b = this.clientToViewBox({ x: r.right, y: r.bottom });
+    const minX = Math.min(a.x, b.x);
+    const minY = Math.min(a.y, b.y);
+    const maxX = Math.max(a.x, b.x);
+    const maxY = Math.max(a.y, b.y);
+    if (!(maxX > minX) || !(maxY > minY)) return null; // degenerate
+    return {
+      minX: (minX - this.tx) / this.k,
+      minY: (minY - this.ty) / this.k,
+      maxX: (maxX - this.tx) / this.k,
+      maxY: (maxY - this.ty) / this.k,
+    };
+  }
+
+  /**
+   * Single write path for the selection: swaps the `sel-glow` class and
+   * fires `canvas-selection` (`detail: { labels }`). An unchanged
+   * selection is a no-op (no event).
+   */
+  private setSelection(next: SVGElement[]): void {
+    const prev = this.selectedEls;
+    if (prev.length === next.length && prev.every((e, i) => e === next[i])) {
+      return;
+    }
+    for (const e of prev) e.classList.remove('sel-glow');
+    this.selectedEls = next;
+    for (const e of next) e.classList.add('sel-glow');
+    const labels = next.map((e) => e.getAttribute('data-sel-label') ?? '');
+    this.el.dispatchEvent(
+      new CustomEvent('canvas-selection', {
+        bubbles: true,
+        composed: true,
+        detail: { labels },
+      })
+    );
+  }
+
+  /**
    * Rect-zoom release (2026-12-13 raw-rect rule): the rect's **center
    * goes to the view center** — contain fit against the **visible**
    * viewBox (`k1 = clampK(min(vis.w/worldW, vis.h/worldH))` with
@@ -586,13 +1049,26 @@ export class WsCanvas {
   private onPointerDown = (ev: PointerEvent): void => {
     if (this.svgEl === null) return;
     if (ev.button === 2) {
-      // Right-click cancels a running drag (rect or pan/pinch): the
-      // overlay is removed and the release does nothing.
-      if (this.rectDrag !== null || this.panning) {
+      // Right-click cancels a running drag (rect, pan/pinch, symbol
+      // drag or rubber band): the overlay is removed, a symbol drag
+      // restores its snapshot, the rubber band drops its preview, and
+      // the release does nothing. The one-shot
+      // flag suppresses the `contextmenu` that follows the canceling
+      // press (no menu on a drag cancel).
+      if (
+        this.rectDrag !== null ||
+        this.panning ||
+        this.symbolDrag !== null ||
+        this.selDrag !== null
+      ) {
         this.rectDrag = null;
         this.removeSelectionEl();
         this.svgEl.classList.remove('rect-drag');
+        this.svgEl.classList.remove('symbol-drag');
+        this.cancelSymbolDrag();
+        this.cancelSelDrag();
         this.endPan();
+        this.rightClickCanceled = true;
       }
       return;
     }
@@ -612,10 +1088,50 @@ export class WsCanvas {
     // The rect drag owns its pointer — a left-button press during it is
     // ignored (no pan on top of a running rect zoom).
     if (this.rectDrag !== null) return;
+    // Task 59: a symbol drag owns its pointer too.
+    if (this.symbolDrag !== null) return;
     // Docs „Verhalten" → pinch zoom (Task 21): three+ pointers ignored —
     // the first two remain the gesture.
     if (this.panning && this.pointers.size >= 2) return;
     if (this.pointers.has(ev.pointerId)) return;
+    // Rubber-band selection (user request 2026-12-13): Ctrl/Cmd + left
+    // press draws a selection rectangle instead of panning — and wins
+    // over the symbol drag (user decision 2026-12-13). The pointer
+    // tracks a candidate until the 4 px move arms it; below the
+    // threshold the release stays the Ctrl+click toggle.
+    if (ev.ctrlKey || ev.metaKey) {
+      this.selDrag = {
+        pointerId: ev.pointerId,
+        down: { x: ev.clientX, y: ev.clientY },
+        activated: false,
+        previewEls: [],
+      };
+      ev.preventDefault();
+      return;
+    }
+    // Task 59 (docs „Symbol drag (Task 59)"): a left-button press
+    // **inside the geometric bbox** of an **already selected** symbol
+    // (`data-sel="symbol"`, `sel-glow`) starts a symbol-drag candidate —
+    // the press then either drags the symbol or pans the plan, never
+    // both. The hit test is the selection click's (smallest containing
+    // box), so a press in the symbol's empty middle drags it too
+    // (2026-12-13 follow-up: the old `closest()`-on-target test only
+    // fired on the strokes and panned everywhere else). A press+release
+    // below the threshold stays a plain selection click (`onPointerUp`).
+    if (!this.panning) {
+      const hit = this.selectionHitAt(
+        this.clientToWorld({ x: ev.clientX, y: ev.clientY })
+      );
+      if (
+        hit !== null &&
+        hit.getAttribute('data-sel') === 'symbol' &&
+        this.selectedEls.includes(hit)
+      ) {
+        this.startSymbolDrag(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        ev.preventDefault();
+        return;
+      }
+    }
     if (!this.panning) {
       // Gesture start (Task 19): free drag pan with the primary button,
       // Space key dropped; 2nd finger begins the pinch (Task 21).
@@ -661,6 +1177,48 @@ export class WsCanvas {
   };
 
   private onPointerMove = (ev: PointerEvent): void => {
+    // Rubber-band selection (user request 2026-12-13): the Ctrl/Cmd +
+    // left press owns its pointer — raw rect (press corner → pointer)
+    // on the `[data-canvas-selection]` overlay, `rect-drag` cursor from
+    // the first ≥ 1 px move, arms at the 4 px threshold; every armed
+    // move live-highlights the intersected `[data-sel]` elements.
+    if (this.selDrag !== null && ev.pointerId === this.selDrag.pointerId) {
+      const svg = this.svgEl;
+      if (svg === null) return;
+      const moved = Math.hypot(
+        ev.clientX - this.selDrag.down.x,
+        ev.clientY - this.selDrag.down.y
+      );
+      if (!this.selDrag.activated) {
+        if (moved >= DRAG_CURSOR_THRESHOLD_PX) {
+          svg.classList.add('rect-drag');
+        }
+        if (moved < PAN_START_THRESHOLD_PX) return;
+        this.selDrag.activated = true;
+        this.setPointerCaptureFinger(ev.pointerId);
+      }
+      const raw = this.rectFromDrag(this.selDrag.down, {
+        x: ev.clientX,
+        y: ev.clientY,
+      });
+      if (raw === null) return; // degenerate → no overlay, no preview
+      const rect = this.ensureSelectionEl();
+      if (rect === null) return;
+      const pa = this.clientToViewBox({ x: raw.x, y: raw.y });
+      const pb = this.clientToViewBox({
+        x: raw.x + raw.width,
+        y: raw.y + raw.height,
+      });
+      rect.setAttribute('x', String(pa.x));
+      rect.setAttribute('y', String(pa.y));
+      rect.setAttribute('width', String(Math.abs(pb.x - pa.x)));
+      rect.setAttribute('height', String(Math.abs(pb.y - pa.y)));
+      this.updateSelPreview(
+        this.clientToWorld({ x: raw.x, y: raw.y }),
+        this.clientToWorld({ x: raw.x + raw.width, y: raw.y + raw.height })
+      );
+      return;
+    }
     if (this.rectDrag !== null && ev.pointerId === this.rectDrag.pointerId) {
       const svg = this.svgEl;
       if (svg === null) return;
@@ -699,6 +1257,28 @@ export class WsCanvas {
       rect.setAttribute('y', String(pa.y));
       rect.setAttribute('width', String(Math.abs(pb.x - pa.x)));
       rect.setAttribute('height', String(Math.abs(pb.y - pa.y)));
+      return;
+    }
+    // Task 59 (docs „Symbol drag (Task 59)"): the symbol drag owns its
+    // pointer — no pan bookkeeping. The `symbol-drag` (move) cursor
+    // lands on the first ≥ 1 px move, the drag arms at the 4 px
+    // threshold (late capture — a plain click stays a selection click);
+    // armed moves apply the cumulative world delta to the DOM.
+    if (this.symbolDrag !== null && ev.pointerId === this.symbolDrag.pointerId) {
+      const svg = this.svgEl;
+      const moved = Math.hypot(
+        ev.clientX - this.symbolDrag.down.x,
+        ev.clientY - this.symbolDrag.down.y
+      );
+      if (!this.symbolDrag.armed) {
+        if (svg !== null && moved >= DRAG_CURSOR_THRESHOLD_PX) {
+          svg.classList.add('symbol-drag');
+        }
+        if (moved < PAN_START_THRESHOLD_PX) return;
+        this.symbolDrag.armed = true;
+        this.setPointerCaptureFinger(ev.pointerId);
+      }
+      this.applySymbolDrag(ev.clientX, ev.clientY);
       return;
     }
     if (!this.panning || this.svgEl === null) return;
@@ -768,6 +1348,29 @@ export class WsCanvas {
   };
 
   private onPointerUp = (ev: PointerEvent): void => {
+    // Rubber-band release (user request 2026-12-13): the selection
+    // becomes the live-previewed UNION (previous selection +
+    // intersected elements, additive); a press below the threshold
+    // stays the Ctrl+click toggle; a cancel removes the overlay +
+    // preview glow (the selection is untouched).
+    if (this.selDrag !== null && ev.pointerId === this.selDrag.pointerId) {
+      const drag = this.selDrag;
+      const svg = this.svgEl;
+      if (svg !== null) svg.classList.remove('rect-drag');
+      this.releasePointerCaptureFinger(ev.pointerId);
+      if (ev.type !== 'pointerup') {
+        this.cancelSelDrag();
+        return;
+      }
+      this.selDrag = null;
+      if (!drag.activated) {
+        this.handleSelectionClick(ev);
+        return;
+      }
+      this.removeSelectionEl();
+      this.setSelection(drag.previewEls);
+      return;
+    }
     if (this.rectDrag !== null && ev.pointerId === this.rectDrag.pointerId) {
       // Rect-zoom release: overlay gone; an armed drag centers the rect
       // (contain fit + rect world-center → viewBox center).
@@ -783,7 +1386,48 @@ export class WsCanvas {
       this.releaseRectZoom(down, { x: ev.clientX, y: ev.clientY });
       return;
     }
+    // Task 59: symbol-drag release — an armed drag commits (fires
+    // `symbol-drag-end`, the consumer applies it to the AST); a
+    // press below the threshold stays the selection click (the press
+    // target was an already selected symbol, so the click re-selects
+    // that element).
+    if (this.symbolDrag !== null && ev.pointerId === this.symbolDrag.pointerId) {
+      const drag = this.symbolDrag;
+      const svg = this.svgEl;
+      if (svg !== null) svg.classList.remove('symbol-drag');
+      this.releasePointerCaptureFinger(ev.pointerId);
+      if (ev.type !== 'pointerup') {
+        // pointercancel: restore the snapshot (same as a right-click
+        // cancel) — no event.
+        this.cancelSymbolDrag();
+        return;
+      }
+      this.symbolDrag = null;
+      if (drag.armed) {
+        // Sticky selection (follow-up 2026-12-13): the commit re-render
+        // restores the selection on the fresh elements.
+        this.stickySymIdx = drag.indices;
+        this.el.dispatchEvent(
+          new CustomEvent('symbol-drag-end', {
+            bubbles: true,
+            composed: true,
+            detail: { indices: drag.indices, dx: drag.delta.dx, dy: drag.delta.dy },
+          })
+        );
+      } else {
+        // Below the threshold: a plain click on the (already selected)
+        // symbol — the normal selection path re-selects it.
+        this.handleSelectionClick(ev);
+      }
+      return;
+    }
     if (!this.panning || !this.pointers.has(ev.pointerId)) return;
+    // Object selection (2026-12-13): a release that never armed a pan
+    // (below the 4 px threshold) is a click — pinch fingers arm
+    // immediately, so they never reach this branch.
+    if (!this.panArmed.has(ev.pointerId) && ev.type === 'pointerup') {
+      this.handleSelectionClick(ev);
+    }
     this.releasePointerCaptureFinger(ev.pointerId);
     this.pointers.delete(ev.pointerId);
     this.downClient.delete(ev.pointerId);
@@ -813,6 +1457,69 @@ export class WsCanvas {
     ev.preventDefault();
     const factor = ev.deltaY < 0 ? 1.25 : 1 / 1.25;
     this.zoomAt(this.clientToViewBox({ x: ev.clientX, y: ev.clientY }), factor);
+  };
+
+  /** Right-click on the plan svg → the context menu (2026-12-13 user
+   *  request). The default is suppressed here; a right-button press
+   *  that just canceled a running drag skips the menu (one-shot flag,
+   *  consumed on read — same interplay as `<ws-plot>`/`<ws-result-panel>`).
+   *  Task 58: a `[data-directive]` hit adds the consumer's directive
+   *  entries (callback per index) after `contextItems`. */
+  private onContextMenu = (ev: Event): void => {
+    ev.preventDefault();
+    if (this.rightClickCanceled) {
+      this.rightClickCanceled = false;
+      return;
+    }
+    const menu = this.menuEl;
+    if (menu === null) return;
+    const pe = ev as MouseEvent;
+    // Task 58: directive hit test — the attribute carries the index in
+    // `ast.texts`; the consumer decides the entries (empty array =
+    // plain menu, e. g. for a `.lib` directive). Duck-typed instead of
+    // `instanceof Element`: the spec env (mock-doc) has no global
+    // `Element` constructor.
+    const target = ev.target as Element | null;
+    const dirEl =
+      target !== null && typeof target.closest === 'function'
+        ? target.closest('[data-directive]')
+        : null;
+    if (dirEl !== null) {
+      const idx = Number(dirEl.getAttribute('data-directive-index'));
+      this.directiveIndex = Number.isInteger(idx) ? idx : null;
+      const extra =
+        this.directiveContextItems !== undefined && this.directiveIndex !== null
+          ? this.directiveContextItems(this.directiveIndex)
+          : [];
+      void menu.openAt(pe.clientX, pe.clientY, [
+        ...(this.contextItems ?? []),
+        ...extra,
+      ]);
+      return;
+    }
+    this.directiveIndex = null;
+    void menu.openAt(pe.clientX, pe.clientY, this.contextItems ?? []);
+  };
+
+  /** `context-select` from the hosted menu — the action lives with the
+   *  consumer: `zoom-fit` fits all content into the viewBox (the menu
+   *  closes itself on selection). Task 58: on a directive hit the event
+   *  is re-fired from the host with `{ id, directiveIndex }` (the
+   *  original is stopped — the menu only knows the id, the consumer
+   *  needs the index to resolve the TEXT). */
+  private onContextSelect = (ev: Event): void => {
+    const detail = (ev as CustomEvent<{ id: string }>).detail;
+    if (detail.id === 'zoom-fit') void this.fitView();
+    if (this.directiveIndex !== null) {
+      ev.stopPropagation();
+      this.el.dispatchEvent(
+        new CustomEvent('context-select', {
+          bubbles: true,
+          composed: true,
+          detail: { id: detail.id, directiveIndex: this.directiveIndex },
+        })
+      );
+    }
   };
 
   render(): unknown {

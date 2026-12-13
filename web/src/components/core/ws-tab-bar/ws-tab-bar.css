@@ -1,0 +1,80 @@
+/* Task 56: tab bar styles — moved unchanged from `app-root.css` (the
+   host `<ws-tab-bar>` sits in the viewer flex column between the menu
+   bar and the canvas; docs „Tab bar component (Task 56)"). */
+
+:host {
+  display: block;
+}
+
+/* Tab bar under the menu bar: one editable main tab + N read-only result
+   tabs. The active tab gets `.tab--active`; the main tab is the only
+   editable one, result tabs close via their ✕ button. */
+.tab-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px 8px 0;
+  background: #1E1B17;
+  border-bottom: 1px solid #332E27;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  font-size: 12px;
+  color: #A29888;
+  background: #141210;
+  border: 1px solid #332E27;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  cursor: pointer;
+  max-width: 220px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab:hover {
+  color: #ECE5DA;
+  background: #2A251F;
+}
+
+.tab--active {
+  color: #ECE5DA;
+  background: #2A251F;
+  border-color: #4A4238;
+}
+
+/* The tab label is a `<button>` (keyboard accessible): full UA reset —
+   without it the browser default (`buttonface` background, outset
+   border) shows through as a light box around the title (user request
+   2026-12-12). */
+.tab-label {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ✕ button of a result tab (closes the tab; the main tab has none). */
+.tab-close {
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 1;
+  color: #A29888;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.tab-close:hover {
+  color: #ECE5DA;
+  background: #332E27;
+}

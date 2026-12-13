@@ -40,10 +40,14 @@
  * panel** (module counter — several result panels share one shadow
  * tree).
  *
- * Not a Stencil component — a plain attach/detach function so the app
- * root can wire it imperatively on the panel it builds. Returns a detach
- * function (removes all listeners + the resize observer); the app root
- * currently relies on the panel being removed from the DOM instead.
+ * Not a Stencil component — a plain attach function; since Task 56 the
+ * wiring lives with the `<ws-result-panel>` component (docs „Result panel
+ * component (Task 56)"): `attachResultPanZoom` returns the handle
+ * `{ detach, isDragging, rightClickCancel, resetView }` —
+ * `rightClickCancel()` is a **one-shot flag** (right-click during a
+ * running drag = cancel, **no context menu** — Task 57 interplay),
+ * `resetView()` restores the initial view (k=1/tx=0/ty=0, context menu
+ * „Zoom to fit view").
  */
 
 import {
@@ -90,14 +94,34 @@ interface PinchState {
 }
 
 /**
+ * Handle returned by `attachResultPanZoom` (Task 56, docs „Result panel
+ * component (Task 56)"): `detach()` removes all listeners; `isDragging()`
+ * reports a running drag; `rightClickCancel()` is the **one-shot flag**
+ * for the context-menu suppression — `true` when a right-button press
+ * just canceled a running drag (consumed on read); `resetView()` restores
+ * the initial view (k=1/tx=0/ty=0).
+ */
+export interface ResultPanZoomHandle {
+  /** Removes all listeners (and any running selection overlay). */
+  detach: () => void;
+  /** `true` while a pan/rect/pinch drag runs. */
+  isDragging: () => boolean;
+  /** Consumes the right-click-canceled-a-drag flag (one-shot). */
+  rightClickCancel: () => boolean;
+  /** Resets the transform to the initial view (k=1/tx=0/ty=0). */
+  resetView: () => void;
+}
+
+/**
  * Attach pan/zoom gestures to a result-tab schematic `svg` whose viewport
- * `<g>` is `viewport` (the return value of `renderSchematic`). Returns a
- * function that removes all listeners again.
+ * `<g>` is `viewport` (the return value of `renderSchematic`). Returns the
+ * handle `{ detach, isDragging, rightClickCancel, resetView }` (Task 56 —
+ * the `<ws-result-panel>` component consumes it).
  */
 export function attachResultPanZoom(
   svg: SVGSVGElement,
   viewport: SVGElement
-): () => void {
+): ResultPanZoomHandle {
   let k = 1;
   let tx = 0;
   let ty = 0;
@@ -116,6 +140,10 @@ export function attachResultPanZoom(
   let rectDrag: { pointerId: number; down: Point; armed: boolean } | null = null;
   /** The selection overlay rect (rect mode; null when not running). */
   let selectionEl: SVGRectElement | null = null;
+  /** One-shot flag: a right-button press just canceled a running drag
+   *  (Task 56/57 interplay — the component's `contextmenu` handler
+   *  consumes it to suppress the menu). */
+  let rightClickCanceled = false;
 
   const applyTransform = (): void => {
     viewport.setAttribute(
@@ -327,6 +355,9 @@ export function attachResultPanZoom(
         removeSelectionEl();
         svg.classList.remove('rect-drag');
         endPan();
+        // Task 56/57 interplay: the upcoming `contextmenu` event must
+        // not open the context menu (right-click during a drag = cancel).
+        rightClickCanceled = true;
       }
       return;
     }
@@ -485,13 +516,13 @@ export function attachResultPanZoom(
       // (letterbox); fitting the raw viewBox zoomed for the wrong
       // frame (wrong aspect / jumpy zoom level). jsdom (0×0 rect) →
       // `visibleViewBox` falls back to `v` unchanged.
-      // 2026-12-13 bugfix (clip-aware frame): a `.tran` panel clips the
-      // schematic in `.result-schematic-area`; after a divider drag the
-      // frozen svg can be TALLER than the wrapper — then the frame is
-      // the clipped visible band (wrapper ∩ svg rect), otherwise the
-      // rect world-center would land in the hidden lower part (the zoom
-      // targeted the wrong area). Unclipped → the plain visible viewBox
-      // (same center as the viewBox center, as before).
+      // Clip-aware frame (defensive fallback): if the schematic svg is
+      // ever TALLER than its `.result-schematic-area` wrapper (e.g. a
+      // min-height overflow state), the frame is the clipped visible
+      // band (wrapper ∩ svg rect), otherwise the rect world-center
+      // would land in the hidden lower part (the zoom targeted the
+      // wrong area). Unclipped → the plain visible viewBox (same
+      // center as the viewBox center, as before).
       const box = svg.getBoundingClientRect();
       const wrapper = svg.parentElement;
       let vis: ViewBox;
@@ -565,16 +596,30 @@ export function attachResultPanZoom(
     resizeObserver.observe(svg);
   }
 
-  return () => {
-    svg.removeEventListener('pointerdown', onPointerDown);
-    svg.removeEventListener('pointermove', onPointerMove);
-    svg.removeEventListener('pointerup', onPointerUp);
-    svg.removeEventListener('pointercancel', onPointerUp);
-    svg.removeEventListener('wheel', onWheel);
-    svg.classList.remove('panning');
-    svg.classList.remove('rect-drag');
-    rectDrag = null;
-    removeSelectionEl();
-    if (resizeObserver !== null) resizeObserver.disconnect();
+  return {
+    detach: () => {
+      svg.removeEventListener('pointerdown', onPointerDown);
+      svg.removeEventListener('pointermove', onPointerMove);
+      svg.removeEventListener('pointerup', onPointerUp);
+      svg.removeEventListener('pointercancel', onPointerUp);
+      svg.removeEventListener('wheel', onWheel);
+      svg.classList.remove('panning');
+      svg.classList.remove('rect-drag');
+      rectDrag = null;
+      removeSelectionEl();
+      if (resizeObserver !== null) resizeObserver.disconnect();
+    },
+    isDragging: () => rectDrag !== null || panning,
+    rightClickCancel: () => {
+      const value = rightClickCanceled;
+      rightClickCanceled = false;
+      return value;
+    },
+    resetView: () => {
+      k = 1;
+      tx = 0;
+      ty = 0;
+      applyTransform();
+    },
   };
 }

@@ -9,7 +9,7 @@
  */
 
 import type { AsyPin, AsySymbol, Schematic, Symbol, Wire } from '../types/ast';
-import { symbolLookupKey, toWorld } from '../render/render';
+import { symbolLookupKey, toWorld, wirePoints } from '../render/render';
 
 /** Generator result: netlist text or the collected error messages
  *  (Task 39: all errors, AST order, deduplicated; docs
@@ -56,17 +56,30 @@ function pointKey(x: number, y: number): string {
 }
 
 /**
- * Is `(px,py)` on the wire segment? Axis-parallel: point on the
- * segment (incl. ends); diagonal (LTspice produces none): ends only.
+ * Is `(px,py)` on the wire path? The wire is one polyline
+ * `(x1,y1) → via… → (x2,y2)` (`via` elbows only from symbol-drag
+ * rerouting); each segment is tested like a straight wire —
+ * axis-parallel: point on the segment (incl. ends); diagonal (LTspice
+ * produces none): ends only.
  */
 function pointOnWire(px: number, py: number, w: Wire): boolean {
-  if (w.x1 === w.x2) {
-    return px === w.x1 && py >= Math.min(w.y1, w.y2) && py <= Math.max(w.y1, w.y2);
+  const pts = wirePoints(w);
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    if (a.x === b.x) {
+      if (px === a.x && py >= Math.min(a.y, b.y) && py <= Math.max(a.y, b.y)) {
+        return true;
+      }
+    } else if (a.y === b.y) {
+      if (py === a.y && px >= Math.min(a.x, b.x) && px <= Math.max(a.x, b.x)) {
+        return true;
+      }
+    } else if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) {
+      return true;
+    }
   }
-  if (w.y1 === w.y2) {
-    return py === w.y1 && px >= Math.min(w.x1, w.x2) && px <= Math.max(w.x1, w.x2);
-  }
-  return (px === w.x1 && py === w.y1) || (px === w.x2 && py === w.y2);
+  return false;
 }
 
 /** InstName attribute of the instance (empty if not present). */

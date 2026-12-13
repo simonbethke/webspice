@@ -48,6 +48,18 @@
   flex: none;
 }
 
+/* Selection display (object selection, 2026-12-13 user request): center
+   of the status bar — the flexible middle item between the docked task
+   bar (left) and the parse data (right). */
+.status-selection {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Parse data, right half of the status bar: pushed right (`margin-left:
    auto`), shrinks below its content width (`min-width: 0`) and wraps —
    the task bar keeps its size. */
@@ -591,81 +603,9 @@ ws-dialog.sim-overlay {
   margin-bottom: 12px;
 }
 
-/* Hover hint (2026-12-06, `data-sim-hint`): net name + voltage near the
-   mouse; positioned imperatively (`left`/`top`), clamped to the canvas. */
-.sim-hint {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 10px;
-  background: #1E1B17;
-  border: 1px solid #332E27;
-  border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  font-family: ui-monospace, Consolas, monospace;
-  font-size: 12px;
-  pointer-events: none;
-  z-index: 36;
-}
-
-.sim-hint[hidden] {
-  display: none;
-}
-
-.sim-hint-net {
-  color: #A29888;
-}
-
-.sim-hint-value {
-  color: #ECE5DA;
-}
-
-/* `warnings` section (visible only when there are entries). */
-.sim-warnings {
-  margin-top: 10px;
-}
-
-.sim-warnings h3 {
-  margin: 0 0 4px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.sim-warnings ul {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12px;
-  color: #A29888;
-}
-
-/* Operating-point report (User-Request 2026-12-07): a successful run
-   shows the LTspice-style V/I report in the dialog — scrollable, not
-   red (theme text color; docs „Behavior of <app-root>" →
-   „Simulations-Dialog"). */
-.sim-report {
-  margin-top: 10px;
-}
-
-.sim-report h3 {
-  margin: 0 0 4px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.sim-report pre {
-  margin: 0;
-  padding: 10px 12px;
-  max-height: 30vh;
-  overflow: auto;
-  font-family: ui-monospace, Consolas, monospace;
-  font-size: 12px;
-  color: #ECE5DA;
-  background: #141210;
-  border: 1px solid #332E27;
-  border-radius: 6px;
-  white-space: pre;
-}
+/* Task 56: the `.sim-hint`/`.sim-warnings`/`.sim-report` rules moved to
+   `ws-result-panel/ws-result-panel.css` (they belong to the result
+   panel content). */
 
 /* Error block (generator/rgspice errors, red, theme error color). */
 .sim-error {
@@ -679,81 +619,187 @@ ws-dialog.sim-overlay {
   white-space: pre-wrap;
 }
 
-/* ---- Task 52: tab bar + read-only result tabs (docs „Asynchrone
-   Simulations-Aufträge (Task 52)" → „Tab-Modell") ---- */
+/* ---- Task 58: „Edit Simulation Command" dialog (docs „Simulation
+   Command Dialog (Task 58)") ---- */
 
-/* Tab bar under the menu bar: one editable main tab + N read-only result
-   tabs. The active tab gets `.tab--active`; the main tab is the only
-   editable one, result tabs close via their ✕ button. */
-.tab-bar {
-  display: flex;
-  align-items: stretch;
-  gap: 4px;
-  padding: 4px 8px 0;
-  background: #1E1B17;
-  border-bottom: 1px solid #332E27;
+/* Task 43: the overlay is a `<ws-dialog>` host (base styles + the card
+   incl. the 75 %-height limit live in `ws-dialog.css`); above the error
+   dialog (z-40) — topmost of the Escape chain. */
+ws-dialog.simcmd-overlay {
+  z-index: 50;
 }
 
-.tab {
+/* Tab bar: `Transient` + `DC op pnt` (only the two covered analyses). */
+.simcmd-tabs {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  font-size: 12px;
-  color: #A29888;
-  background: #141210;
-  border: 1px solid #332E27;
+  gap: 4px;
+  border-bottom: 1px solid #332E27;
+  margin-bottom: 12px;
+}
+
+.simcmd-tab {
+  appearance: none;
+  border: 1px solid transparent;
   border-bottom: none;
+  background: none;
+  color: #B8AFA2;
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 14px;
   border-radius: 6px 6px 0 0;
   cursor: pointer;
-  max-width: 220px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.tab:hover {
-  color: #ECE5DA;
-  background: #2A251F;
+.simcmd-tab:hover {
+  color: #E8E0D4;
 }
 
-.tab--active {
-  color: #ECE5DA;
-  background: #2A251F;
-  border-color: #4A4238;
+.simcmd-tab--active {
+  color: #F5EFE4;
+  background: #141210;
+  border-color: #332E27;
+  /* Overdraw the tab bar border — the active tab connects to the page. */
+  margin-bottom: -1px;
+  border-bottom: 1px solid #141210;
 }
 
-/* The tab label is a `<button>` (keyboard accessible): full UA reset —
-   without it the browser default (`buttonface` background, outset
-   border) shows through as a light box around the title (user request
-   2026-12-12). */
-.tab-label {
-  padding: 0;
+/* Both tab pages share ONE grid cell: the page area always keeps the
+   height of the tallest page (the Transient page), so the card never
+   resizes on tab switch (user request 2026-12-13). */
+.simcmd-pages {
+  display: grid;
+}
+
+.simcmd-pages > .simcmd-page {
+  grid-area: 1 / 1;
+}
+
+/* The inactive page stays in the layout but becomes invisible — a CSS
+   override of the `hidden` attribute's `display: none` (author styles
+   win over the UA sheet). `visibility: hidden` also removes it from the
+   accessibility tree and blocks pointer events. */
+.simcmd-pages > .simcmd-page[hidden] {
+  display: block;
+  visibility: hidden;
+}
+
+.simcmd-desc {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #B8AFA2;
+}
+
+/* Labeled field: label text above a full-width input. */
+.simcmd-field {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.simcmd-field > span {
+  display: block;
+  margin-bottom: 3px;
+  color: #E8E0D4;
+}
+
+.simcmd-field > input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
   font: inherit;
-  color: inherit;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* ✕ button of a result tab (closes the tab; the main tab has none). */
-.tab-close {
-  padding: 0 4px;
-  font-size: 12px;
-  line-height: 1;
-  color: #A29888;
-  background: transparent;
-  border: none;
+  font-size: 13px;
+  color: #F5EFE4;
+  background: #141210;
+  border: 1px solid #332E27;
   border-radius: 4px;
+}
+
+.simcmd-field > input:focus {
+  outline: none;
+  border-color: #6B5D4A;
+}
+
+/* Checkbox rows (LTspice option flags). */
+.simcmd-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: #E8E0D4;
   cursor: pointer;
 }
 
-.tab-close:hover {
-  color: #ECE5DA;
-  background: #332E27;
+.simcmd-check input {
+  margin-top: 2px;
 }
+
+.simcmd-check input:disabled + span {
+  color: #6E6558;
+  cursor: default;
+}
+
+/* Lower area: static syntax line + editable directive text field. */
+.simcmd-syntax {
+  margin: 12px 0 8px;
+  font-size: 12px;
+  color: #B8AFA2;
+}
+
+.simcmd-syntax-label {
+  font-weight: bold;
+}
+
+.simcmd-syntax code {
+  font-family: ui-monospace, Consolas, monospace;
+  color: #E8E0D4;
+}
+
+.simcmd-text {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 13px;
+  color: #F5EFE4;
+  background: #141210;
+  border: 1px solid #332E27;
+  border-radius: 4px;
+}
+
+.simcmd-text:focus {
+  outline: none;
+  border-color: #6B5D4A;
+}
+
+/* Invalid manual text (Task 58): red until healed — corrected text or a
+   control change above (regeneration). */
+.simcmd-text.sim-cmd-invalid {
+  color: #FF8A80;
+  border-color: #FF5252;
+  background: #2A1B18;
+}
+
+/* Inline validation error (missing/invalid `Tstop`). */
+.simcmd-error {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #FF8A80;
+}
+
+.simcmd-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---- Task 52: read-only result tabs (docs „Asynchrone
+   Simulations-Aufträge (Task 52)" → „Tab-Modell") ---- */
+
+/* Task 56: the tab bar styles moved to `ws-tab-bar/ws-tab-bar.css` (the
+   bar is the `<ws-tab-bar>` component); the host carries `data-tab-bar`
+   and sits in the viewer flex column between the menu bar and the
+   canvas. */
 
 /* Result panels container: one panel per open result tab, stacked under
    the tab bar; the active panel is visible, the canvas is hidden while a
@@ -796,115 +842,14 @@ ws-dialog.sim-overlay {
   display: none;
 }
 
-/* Plot section of a `.tran` result tab (reuse of the plot SVG styling:
-   dark surface, own border). `box-sizing: border-box` (user request
-   2026-12-12): `width: 100%` + border under `content-box` overflowed
-   the panel horizontally by 2 px → superfluous scrollbar.
-   `flex: none` (user follow-up 2026-12-13): the plot must never be
-   compressed by flex — its `height` attribute IS its rendered height,
-   so the divider drag is visible; the former shrinkable flex item was
-   the reason dragging appeared to do nothing. */
-.result-plot {
-  display: block;
-  flex: none;
-  width: 100%;
-  box-sizing: border-box;
-  background: #141210;
-  border: 1px solid #332E27;
-  border-radius: 6px;
-  /* 2026-12-13 (plot zoom/pan/units + gesture model): left-drag pan,
-     middle-drag rect zoom. The cursor is `default` when idle (same rule
-     as `.result-schematic`, Task 55); `grab` during a pan drag
-     (`.panning`, from the first ≥ 1 px move), `crosshair` during a
-     rect drag (`.rect-drag`, same timing); Space-pan is removed.
-     `touch-action: none` keeps the browser from scrolling/zooming the
-     page while the plot gestures run; `user-select: none` stops the
-     drag from selecting text. */
-  cursor: default;
-  touch-action: none;
-  user-select: none;
-}
+/* Plot section of a `.tran` result tab — Task 56: the plot is the
+   `<ws-plot>` component; its styles (`.result-plot` surface + cursor
+   rules, the `flex: none` host rule) moved to `ws-plot/ws-plot.css`. */
 
-.result-plot.panning {
-  cursor: grab;
-}
-
-.result-plot.rect-drag {
-  cursor: crosshair;
-}
-
-/* Schematic section of a result tab (frozen AST snapshot, read-only —
-   pan/zoom via `attachResultPanZoom`). Same `box-sizing` fix as
-   `.result-plot`. Task 55 (user request 2026-12-13): the cursor is
-   `default` (the former always-on `grab` is gone); `grab` appears only
-   during a pan drag (`.panning`, from the first ≥ 1 px move),
-   `crosshair` during a rect-zoom drag (`.rect-drag`) — Space-pan is
-   removed (2026-12-13 gesture model). `flex: 1 1 0` (user follow-up
-   2026-12-13): the schematic fills the height remaining after the
-   (fixed) plot + divider; `min-height` keeps it usable, the panel
-   scrolls when the minimums no longer fit. */
-.result-schematic {
-  display: block;
-  flex: 1 1 0;
-  width: 100%;
-  min-height: 240px;
-  box-sizing: border-box;
-  background: #141210;
-  border: 1px solid #332E27;
-  border-radius: 6px;
-  cursor: default;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.result-schematic.panning {
-  cursor: grab;
-}
-
-.result-schematic.rect-drag {
-  cursor: crosshair;
-}
-
-/* 2026-12-13 (divider without rescale): clip wrapper around the
-   schematic of a `.tran` panel — fills the height remaining after the
-   (fixed) plot + divider and clips the taller frozen svg (the plan
-   keeps its scale at ANY divider position; the divider drag freezes
-   the schematic height on the first real-layout drag). */
-.result-schematic-area {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 0;
-  min-height: 240px;
-  overflow: hidden;
-}
-
-/* Clickable `.tran` hit targets — `copy` cursor. The hover highlight
-   is whole-net (JS): `pointerover` on the hit layer fills
-   `[data-result-net-highlight]` with thin bright overlays — the
-   former single-segment CSS `:hover` brightening is gone. */
-.result-schematic .result-hit {
-  cursor: copy;
-}
-
-/* Task 55 + user follow-ups 2026-12-13: draggable divider between plot
-   and schematic of a `.tran` result tab (vertical resize; the plot
-   re-renders with the new height). Redesign: a **single margin-like
-   area** — no visible line (the former 2 px `::after` line is gone)
-   and no double margins: 8 px tall (consistent with the panel's 8 px
-   padding), the negative vertical margins cancel the panel row gap, so
-   plot → divider → schematic read as one plain 8 px margin that is the
-   drag handle. */
-.result-divider {
-  flex: none;
-  margin-top: -8px;
-  margin-bottom: -8px;
-  height: 8px;
-  cursor: row-resize;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
+/* Task 56: the result panel content rules (`.result-schematic`,
+   `.result-schematic-area`, `.result-hit`, `.result-divider`) moved to
+   `ws-result-panel/ws-result-panel.css`; the `.result-panel` host rule
+   above stays here (the host element lives in the app shadow). */
 
 /* ---- Task 36: Export window (docs „Export (JSON-Bibliotheks-Archiv)") ---- */
 

@@ -25,7 +25,11 @@
 import { defaultConfig } from '../../../render/render';
 import { SimulationResult } from '../../../types/sim';
 import { buildPlotModel, PlotModel, PlotView } from '../../../sim/plot';
-import { attachPlotGestures, PlotGestureHost } from './plot-gestures';
+import {
+  attachPlotGestures,
+  PlotGestureHandle,
+  PlotGestureHost,
+} from './plot-gestures';
 
 /**
  * Synthetic result: times 0…1e-3 s (11 samples, step 1e-4), one voltage
@@ -80,6 +84,8 @@ function wheelEvent(
 interface SetupResult {
   svg: SVGSVGElement;
   views: Array<PlotView | null>;
+  /** Task 56: the gesture handle (`detach`/`isDragging`/`rightClickCancel`). */
+  handle: PlotGestureHandle;
 }
 
 /**
@@ -116,8 +122,8 @@ function setup(): SetupResult {
       views.push(v);
     },
   };
-  attachPlotGestures(svg, host, defaultConfig);
-  return { svg, views };
+  const handle = attachPlotGestures(svg, host, defaultConfig);
+  return { svg, views, handle };
 }
 
 afterEach(() => {
@@ -707,8 +713,8 @@ describe('attachPlotGestures (plot pan / rect zoom / wheel zoom / pinch / reset)
         views.push(v);
       },
     };
-    const detach = attachPlotGestures(svg, host, defaultConfig);
-    detach();
+    const handle = attachPlotGestures(svg, host, defaultConfig);
+    handle.detach();
     svg.dispatchEvent(pointerEvent('pointerdown', { clientX: 164, clientY: 68 }));
     svg.dispatchEvent(pointerEvent('pointermove', { clientX: 400, clientY: 300 }));
     svg.dispatchEvent(pointerEvent('pointerup', { clientX: 400, clientY: 300 }));
@@ -716,5 +722,38 @@ describe('attachPlotGestures (plot pan / rect zoom / wheel zoom / pinch / reset)
     expect(views).toHaveLength(0);
     expect(svg.classList.contains('space-pan')).toBe(false);
     expect(svg.querySelector('[data-plot-selection]')).toBeNull();
+  });
+
+  // --- Handle contract (Task 56, docs „Required test cases") ----------------
+
+  it('handle: `isDragging()` tracks the drag (false while idle)', () => {
+    const { svg, handle } = setup();
+    expect(handle.isDragging()).toBe(false);
+    // A plain press (no move) is a click candidate, not a drag.
+    svg.dispatchEvent(pointerEvent('pointerdown', { clientX: 300, clientY: 200 }));
+    expect(handle.isDragging()).toBe(true);
+    svg.dispatchEvent(pointerEvent('pointerup', { clientX: 300, clientY: 200 }));
+    expect(handle.isDragging()).toBe(false);
+  });
+
+  it('handle: `rightClickCancel()` is one-shot after a canceling right-press', () => {
+    const { svg, handle } = setup();
+    // Left-drag (armed) → running drag.
+    svg.dispatchEvent(pointerEvent('pointerdown', { clientX: 300, clientY: 200 }));
+    svg.dispatchEvent(pointerEvent('pointermove', { clientX: 320, clientY: 200 }));
+    expect(handle.isDragging()).toBe(true);
+    // Right-press during the drag cancels it and sets the one-shot flag.
+    svg.dispatchEvent(
+      pointerEvent('pointerdown', { clientX: 320, clientY: 200, button: 2 })
+    );
+    expect(handle.isDragging()).toBe(false);
+    expect(handle.rightClickCancel()).toBe(true);
+    // Consumed on read — a second read stays false.
+    expect(handle.rightClickCancel()).toBe(false);
+    // A right-press without a running drag does not set the flag.
+    svg.dispatchEvent(
+      pointerEvent('pointerdown', { clientX: 300, clientY: 200, button: 2 })
+    );
+    expect(handle.rightClickCancel()).toBe(false);
   });
 });

@@ -10,15 +10,6 @@ und die Task-Datei löschen. Danach beginnt der nächste Task.
 Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Pending
-- Stencil-Komponenten: Plot-Host, Tab-Leiste, Ergebnis-Pane/Split-Divider,
-  Kontextmenü (`tasks/56-stencil-plot-tab-split-components.md`)
-  User-Frage 2026-12-13 → User-Wunsch: extrahieren. Hintergrund: die drei
-  Bereiche sind aktuell imperativer Monolith-Code in `app-root.tsx`
-  (Re-Render-Schutz, Task-46-Muster) — das Task-Spec behält dieses Muster
-  bei (ws-canvas-Vorbild) und kapselt nur die Bereiche. Zusätzlich
-  `<ws-context-menu>` (Rechtsklick, generisch — Menüeinträge vom Consumer
-  je Klickziel; erster/einziger Eintrag: „Zoom to fit view" in Plot +
-  Skematik).
 
 ## Backlog
 - GitHub Action Build+Deploy bei Push (ultimativ) (`tasks/backlog-github-action.md`)
@@ -27,6 +18,221 @@ Reihenfolge: strikt aufsteigend nach Nummer.
   freien Nummer in „Pending" aufnehmen.
 
 ## Completed
+
+### 60a - Rubber-Band-Follow-up: additiv + echter `sel-glow`, Union-Rect entfernt
+2026-12-13 23:47 - User-Revision desselben Tages: (1) Das Live-Highlight
+der Rubber-Band-Selektion nutzt den **echten Selektions-Glow**
+(`sel-glow`) statt der separaten Klasse `sel-preview` (aus
+`ws-canvas.css` entfernt); (2) rubber band ist **additiv**: der Glow-
+Satz während des Ziehens ist die **Union** aus aktueller Selektion und
+allen angeschnittenen Elementen — mit A+B selektiert, Rechteck um B+C
+leuchten A, B und C schon vor dem Mouse-up, nach dem Release sind A, B
+und C selektiert (`setSelection`-Union; kein Event, wenn nichts
+dazukommt); ein Cancel (Rechtsklick/pointercancel) entfernt nur die
+Preview-Glows, die bestehende Selektion behält ihren Glow; (3) das
+weiße gestrichelte **Union-Rechteck** `[data-canvas-sel-rect]` um die
+Auswahl wurde **entfernt** (User-Entscheidung) — `sel-glow` ist das
+einzige visuelle Selektions-Feedback; das Drag-Overlay
+(`[data-canvas-selection]`) bleibt. Umsetzung: `SEL_RECT_PAD`,
+`selRectEl`, `updateSelRect`/`ensureSelRect`/`removeSelRect` + 3
+Call-Sites raus; `updateSelPreview` additiv mit `sel-glow`
+(Leaver verlieren den Glow), `cancelSelDrag` entfernt Glows nur von
+nicht-selektierten Preview-Elementen, Release `setSelection(drag.
+previewEls)`. Tests: `ws-canvas.spec.ts` — Object-Selection-Tests
+ohne Union-Rect-Assertionen (CTM-Test beweist das World-Mapping über
+den Glow), Rubber-Band-Block umgebaut (`sel-glow`, additiver
+A+B/C-Szenario mit TEXT-Element, No-Op-Release ohne Event, Cancel
+behält die Selektion) — 773 grün, tsc/clippy/fmt/build sauber.
+GUI: `rubber-band-additive-0.2.13.jpeg` (DOM-verifiziert: Glow-Union
+vor dem Release, alle drei nach dem Release selektiert, kein
+Union-Rect, Status „Ausgewählt: 3 Objekte"). Version 0.2.13.
+
+### 60 - Rubber-Band-Selektion (Ctrl/Cmd + Left-Drag)
+2026-12-13 23:55 — User-Wunsch: Ctrl/Cmd + Links-Drag zeichnet ein
+Selektions-Rechteck statt zu pannen; beim Mouse-up werden alle
+Rechteck-Elemente **angeschnittenen** Elemente ausgewählt
+(User-Clarification: Anschneiden reicht, keine volle Einfassung) und
+sollen schon **während** des Ziehens live hervorgehoben werden.
+User-Entscheidungen: Rubber-Band **ersetzt** die Selektion (nicht
+additiv); Rubber-Band **gewinnt gegen den Symbol-Drag** (Ctrl+Drag auf
+bereits-selected Symbol zeichnet das Rechteck). Umsetzung:
+`selDrag`-Zustand in `<ws-canvas>` (Overlay = bestehendes
+`[data-canvas-selection]`-Rechteck, Raw-Rect, 4-px-Arm-Schwelle,
+`rect-drag`-Cursor ab 1 px), neue Klasse `sel-preview`
+(`ws-canvas.css`, gedimmter Einzel-Layer-Glow) auf jedem `[data-sel]`-
+Element mit schneidender World-BBox (inklusiv), `updateSelPreview`
+pro Move, Release → `setSelection(previewEls)`; unterhalb der
+Schwelle bleibt es der Ctrl+Click-Toggle; Rechtsklick/pointercancel
+→ `cancelSelDrag()` (Overlay + Preview weg, Selektion unverändert);
+Touch/Pinch unberührt. Tests: +6 Fälle („rubber-band selection"-Block
+in `ws-canvas.spec.ts`) — alle 772 grün, tsc/clippy/fmt/build sauber.
+GUI: `rubber-band-selection-0.2.12.jpeg` (echter Browser, DOM-
+verifiziert: Live-Preview nur auf R27, dann beide, Release ersetzt
+auf „Ausgewählt: 2 Objekte"); nicht visuell prüfbar (kein Image-
+Input). Docs: „Object selection" → „Rubber-band selection",
+„Required test cases", „Evidence (GUI acceptance)", Changelog.
+Version 0.2.12.
+
+### 59b — Follow-up Task 59: Selektion bleibt nach dem Drag; Wires umbiegen rechtwinklig mit Knick
+2026-12-13 23:20 — User-Wünsche: (1) bei Mouse-up nach einem Symbol-
+Drag bleibt die Selektion erhalten; (2) angehängte Wires laufen beim
+Drag rechtwinklig (Nutzer-Entscheidung: „Umbiegen mit Knick" wie
+LTspice, nur beim Drag — bestehende `.asc`-Wires behalten ihre
+Geometrie). Umsetzung: `Wire.via` (web-seitige optionale Extension,
+Rust-Parser emittiert sie nie; Konnektivität/Junctions/Netlist nutzen
+nur die zwei Enden), `rerouteWirePoints` (L-Pfad: Segment am gezogenen
+Ende behält die Original-Achse, ausgerichtete Enden → gerade, max. ein
+Knick), Zwei-Enden-Wire translidiert starr (`via` inklusive). Jeder
+Wire rendert jetzt als EIN `<polyline points>`; `pointOnWire`,
+Result-Panel-Hit-Targets und Hover-Overlays laufen die `via`-Segmente.
+Sticky-Selektion: `<ws-canvas>` merkt sich die `data-sym-index`es beim
+Commit und stellt `sel-glow` + `canvas-selection` nach dem Commit-
+Re-Render wieder her. Tests: +12 Fälle über 6 Spec-Dateien — alle 766
+grün, tsc/clippy/fmt/build sauber. GUI: DOM-verifiziert im echten
+Browser (orthogonale Live-Umbiegung, kein Pan, Selektion nach Release
+erhalten) — KEIN Screenshot (Browser-Fenster nicht sichtbar, „needs a
+visible tab"); in den Docs vermerkt. Docs: „Symbol drag (Task 59)",
+Render-Tabelle, „Object selection", „Required test cases", Evidence,
+Changelog. Version 0.2.11.
+
+### 59a — Follow-up Task 59: Drag-Start auf dem ganzen Symbol-Rechteck (kein Panne mehr)
+2026-12-13 23:05 — User-Report: Drag auf ein ausgewähltes Symbol panne
+den Plan, das Symbol bewegt sich nicht. Ursache: der Drag-Kandidat
+nutzte `closest('[data-sel="symbol"]')` auf dem Event-**Target** —
+er feuerte nur bei Druck auf die dünnen Striche, während die
+Selektion den geometrischen BBox-Test nutzt; Druck in das leere
+Symbol-Innen fiel daher in den Panne. Fix: `onPointerDown` nutzt
+denselben geometrischen Hit-Test (`selectionHitAt`, extrahiert aus
+`handleSelectionClick`) — Druck im BBox-Bereich eines bereits
+ausgewählten Symbols startet den Drag ohne Panne-Buchhaltung (ein
+Druck zieht entweder das Symbol oder pannt den Plan, nie beides).
+Tests: +1 Fall in `ws-canvas.spec.ts` (Press auf dem SVG im BBox →
+Drag, kein Pan), CTM-Stub des 1:1-Pan-Tests um `inverse()` ergänzt —
+alle 756 grün. GUI-Evidenz: `task59-drag-bbox-fix-2026-12-13.png`
+(DOM-verifiziert: Viewport-Transform unverändert, Symbol + Wire-Enden
+folgen). Docs: „Symbol drag (Task 59)", „Evidence (GUI acceptance)",
+Changelog. Version 0.2.10.
+
+### 59 — Symbole in der Editieransicht verschieben (Drag bei Selektion), Wires folgen
+2026-12-13 22:55 — Ausgewählte Symbole im Haupt-Plan per Drag frei
+(ohne Raster-Snap) verschieben; angehängte Wire-Enden folgen und bleiben
+verkettet (Geraden = kürzester Weg). Nur ein Druck auf ein **bereits
+ausgewähltes** Symbol startet den Drag (Arming bei 4 px
+`PAN_START_THRESHOLD_PX`; ein Klick unterhalb bleibt Auswahlklikk);
+Druck auf leerem/nicht ausgewähltem Raum bleibt Pan; Rechtsklick/
+`pointercancel` bricht ab (Snapshot wiederhergestellt, kein Event).
+Anhang: Wire-Ende innerhalb `PIN_TOLERANCE` eines Pins (Weltdaten via
+`toWorld`, nur aufgelöste `.asy`-Pins). `<ws-canvas>` macht die Live-DOM-
+Updates und feuert beim armen Release `symbol-drag-end`
+`{indices, dx, dy}` (bubbles, composed); `<app-root>` wendet
+`moveSymbolsWithWires()` auf den AST an + rendert neu (Selektion wird
+gelöscht — bestehender DOM-basierter Selektionsvertrag; kein Undo).
+Pure Logik in `web/src/edit/symbol-move.ts`; `render.ts` exportiert
+`PIN_TOLERANCE` + `data-wire-index`/`data-sym-index`. Bekannte
+Dokumentationsfolge: Junctions + Pins-Markierungen sind während des
+Drags veraltet (beim Commit-Re-Render korrigiert). Tests: 21 neue
+(`symbol-move.spec.ts` 13, `render.spec.ts` 1, `ws-canvas.spec.ts` 5,
+`app-root.spec.ts` 2), alle 755 grün. GUI-Evidenz:
+`task59-symbol-drag-2026-12-13.png` (DOM-verifiziert, kein Bild-Input).
+Docs: „Symbol drag (Task 59)", „Required test cases", „Evidence (GUI
+acceptance)", Changelog. Version 0.2.9.
+
+### 58 — Kontextmenü „Edit“ auf SPICE-Direktiven + Dialog „Edit Simulation Command“ (`.op`/`.tran`)
+2026-12-13 22:22 — Rechtsklick auf eine SPICE-Direktive im Haupt-Plan →
+Kontextmenü-Eintrag „Bearbeiten…“ → Dialog „Edit Simulation Command“
+(nur Tabs `Transient` + `DC op pnt`, nach
+`docs/spec/ltspice_edit_simulation_command_dokumentation.md`):
+(1) **`render.ts`**: `is_command`-TEXTe tragen `data-directive="1"` +
+`data-directive-index` (Index in `ast.texts`) — reines Daten-Attribut,
+kein JSON-Contract. (2) **`<ws-canvas>`**: neuer Prop
+`directiveContextItems` (Callback pro Direktive, kein `@Watch`) +
+`[data-directive]`-Hit-Test bei `contextmenu` (Treffer → Menü mit
+`contextItems` + Callback-Einträgen; `context-select` neu gefeuert mit
+`{id, directiveIndex}`, Original gestoppt). (3) **`<app-root>`**:
+Edit-Eintrag nur für `.tran`/`.op` (erster Token, `;`-Kommentar wie im
+Netlist-Generator weg); Dialog (`[data-sim-cmd]`, Escape-Kette:
+**oberste**) mit Feldern/Checkboxen (Transient), Syntax-Zeile,
+editierbarem Textfeld (`Tprint = 0`-Konvention), „last change wins“
+zwischen Feldern und Textfeld, ungültiger Text → `.sim-cmd-invalid`
+(rot) + `OK` deaktiviert (Heilung: Text korrigieren oder Control
+ändern), minimale Validierung (`Tstop`), `OK` schreibt die Direktive
+**in Place** in den AST (`!`-Präfix wieder ergänzt, Position/
+`align`/`size` bleiben) + Re-Render. (4) **Pure Logik**
+`web/src/sim/sim-command.ts` (`parseSimCommand`/`formatSimCommand`/
+`isValidTstop`/`SIM_COMMAND_SYNTAX`). (5) **i18n**: 20 neue Keys
+(`ctxEditDirective`, `simCmd*`; de/en). Tests: `sim-command.spec.ts`
+(neu), `render.spec.ts`, `ws-canvas.spec.ts`, `app-root.spec.ts`
+(7 neue) — `npm run test` grün (**733/733, 27 Suites**),
+`npx tsc --noEmit` sauber, `npm run build` grün. Rust unverändert
+(nur Versions-Bump): `cargo clippy … -D warnings`, `cargo test`,
+`cargo fmt --all` sauber. GUI-Evidenz: `simcmd-context-menu-…`,
+`simcmd-dialog-tran-…`, `simcmd-ok-updated-…` (DOM-Verifikation, kein
+Bild-Input). Docs: „Simulation Command Dialog (Task 58)“, „Canvas
+component (Task 45)“, „Structure“, „Required test cases“, „Evidence
+(GUI acceptance)“, Changelog. Version **0.2.7** (`Cargo.toml` +
+`web/package.json`).
+
+### 56 — Stencil-Komponenten: Plot-Host, Tab-Leiste, Ergebnis-Pane/Split-Divider, Kontextmenü
+2026-12-13 19:36 — Vier wiederverwendbare Stencil-Komponenten
+(`shadow: true`) aus dem imperativen Markup in `app-root.tsx`
+extrahiert (User-Wunsch 2026-12-13); `app-root.tsx` behält
+Komposition + State-Brücke (ws-canvas-Muster, Re-Render-Schutz):
+(1) **`<ws-tab-bar>`** — deklarativ (Props `mainLabel`/`tabs`/
+`activeTab`/`closeLabel`, Events `tab-activate`/`tab-close` `{id}`);
+`renderTabBar()` wird Prop-Sync, Host behält `[data-tab-bar]`.
+(2) **`<ws-plot>`** — Props `result`/`emptyText`/`height` (@Watch)/
+`renderConfig`/`contextItems`, `@Method requestRender`/`resetView`,
+Event `plot-legend-click` `{curve}`; besitzt den Plot-View-State
+(`PlotView | null`) + Breite-ResizeObserver; `plot-gestures.ts`
+dorthin gewandert — Handle `{detach, isDragging, rightClickCancel}`
+(One-Shot-Flag: Rechtsklick während laufendem Drag = Abbruch, kein
+Menü — Task-57-Wechsspiel). (3) **`<ws-result-panel>`** — der ganze
+Panel-Inhalt (Skematik, Hit-Targets, Ganz-Netz-Highlight, DATAFLAG-
+Labels, Hover-Hinweis, OP-Report, Warnungen, Divider-Drag inkl.
+Measure-Before-Freeze + Clamps), imperativ gebaut; Props
+`job`/`symbols`/`renderConfig` + aufgelöste Texte;
+`result-pan-zoom.ts` dorthin gewandert — Handle ergänzt `resetView`;
+eigener `<ws-context-menu>` für die Skematik. (4)
+**`<ws-context-menu>`** — generisch (`@Method openAt(x, y, items)`/
+`close()`, Event `context-select` `{id}`, Viewport-Clamp, schließt
+per Auswahl/Outside-Klick/Escape, kein hartcodierter Text); erster
+Eintrag **„Zoom to fit view"** (neuer i18n-Key `ctxZoomFit`, de/en
+identisch) in Plot (voller Datenbereich) + Ergebnis-Skematik
+(Initiale Ansicht); der Haupt-Plan (`<ws-canvas>`) bleibt unberührt.
+- **Sprachwechsel**: `applyLanguage()` weist die Text-Props der Panels
+  neu zu; Panel-`@Watch` wendet sie auf den gebauten Inhalt an
+  (kein Rebuild). **Docs-Korrektur**: `data-job-id` sitzt auf der
+  Taskbar-Zeile, nicht auf dem Ergebnis-Panel-Host.
+- **Tests**: vier neue Spec-Dateien + gewanderte Gesten-Specs
+  (Handle-Vertrag); `app-root.spec.ts` migriert (Shadow-Root-Queries,
+  Assertionen unverändert/minimal angepasst); `npm run test` grün —
+  **687/687, 26 Suites**; `npx tsc --noEmit` sauber; `npm run build`
+  grün. Rust unverändert: `cargo clippy … -D warnings`,
+  `cargo test -q` (96+1+20+1), `cargo fmt --all` sauber.
+- **GUI-Evidenz** (DOM-verifiziert; Screenshots nicht visuell prüfbar
+  — kein Bild-Input): `task56-result-panel-2026-12-13.jpeg` (Tab-
+  Leiste + Plot 4.6–5.4 V/0–6 ms + Divider + Skematik),
+  `task56-context-menu-plot-2026-12-13.jpeg` (Plot-Menü; E2E: Wheel-
+  Zoom → Rechtsklick → „Zoom to fit view" → Ticks zurück zur
+  Basis-Ansicht), `task56-context-menu-schematic-2026-12-13.jpeg`
+  (Skematik-Menü; Auswahl → `translate(0 0) scale(1)`; nach
+  abgeschlossenem Pan öffnet das Menü weiterhin),
+  `task56-divider-drag-2026-12-13.jpeg` (Plot 400 → 160 px,
+  Schematic fixiert bei 706 px, `flex: 0 0 auto`). E2E mit
+  `tmp/tran-ref.asc` (V1 5 V + R1 1k, `.tran 20u 10m`) +
+  Bibliotheks-Zip (3 Symbole) im In-App-Browser. **Befund**: der
+  Stencil-lazy-`@Method`-Proxy stellt `openAt()` um einen Frame
+  verzögert (Menü-Div erst nach der nächsten rAF) — im Usage
+  unsichtbar; Spec-Tests spülen das über `waitForChanges()` weg.
+  Kein Code-Bug (verifiziert via Direct-Call + rAF-Warten).
+- **Docs**: vier neue Komponenten-Abschnitte, „Structure", „Behavior
+  of `<app-root>`", „Read-only result viewer", „Required test
+  cases" (Block „From Task 56"), „Evidence (GUI acceptance)"
+  (4 Einträge), Changelog.
+- **Version 0.2.0** (User-Wunsch: Minor-Sprung von 0.1.x —
+  `Cargo.toml` + `web/package.json`).
+- Task-Datei `56-stencil-plot-tab-split-components.md` mit Abschluss
+  gelöscht.
 
 ### 57 — Plot/Plan-Follow-ups: einheitliches Gesten-Modell, Zoom-Out-Limit, neue Rechteck-Regel, 0V-Linie, Divider ohne Rescale
 2026-12-13 15:49 — Fünf User-Requests (2026-12-13), nur Web, kein Rust,

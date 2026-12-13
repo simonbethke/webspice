@@ -836,6 +836,23 @@ describe('netlist.ts (Task 33)', () => {
       expect(nets.nameAtPoint(150, 100)).toBe('t');
     });
 
+    it('DATAFLAG on an elbow leg of a rerouted wire names the wire net (Task 59 drag)', () => {
+      // Wire (100,100) → (200,100) with the drag elbow (200,150):
+      // the leg (200,100)→(200,150) is a vertical segment — a point
+      // on it belongs to the same net (pointOnWire walks the `via`).
+      const astRef = ast({
+        wires: [
+          { x1: 100, y1: 100, x2: 200, y2: 100, via: [{ x: 200, y: 150 }] },
+        ],
+        flags: [{ x: 100, y: 100, name: 't' }],
+        extras: ['DATAFLAG 200 130 "round($)"'],
+      });
+      const nets = netsFromAst(astRef);
+      expect(nets.nameAtPoint(200, 130)).toBe('t');
+      // And a point beyond the path stays isolated.
+      expect(nets.nameAtPoint(250, 130)).not.toBe('t');
+    });
+
     it('DATAFLAG without a wire under the point stays isolated (own auto name)', () => {
       const astRef = ast({
         wires: [{ x1: 100, y1: 100, x2: 200, y2: 100 }],

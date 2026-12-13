@@ -1,0 +1,43 @@
+/* Task 56: plot host styles — the `.result-plot` rules moved from
+   `app-root.css` (docs „Plot component (Task 56)"; no CSS behavior
+   change). The `<ws-plot>` host is the flex item of the `.result-panel`
+   column — `flex: none` (the plot must never be compressed: its `height`
+   attribute IS its rendered height, so the divider drag is visible)
+   lands on the host; the svg keeps the surface + cursor rules. */
+
+:host {
+  display: block;
+  flex: none;
+}
+
+/* Plot section of a `.tran` result tab (reuse of the plot SVG styling:
+   dark surface, own border). `box-sizing: border-box` (user request
+   2026-12-12): `width: 100%` + border under `content-box` overflowed
+   the panel horizontally by 2 px → superfluous scrollbar. */
+.result-plot {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  background: #141210;
+  border: 1px solid #332E27;
+  border-radius: 6px;
+  /* 2026-12-13 (plot zoom/pan/units + gesture model): left-drag pan,
+     middle-drag rect zoom. The cursor is `default` when idle (same rule
+     as `.result-schematic`, Task 55); `grab` during a pan drag
+     (`.panning`, from the first ≥ 1 px move), `crosshair` during a
+     rect drag (`.rect-drag`, same timing); Space-pan is removed.
+     `touch-action: none` keeps the browser from scrolling/zooming the
+     page while the plot gestures run; `user-select: none` stops the
+     drag from selecting text. */
+  cursor: default;
+  touch-action: none;
+  user-select: none;
+}
+
+.result-plot.panning {
+  cursor: grab;
+}
+
+.result-plot.rect-drag {
+  cursor: crosshair;
+}

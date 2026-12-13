@@ -1,9 +1,9 @@
 import { Component, Element, h } from '@stencil/core';
 import {
   defaultConfig,
-  renderSchematic,
   renderSymbolPreview,
   symbolLookupKey,
+  type RenderConfig,
 } from '../../../render/render';
 import { libraryToArchive } from '../../../symbol-library/archive';
 import {
@@ -24,6 +24,7 @@ import {
   importFromZip,
 } from '../../../symbol-library/symbol-library';
 import { AsySymbol, Schematic } from '../../../types/ast';
+import { moveSymbolsWithWires } from '../../../edit/symbol-move';
 import type {
   SimJob,
   SimJobStatus,
@@ -33,20 +34,18 @@ import type {
 import {
   firstAnalysisLine,
   generateNetlist,
-  hasTranDirective,
-  netsFromAst,
 } from '../../../sim/netlist';
 import { extractBlockSubckts } from '../../../sim/block-extract';
-import { formatOpReport } from '../../../sim/op-report';
 import { JobQueue, type JobRunner } from '../../../sim/job-queue';
-import { renderPlot, PLOT_HEIGHT, PLOT_WIDTH, PlotModel, PlotView } from '../../../sim/plot';
 import {
-  dataFlagTextAnchor,
-  DataFlag,
-  evalDataFlag,
-  formatDataFlagValue,
-  parseDataFlags,
-} from '../../../sim/dataflag';
+  formatSimCommand,
+  isValidTstop,
+  parseSimCommand,
+  SIM_COMMAND_SYNTAX,
+  type ParsedSimCommand,
+  type SimCommandKind,
+  type SimTranState,
+} from '../../../sim/sim-command';
 import { ensureWasm, parseAsc, parseAsy, simulateOpProgress } from '../../../wasm';
 import {
   format,
@@ -62,8 +61,8 @@ import {
 import { BUILD_TIME, BUILD_VERSION } from '../../../build-info';
 import { ToolbarMenu } from '../ws-toolbar/ws-toolbar';
 import { TaskbarJob } from '../ws-taskbar/ws-taskbar';
-import { attachResultPanZoom } from './result-pan-zoom';
-import { attachPlotGestures } from './plot-gestures';
+import { TabBarItem } from '../ws-tab-bar/ws-tab-bar';
+import { ContextMenuItem } from '../ws-context-menu/ws-context-menu';
 
 /**
  * `window.showDirectoryPicker()` (File System Access API; Chromium —
@@ -137,6 +136,35 @@ type TaskbarEl = HTMLElement & {
 };
 
 /**
+ * Task 56: `<ws-tab-bar>` host — the Stencil props the viewer uses
+ * (docs „Tab bar component (Task 56)"): the tab bar is declarative; the
+ * viewer keeps the tab state and syncs the props imperatively
+ * (`syncTabBar`) on tab changes and language change; activations arrive
+ * via `tab-activate`/`tab-close`.
+ */
+type TabBarEl = HTMLElement & {
+  mainLabel: string;
+  tabs: TabBarItem[];
+  activeTab: string;
+  closeLabel: string;
+};
+
+/**
+ * Task 56: `<ws-result-panel>` host — the Stencil props the app root
+ * sets (docs „Result panel component (Task 56)"); the `[hidden]`
+ * toggling stays with the app root.
+ */
+type ResultPanelEl = HTMLElement & {
+  job: SimJob;
+  symbols: Map<string, AsySymbol>;
+  renderConfig: RenderConfig;
+  plotHint: string;
+  simOpPoint: string;
+  warningsTitle: string;
+  contextItems: ContextMenuItem[];
+};
+
+/**
  * Task 45: `<ws-canvas>` host — the Stencil props/methods the viewer uses
  * (docs „Canvas component (Task 45)"): `ast`/`symbols` (the viewer keeps
  * the AST and the symbol map and passes them here), `requestRender()`
@@ -149,6 +177,8 @@ type TaskbarEl = HTMLElement & {
 type CanvasEl = HTMLElement & {
   ast: Schematic | null;
   symbols?: Map<string, AsySymbol>;
+  /** Resolved context menu entries (plain data channel, no re-render). */
+  contextItems?: ContextMenuItem[];
   requestRender(): Promise<void>;
   zoomIn(): Promise<void>;
   zoomOut(): Promise<void>;
@@ -196,6 +226,12 @@ export class AppRoot {
    *  `setStatus()`/`renderStatus()` write here (NOT into `.status`, which
    *  would destroy the docked task bar). */
   private statusDataEl: HTMLElement | null = null;
+  /** Center span of the status bar (object selection, 2026-12-13 user
+   *  request): fed by the `canvas-selection` event of `<ws-canvas>`
+   *  (docs „Behavior of `<app-root>`" → status bar). */
+  private statusSelEl: HTMLElement | null = null;
+  /** Labels of the current object selection (empty = nothing selected). */
+  private selectionLabels: string[] = [];
   private errorEl: HTMLElement | null = null;
   /**
    * The renderer's only symbol-resolution access (`render.ts` stays
@@ -344,9 +380,10 @@ export class AppRoot {
   private lastFile: { name: string; bytes: number; ms: number } | null = null;
   /** Settings language select (Task 31, `data-language-select`). */
   private languageSelectEl: HTMLSelectElement | null = null;
-  /** Tab bar (Task 52, `[data-tab-bar]`): main tab + result tabs, built
-   *  imperatively (`renderTabBar` — the viewer does not re-render). */
-  private tabBarEl: HTMLElement | null = null;
+  /** Tab bar (Task 52, `[data-tab-bar]`; Task 56: `<ws-tab-bar>` host):
+   *  main tab + result tabs, declarative — props synced via
+   *  `syncTabBar` (the viewer does not re-render). */
+  private tabBarEl: TabBarEl | null = null;
   /** Container of the result panels (Task 52, `[data-result-panels]`). */
   private resultPanelsEl: HTMLElement | null = null;
   /** Completion toast (Task 54, `[data-toast]`): container + job line
@@ -358,6 +395,31 @@ export class AppRoot {
   private simErrorEl: DialogEl | null = null;
   /** Body of the error dialog (Task 52, `[data-sim-error-body]`). */
   private simErrorBodyEl: HTMLElement | null = null;
+  /**
+   * Simulation command dialog (Task 58, `[data-sim-cmd]`, docs „Simulation
+   * Command Dialog (Task 58)"): opened from the canvas context menu on a
+   * `.tran`/`.op` directive; topmost of the Escape chain. The content is
+   * declarative (render), the wiring imperative (no `@State`).
+   */
+  private simCmdEl: DialogEl | null = null;
+  /** The TEXT index in `ast.texts` being edited (`null` = closed). */
+  private simCmdTextIndex: number | null = null;
+  /** Active tab of the dialog (Task 58). */
+  private simCmdKind: SimCommandKind = 'tran';
+  /** The text field was manually edited (not regenerated from the
+   *  fields) — blur/tab-switch parse + live validation hook on it. */
+  private simCmdTextDirty = false;
+  // Task 58: dialog element refs (queried in `componentDidLoad`).
+  private simCmdTstopEl: HTMLInputElement | null = null;
+  private simCmdTstartEl: HTMLInputElement | null = null;
+  private simCmdTmaxEl: HTMLInputElement | null = null;
+  private simCmdOptEls: Record<string, HTMLInputElement | null> = {};
+  private simCmdNodiscardEl: HTMLInputElement | null = null;
+  private simCmdSteadyEl: HTMLInputElement | null = null;
+  private simCmdSyntaxEl: HTMLElement | null = null;
+  private simCmdTextEl: HTMLInputElement | null = null;
+  private simCmdErrorEl: HTMLElement | null = null;
+  private simCmdOkEl: ButtonRef | null = null;
   /**
    * Open result tabs (Task 52): one per finished job, in opening order;
    * the panel is built imperatively (read-only view of the job snapshot).
@@ -640,6 +702,7 @@ export class AppRoot {
     if (root === null) return;
     this.statusEl = root.querySelector('.status');
     this.statusDataEl = root.querySelector('.status-data');
+    this.statusSelEl = root.querySelector('.status-selection');
     this.errorEl = root.querySelector('.error-panel');
     // Start experience (Task 25): splash + setup wizard + no-file watermark.
     this.splashEl = root.querySelector('[data-splash]') as DialogEl | null;
@@ -678,7 +741,7 @@ export class AppRoot {
       | ButtonRef
       | null;
     // Task 52: tab bar + result panels + error dialog (all imperative).
-    this.tabBarEl = root.querySelector('[data-tab-bar]');
+    this.tabBarEl = root.querySelector('[data-tab-bar]') as TabBarEl | null;
     this.resultPanelsEl = root.querySelector('[data-result-panels]');
     // Task 54: completion toast (bottom-right, imperative `hidden`).
     this.toastEl = root.querySelector('[data-toast]');
@@ -687,8 +750,32 @@ export class AppRoot {
       '[data-sim-error-dialog]'
     ) as DialogEl | null;
     this.simErrorBodyEl = root.querySelector('[data-sim-error-body]');
+    // Task 58: simulation command dialog (refs + wiring).
+    this.simCmdEl = root.querySelector('[data-sim-cmd]') as DialogEl | null;
+    this.simCmdTstopEl = root.querySelector(
+      'input[data-simcmd-field="tstop"]'
+    ) as HTMLInputElement | null;
+    this.simCmdTstartEl = root.querySelector(
+      'input[data-simcmd-field="tstart"]'
+    ) as HTMLInputElement | null;
+    this.simCmdTmaxEl = root.querySelector(
+      'input[data-simcmd-field="tmaxstep"]'
+    ) as HTMLInputElement | null;
+    for (const opt of ['startup', 'steady', 'nodiscard', 'step', 'uic']) {
+      this.simCmdOptEls[opt] = root.querySelector(
+        `input[data-simcmd-opt="${opt}"]`
+      ) as HTMLInputElement | null;
+    }
+    this.simCmdSteadyEl = this.simCmdOptEls['steady'] ?? null;
+    this.simCmdNodiscardEl = this.simCmdOptEls['nodiscard'] ?? null;
+    this.simCmdSyntaxEl = root.querySelector('[data-simcmd-syntax]');
+    this.simCmdTextEl = root.querySelector(
+      'input[data-simcmd-text]'
+    ) as HTMLInputElement | null;
+    this.simCmdErrorEl = root.querySelector('[data-simcmd-error]');
+    this.simCmdOkEl = root.querySelector('[data-simcmd-ok]') as ButtonRef | null;
     this.canvasEl = root.querySelector('.canvas');
-    this.renderTabBar();
+    this.syncTabBar();
     // Task 54: sync the panel container visibility once at startup (the
     // container hides while the main tab is active; `activateTab` alone
     // would leave it displayed until the first tab switch).
@@ -699,6 +786,16 @@ export class AppRoot {
     // Task 45: the drawing area — `<ws-canvas>` (ref callback also sets
     // it; the query is the fallback for tests that replace the host).
     this.wsCanvasEl = root.querySelector('ws-canvas') as CanvasEl | null;
+    // Object selection (2026-12-13 user request): the canvas reports the
+    // selection — the status-bar center span shows it.
+    this.wsCanvasEl?.addEventListener('canvas-selection', this.onCanvasSelection);
+    // Task 59: symbol drag commit — the canvas reports the moved symbol
+    // indices + cumulative world delta; the AST is applied here.
+    this.wsCanvasEl?.addEventListener('symbol-drag-end', this.onSymbolDragEnd);
+    // Task 58: directive context menu — `edit-directive` (enriched with
+    // the `directiveIndex` by `<ws-canvas>`) opens the simulation
+    // command dialog for that TEXT.
+    this.wsCanvasEl?.addEventListener('context-select', this.onCanvasContextSelect);
     // Task 36: export window (imperative, like Settings).
     this.exportEl = root.querySelector('[data-export]') as DialogEl | null;
     this.exportListEl = root.querySelector('[data-export-list]');
@@ -717,6 +814,9 @@ export class AppRoot {
       window.clearTimeout(this.toastTimer);
       this.toastTimer = null;
     }
+    this.wsCanvasEl?.removeEventListener('canvas-selection', this.onCanvasSelection);
+    this.wsCanvasEl?.removeEventListener('symbol-drag-end', this.onSymbolDragEnd);
+    this.wsCanvasEl?.removeEventListener('context-select', this.onCanvasContextSelect);
   }
 
   private setStatus(text: string): void {
@@ -779,6 +879,55 @@ export class AppRoot {
   }
 
   /**
+   * `canvas-selection` from `<ws-canvas>` (object selection, 2026-12-13
+   * user request): store the labels and refresh the status-bar center
+   * span (empty list = cleared).
+   */
+  private onCanvasSelection = (ev: Event): void => {
+    const detail = (ev as CustomEvent<{ labels?: string[] }>).detail;
+    this.selectionLabels = Array.isArray(detail?.labels) ? detail.labels : [];
+    this.renderSelectionText();
+  };
+
+  /**
+   * `symbol-drag-end` from `<ws-canvas>` (Task 59, docs „Symbol drag
+   * (Task 59)"): apply the cumulative world delta to the AST —
+   * `moveSymbolsWithWires` moves the listed symbols and their attached
+   * wire ends — and re-render, so junctions, unconnected-pin markers
+   * and the netlist generator see the new state.
+   */
+  private onSymbolDragEnd = (ev: Event): void => {
+    if (this.ast === null) return;
+    const detail = (
+      ev as CustomEvent<{ indices?: number[]; dx?: number; dy?: number }>
+    ).detail;
+    if (!Array.isArray(detail?.indices)) return;
+    const dx = typeof detail.dx === 'number' ? detail.dx : 0;
+    const dy = typeof detail.dy === 'number' ? detail.dy : 0;
+    if (dx === 0 && dy === 0) return;
+    moveSymbolsWithWires(this.ast, this.symbols, detail.indices, dx, dy);
+    void this.refreshSchematic();
+  };
+
+  /** Status-bar center span: one label → `selectionOne`, several →
+   *  `selectionMany` (count), none → empty (2026-12-13 user request). */
+  private renderSelectionText(): void {
+    if (this.statusSelEl === null) return;
+    const n = this.selectionLabels.length;
+    if (n === 0) {
+      this.statusSelEl.textContent = '';
+    } else if (n === 1) {
+      this.statusSelEl.textContent = this.fmt('selectionOne', {
+        name: this.selectionLabels[0],
+      });
+    } else {
+      this.statusSelEl.textContent = this.fmt('selectionMany', {
+        count: String(n),
+      });
+    }
+  }
+
+  /**
    * Apply the active language (Task 31): all static UI texts
    * (`data-i18n`), aria-labels (`data-i18n-aria`), search placeholder;
    * rebuild dynamic texts (status, settings status, library
@@ -816,16 +965,35 @@ export class AppRoot {
     }
     // Dynamic texts.
     this.renderStatus();
+    this.renderSelectionText();
     this.updateSettingsStatus();
     this.renderLibraryStatus();
     this.renderLibraryList();
     this.renderWizard();
     // Task 52: tab labels (main tab = file name or `tabPlan`; result
-    // tabs = `tabResult` with the job ordinal) — rebuilt imperatively.
-    this.renderTabBar();
+    // tabs = `tabResult` with the job ordinal) — Task 56: the
+    // `<ws-tab-bar>` props are re-synced (the component re-renders).
+    this.syncTabBar();
     // Task 52: task bar rows + texts (status/duration/result labels) in
     // the new language.
     this.syncTaskbar();
+    // Task 56: re-sync the resolved texts of the open result panels —
+    // the panel content lives in the panel shadow (`data-i18n` does not
+    // reach it); the panels apply the new texts to the built content
+    // (no rebuild, the read-only views stay).
+    for (const tab of this.resultTabs) {
+      const panel = tab.panel as ResultPanelEl;
+      panel.plotHint = this.tr('plotHint');
+      panel.simOpPoint = this.tr('simOpPoint');
+      panel.warningsTitle = this.tr('simWarnings');
+      panel.contextItems = this.buildContextItems();
+    }
+    // Context menu (2026-12-13 user request): the canvas menu entries
+    // are resolved texts — re-sync them like the result panels (the prop
+    // is a plain data channel; the open menu is not affected).
+    if (this.wsCanvasEl !== null) {
+      this.wsCanvasEl.contextItems = this.buildContextItems();
+    }
     // Task 43: dialog titles + ✕ labels (the dialog hosts carry no
     // `data-i18n` — that would destroy their slotted content).
     this.syncDialogTexts();
@@ -873,6 +1041,7 @@ export class AppRoot {
       [this.libraryEl, 'libraryTitle'],
       [this.exportEl, 'exportTitle'],
       [this.simErrorEl, 'taskErrorTitle'],
+      [this.simCmdEl, 'simCmdTitle'],
       [this.infoEl, 'infoTitle'],
     ];
     for (const [el, key] of titled) {
@@ -885,10 +1054,10 @@ export class AppRoot {
 
   /**
    * Task 43: sync the `escapeClose` gate — exactly the **topmost** open
-   * dialog of the Escape chain (Task 52: Fehler → Export → Bibliothek →
-   * Settings → Info; the simulation dialog is gone) reports a consumed
-   * Escape (`dialog-close`); the splash and the wizard never participate.
-   * Called after every open/close of a chain dialog.
+   * dialog of the Escape chain (Task 58: SimCmd → Fehler → Export →
+   * Bibliothek → Settings → Info; the simulation dialog is gone) reports
+   * a consumed Escape (`dialog-close`); the splash and the wizard never
+   * participate. Called after every open/close of a chain dialog.
    * Task 44: additionally the `<ws-toolbar>` gate — while any chain
    * dialog is open the menus never react to the same Escape (docs
    * „Dialog component (Task 43)" → Escape chain).
@@ -896,6 +1065,7 @@ export class AppRoot {
   private syncEscapeTargets(): void {
     const chain: DialogEl[] = [];
     for (const el of [
+      this.simCmdEl,
       this.simErrorEl,
       this.exportEl,
       this.libraryEl,
@@ -1794,74 +1964,50 @@ export class AppRoot {
   };
 
   /**
-   * Rebuilds the tab bar (Task 52, docs „Tab-Modell"): the editable main
-   * tab (file name, fallback `tabPlan`) + one tab per open result tab
-   * (`tabResult`, n = job ordinal) with its ✕ button. Called on every
-   * tab change and on language change (no @State — the viewer does not
-   * re-render).
+   * Syncs the tab bar props (Task 52, docs „Tab-Modell"; Task 56: the
+   * bar is the `<ws-tab-bar>` component): the editable main tab label
+   * (file name, fallback `tabPlan`) + one tab per open result tab
+   * (`tabResult`, n = job ordinal) + the active tab + the ✕ label.
+   * Called on every tab change and on language change (the viewer does
+   * not re-render — the component re-renders from its props).
    */
-  private renderTabBar(): void {
+  private syncTabBar(): void {
     const bar = this.tabBarEl;
     if (bar === null) return;
-    bar.innerHTML = '';
-    // --- Main tab (the editable plan) ---------------------------------
-    const main = document.createElement('div');
-    main.classList.add('tab');
-    if (this.activeTab === 'main') main.classList.add('tab--active');
-    main.setAttribute('data-tab', 'main');
-    const mainLabel = document.createElement('button');
-    mainLabel.type = 'button';
-    mainLabel.classList.add('tab-label');
-    mainLabel.setAttribute('data-tab-activate', 'main');
-    mainLabel.textContent = this.lastFile?.name ?? this.tr('tabPlan');
-    mainLabel.addEventListener('click', this.onMainTabActivate);
-    main.append(mainLabel);
-    bar.append(main);
-    // --- Result tabs (read-only snapshots, opening order) -------------
-    this.resultTabs.forEach((tab) => {
+    bar.mainLabel = this.lastFile?.name ?? this.tr('tabPlan');
+    bar.tabs = this.resultTabs.map((tab) => {
       const job = this.jobQueue.jobs.find(
         (candidate) => candidate.id === tab.jobId
       );
-      const btn = document.createElement('div');
-      btn.classList.add('tab');
-      if (this.activeTab === tab.jobId) btn.classList.add('tab--active');
-      btn.setAttribute('data-tab', tab.jobId);
-      const label = document.createElement('button');
-      label.type = 'button';
-      label.classList.add('tab-label');
-      label.setAttribute('data-tab-activate', tab.jobId);
       // n = job ordinal (the `n` of `job-<n>`; docs „Tab-Modell").
       const ordinal =
         job !== undefined ? job.id.slice('job-'.length) : tab.jobId;
-      label.textContent = this.fmt('tabResult', { n: ordinal });
-      label.addEventListener('click', () => this.activateTab(tab.jobId));
-      const close = document.createElement('button');
-      close.type = 'button';
-      close.classList.add('tab-close');
-      close.setAttribute('data-tab-close', tab.jobId);
-      close.setAttribute('aria-label', this.tr('closeAria'));
-      close.textContent = '✕';
-      close.addEventListener('click', () => this.closeResultTab(tab.jobId));
-      btn.append(label, close);
-      bar.append(btn);
+      return { id: tab.jobId, label: this.fmt('tabResult', { n: ordinal }) };
     });
+    bar.activeTab = this.activeTab;
+    bar.closeLabel = this.tr('closeAria');
   }
-
-  /** Main tab click: switch back to the editable plan. */
-  private onMainTabActivate = (): void => {
-    this.activateTab('main');
-  };
 
   /**
    * Activates a tab (Task 52): main tab → the canvas; result tab → its
-   * panel (the canvas hides while a result tab is active). Re-renders
-   * the tab bar + panel visibility.
+   * panel (the canvas hides while a result tab is active). Syncs the
+   * tab bar + panel visibility.
    */
   private activateTab(id: string): void {
     this.activeTab = id;
-    this.renderTabBar();
+    this.syncTabBar();
     this.syncResultPanels();
   }
+
+  /** `<ws-tab-bar>` `tab-activate`: switch to the clicked tab. */
+  private onTabActivate = (ev: CustomEvent<{ id: string }>): void => {
+    this.activateTab(ev.detail.id);
+  };
+
+  /** `<ws-tab-bar>` `tab-close`: close a result tab via its ✕. */
+  private onTabClose = (ev: CustomEvent<{ id: string }>): void => {
+    this.closeResultTab(ev.detail.id);
+  };
 
   /**
    * Panel visibility (Task 52): only the active result tab shows; the
@@ -1913,447 +2059,49 @@ export class AppRoot {
     if (this.activeTab === jobId) {
       this.activateTab('main');
     } else {
-      this.renderTabBar();
+      this.syncTabBar();
     }
   }
 
   /**
    * Builds the read-only panel of a finished job (Task 52, docs „Read-
-   * only result viewer"): `.op` → snapshot schematic with DATAFLAG
-   * labels + hover hints + operating-point report + warnings; `.tran` →
-   * plot section (filtered by the net clicks) + snapshot schematic with
-   * hit layer (net clicks toggle the `v(<net>)` curve, legend clicks
-   * remove it again) + warnings. The snapshot renders with the **current**
-   * symbol map (library/session overrides apply) and is **pan/zoomable**
-   * (Task 53 follow-up, `attachResultPanZoom`).
+   * only result viewer"; Task 56: the panel content lives in the
+   * `<ws-result-panel>` component — the app root only sets the host
+   * attributes + props and keeps the `[hidden]` toggling). `.op` →
+   * snapshot schematic with DATAFLAG labels + hover hints +
+   * operating-point report + warnings; `.tran` → plot section
+   * (filtered by the net clicks) + snapshot schematic with hit layer.
+   * The snapshot renders with the **current** symbol map
+   * (library/session overrides apply) and is **pan/zoomable** (Task 53
+   * follow-up).
    */
   private buildResultPanel(job: SimJob): HTMLElement {
-    const ns = 'http://www.w3.org/2000/svg';
-    const panel = document.createElement('div');
+    const panel = document.createElement('ws-result-panel') as ResultPanelEl;
     panel.classList.add('result-panel');
     panel.setAttribute('data-result-panel', job.id);
-    const result = job.result;
-    if (result === undefined) return panel;
-    const isTran = hasTranDirective(job.netlist);
-    const nets = netsFromAst(job.snapshot);
-
-    // --- `.tran`: plot section on top (filtered by the selection) -----
-    let plotSvg: SVGSVGElement | null = null;
-    const selection: string[] = [];
-    // Task 55: the plot height (divider drag); the divider clamps it.
-    let plotHeight = PLOT_HEIGHT;
-    // 2026-12-13 (plot zoom/pan/units): the visible rectangle in RAW data
-    // coordinates (seconds + waveform values), per result tab; `null` =
-    // the full data range. The gesture module (`attachPlotGestures`)
-    // reads/writes it through the host below.
-    let plotView: PlotView | null = null;
-    let plotModel: PlotModel | null = null;
-    // 2026-12-13 (divider without rescale): forward declaration — the
-    // divider drag (registered before the schematic is created) freezes
-    // its height on the first drag with a real layout.
-    let schematic: SVGSVGElement | null = null;
-    const renderPlotForSelection = (): void => {
-      if (plotSvg === null) return;
-      const filtered: SimulationResult = {
-        ...result,
-        waveforms: result.waveforms.filter((w) =>
-          selection.some((net) => w.name === `v(${net})`)
-        ),
-      };
-      // Task 53 follow-up (user request 2026-12-12): render at the FULL
-      // panel width — pass the measured element width (fallback
-      // `PLOT_WIDTH` without layout, e.g. jsdom / not-yet-attached). The
-      // viewBox then matches the element's aspect ratio → no letterboxing.
-      const measured = plotSvg.clientWidth;
-      const width = Number.isFinite(measured) && measured > 0 ? measured : PLOT_WIDTH;
-      plotModel = renderPlot(
-        filtered,
-        plotSvg,
-        defaultConfig,
-        this.tr('plotHint'),
-        width,
-        plotHeight,
-        plotView,
-      );
-    };
-    if (isTran) {
-      plotSvg = document.createElementNS(ns, 'svg');
-      plotSvg.classList.add('result-plot');
-      plotSvg.setAttribute('data-result-plot', '');
-      // Delegated legend click: removes the curve (= re-click of the
-      // net in the schematic; docs „Read-only result viewer"). The
-      // click works at any time — the Space-pan mode is removed
-      // (2026-12-13 gesture model).
-      plotSvg.addEventListener('click', (ev: Event): void => {
-        const target = ev.target as Element | null;
-        const entry = target?.closest?.('[data-legend-entry]');
-        const curveName = entry?.getAttribute('data-curve');
-        if (curveName === null || curveName === undefined || curveName === '') {
-          return;
-        }
-        const idx = selection.findIndex((net) => `v(${net})` === curveName);
-        if (idx < 0) return;
-        selection.splice(idx, 1);
-        renderPlotForSelection();
-      });
-      // 2026-12-13 (plot zoom/pan/units): rect-select zoom + Space-pan +
-      // double-click reset on the plot (mirrors `attachResultPanZoom`).
-      attachPlotGestures(plotSvg, {
-        getView: (): PlotView | null => plotView,
-        getModel: (): PlotModel | null => plotModel,
-        setView: (view: PlotView | null): void => {
-          plotView = view;
-          renderPlotForSelection();
-        },
-      }, defaultConfig);
-      // Task 55 (user request 2026-12-13): draggable divider between
-      // plot and schematic — dragging re-renders the plot with the new
-      // height (the schematic takes the remaining space).
-      const MIN_PLOT_HEIGHT = 100;
-      // Mirrors the CSS `min-height` of `.result-schematic`.
-      const SCHEMATIC_MIN_HEIGHT = 240;
-      const divider = document.createElement('div');
-      divider.classList.add('result-divider');
-      divider.setAttribute('data-result-divider', '');
-      divider.setAttribute('role', 'separator');
-      divider.setAttribute('aria-orientation', 'horizontal');
-      let dividerDragging = false;
-      // 2026-12-13 (divider without rescale): the schematic height
-      // freezes on the first drag with a real layout (jsdom: no layout →
-      // the freeze is a no-op there).
-      let schematicFrozen = false;
-      divider.addEventListener('pointerdown', (ev: Event): void => {
-        const pe = ev as PointerEvent;
-        if (pe.button !== 0) return;
-        dividerDragging = true;
-        if (typeof divider.setPointerCapture === 'function') {
-          try {
-            divider.setPointerCapture(pe.pointerId);
-          } catch (_err) {
-            // Capture refused → the drag still runs without capture.
-          }
-        }
-        ev.preventDefault();
-      });
-      divider.addEventListener('pointermove', (ev: Event): void => {
-        if (!dividerDragging) return;
-        const pe = ev as PointerEvent;
-        // 2026-12-13 (divider without rescale): on the FIRST drag with
-        // a real layout the schematic height freezes (inline `flex: none`
-        // + measured px) — the clip wrapper `.result-schematic-area`
-        // then simply clips the taller svg: the plan keeps its scale at
-        // ANY divider position (down = pushed out of the viewport, up =
-        // empty space below). jsdom has no layout (clientHeight 0) →
-        // the freeze is a no-op there (structure-only asserts).
-        // 2026-12-13 bugfix (user report): MEASURE FIRST — setting
-        // `flex: none` first drops the flex-stretch sizing and the svg
-        // jumps to its intrinsic aspect-ratio height (no CSS height
-        // pin), so the subsequent `clientHeight` read (which forces a
-        // relayout) froze that inflated height and the plan visibly
-        // enlarged on the first drag.
-        if (schematic !== null && !schematicFrozen) {
-          const h = schematic.clientHeight;
-          if (h > 0) {
-            schematicFrozen = true;
-            schematic.style.flex = 'none';
-            schematic.style.height = `${h}px`;
-          }
-        }
-        // Height = distance from the plot's top edge to the pointer;
-        // the plot's top edge stays put (the panel does not scroll
-        // mid-drag), so this is stable while the height grows.
-        const plotRect = plotSvg.getBoundingClientRect();
-        const panelRect = panel.getBoundingClientRect();
-        const offsetTop = plotRect.top - panelRect.top;
-        let height = Math.max(MIN_PLOT_HEIGHT, pe.clientY - plotRect.top);
-        // Clamp to the panel: the schematic keeps its min-height. Only
-        // with a layout (jsdom: clientHeight 0 → no upper clamp).
-        if (panel.clientHeight > 0) {
-          const max = panel.clientHeight - offsetTop - SCHEMATIC_MIN_HEIGHT;
-          height = Math.max(MIN_PLOT_HEIGHT, Math.min(height, max));
-        }
-        if (height === plotHeight) return;
-        plotHeight = height;
-        renderPlotForSelection();
-      });
-      const endDividerDrag = (): void => {
-        dividerDragging = false;
-      };
-      divider.addEventListener('pointerup', endDividerDrag);
-      divider.addEventListener('pointercancel', endDividerDrag);
-      panel.append(plotSvg);
-      panel.append(divider);
-      renderPlotForSelection();
-      // Task 53 follow-up: re-render the plot when the panel width changes
-      // (window resize, tab switch). `ResizeObserver` is absent in jsdom →
-      // guarded, the initial (fallback-width) render stays.
-      if (typeof ResizeObserver === 'function') {
-        let lastWidth = plotSvg.clientWidth;
-        const observer = new ResizeObserver(() => {
-          const w = plotSvg.clientWidth;
-          if (w === lastWidth) return;
-          lastWidth = w;
-          renderPlotForSelection();
-        });
-        observer.observe(plotSvg);
-      }
-    }
-
-    // --- Snapshot schematic (read-only; current symbol map) -----------
-    schematic = document.createElementNS(ns, 'svg');
-    schematic.classList.add('result-schematic');
-    schematic.setAttribute('data-result-schematic', '');
-    const viewport = renderSchematic(
-      job.snapshot,
-      schematic,
-      this.symbols,
-      defaultConfig
-    );
-    // Task 53 follow-up (user request 2026-12-12): the result snapshot is
-    // pan/zoomable (previously static — v1). Same gesture model + pure
-    // math as `<ws-canvas>`; the transform lives on the viewport `<g>`, so
-    // labels/hit targets/hints move with the plan. The 4 px threshold keeps
-    // clicks on the hit targets (net wires / FLAG circles) working.
-    attachResultPanZoom(schematic, viewport);
-
-    // Transparent hit targets (wire lines + FLAG circles), shared by
-    // both result kinds; the net name rides along in `data-net`.
-    // `hoverable` (Task 55): the `.tran` targets carry the `result-hit`
-    // class → hover brightening + `copy` cursor (CSS); the `.op`
-    // targets (hover hints only) keep the default look.
-    const buildHitTargets = (hoverable: boolean): SVGGElement => {
-      const hits = document.createElementNS(ns, 'g');
-      hits.setAttribute('data-result-hits', '');
-      for (const w of job.snapshot.wires) {
-        const line = document.createElementNS(ns, 'line');
-        line.setAttribute('x1', String(w.x1));
-        line.setAttribute('y1', String(w.y1));
-        line.setAttribute('x2', String(w.x2));
-        line.setAttribute('y2', String(w.y2));
-        line.setAttribute('stroke', 'transparent');
-        line.setAttribute('stroke-width', '10');
-        line.setAttribute('fill', 'none');
-        line.setAttribute('pointer-events', 'stroke');
-        line.setAttribute('data-net', nets.nameAt(w.x1, w.y1));
-        if (hoverable) line.classList.add('result-hit');
-        hits.append(line);
-      }
-      for (const f of job.snapshot.flags) {
-        const c = document.createElementNS(ns, 'circle');
-        c.setAttribute('cx', String(f.x));
-        c.setAttribute('cy', String(f.y));
-        c.setAttribute('r', '8');
-        c.setAttribute('fill', 'transparent');
-        c.setAttribute('pointer-events', 'all');
-        c.setAttribute('data-net', nets.nameAt(f.x, f.y));
-        if (hoverable) c.classList.add('result-hit');
-        hits.append(c);
-      }
-      return hits;
-    };
-
-    if (isTran) {
-      // Net clicks toggle the `v(<net>)` curve in the plot (clicks
-      // change only the display — the plan stays read-only).
-      const hits = buildHitTargets(true);
-      // Whole-net hover highlight: hovering any target of a net
-      // highlights ALL hit targets of that net. The overlays live in
-      // their own layer below the hit targets (pointer-transparent)
-      // so the hit area stays wide while the highlight itself is
-      // thin and subtle. The layer is inside the viewport `<g>` and
-      // moves with the plan.
-      const netHighlight = document.createElementNS(ns, 'g');
-      netHighlight.setAttribute('data-result-net-highlight', '');
-      let hoveredNet: string | null = null;
-      const setNetHighlight = (net: string | null): void => {
-        if (net === hoveredNet) return;
-        hoveredNet = net;
-        netHighlight.textContent = '';
-        if (net === null) return;
-        for (const target of Array.from(hits.children)) {
-          if (target.getAttribute('data-net') !== net) continue;
-          if (target.tagName === 'line') {
-            const line = document.createElementNS(ns, 'line');
-            for (const attr of ['x1', 'y1', 'x2', 'y2']) {
-              line.setAttribute(attr, target.getAttribute(attr) ?? '');
-            }
-            line.setAttribute('stroke', '#FFFFFF');
-            line.setAttribute('stroke-opacity', '0.5');
-            line.setAttribute('stroke-width', '3');
-            line.setAttribute('stroke-linecap', 'round');
-            line.setAttribute('pointer-events', 'none');
-            netHighlight.append(line);
-          } else {
-            const circle = document.createElementNS(ns, 'circle');
-            circle.setAttribute('cx', target.getAttribute('cx') ?? '');
-            circle.setAttribute('cy', target.getAttribute('cy') ?? '');
-            circle.setAttribute('r', '8');
-            circle.setAttribute('fill', '#FFFFFF');
-            circle.setAttribute('fill-opacity', '0.18');
-            circle.setAttribute('pointer-events', 'none');
-            netHighlight.append(circle);
-          }
-        }
-      };
-      hits.addEventListener('pointerover', (ev: Event): void => {
-        const target = ev.target as Element | null;
-        const net = target?.getAttribute?.('data-net');
-        if (net === null || net === undefined || net === '') return;
-        setNetHighlight(net);
-      });
-      hits.addEventListener('pointerout', (ev: Event): void => {
-        // Moving between targets inside the layer keeps the highlight;
-        // leaving the layer (related target outside or null) clears it.
-        const related = (ev as MouseEvent).relatedTarget;
-        if (related instanceof Node && hits.contains(related)) return;
-        setNetHighlight(null);
-      });
-      hits.addEventListener('click', (ev: Event): void => {
-        // The click toggles the curve at any time — the Space-pan mode
-        // is removed (2026-12-13 gesture model).
-        const target = ev.target as Element | null;
-        const net = target?.getAttribute?.('data-net');
-        if (net === null || net === undefined || net === '') return;
-        const idx = selection.indexOf(net);
-        if (idx >= 0) {
-          selection.splice(idx, 1);
-        } else {
-          selection.push(net);
-        }
-        renderPlotForSelection();
-      });
-      viewport.append(netHighlight);
-      viewport.append(hits);
-      // 2026-12-13 (divider without rescale): the clip wrapper around the
-      // schematic — it fills the height remaining after the (fixed) plot
-      // + divider and clips the frozen, taller svg (the plan never
-      // rescales; docs „Read-only result viewer").
-      const schematicArea = document.createElement('div');
-      schematicArea.classList.add('result-schematic-area');
-      schematicArea.append(schematic);
-      panel.append(schematicArea);
-    } else {
-      // --- `.op`: DATAFLAG labels (last time point) -------------------
-      const voltageAt = (net: string): number | null => {
-        for (const w of result.waveforms) {
-          if (w.name === `v(${net})` && w.points.length > 0) {
-            const sample = w.points[w.points.length - 1];
-            return Number.isFinite(sample) ? sample : null;
-          }
-        }
-        return null;
-      };
-      const labelFor = (flag: DataFlag): string => {
-        // `nameAtPoint`: a DATAFLAG in the middle of a wire segment
-        // resolves to that segment's net (docs „Ergebnis-Darstellung auf
-        // dem Plan" → `$`-Auflösung).
-        const net = nets.nameAtPoint(flag.x, flag.y);
-        if (net === undefined) return '???';
-        const voltage = voltageAt(net);
-        if (voltage === null) return '???';
-        const value = evalDataFlag(flag.expr, voltage);
-        // Unit suffix (2026-12-06, User-Request): `.op` DATAFLAG values
-        // are node voltages → ` V` behind the number (docs „Plan-Labels").
-        return value === null ? '???' : `${formatDataFlagValue(value)} V`;
-      };
-      const labels = document.createElementNS(ns, 'g');
-      labels.setAttribute('data-result-labels', '');
-      for (const flag of parseDataFlags(job.snapshot.extras ?? [])) {
-        const t = document.createElementNS(ns, 'text');
-        t.setAttribute('x', String(flag.x));
-        t.setAttribute('y', String(flag.y - 2));
-        // Wire-direction anchor (docs „Ergebnis-Darstellung auf dem
-        // Plan"): wire only to the right → `end`, only left → `start`,
-        // otherwise `middle`.
-        t.setAttribute(
-          'text-anchor',
-          dataFlagTextAnchor(flag.x, flag.y, job.snapshot.wires)
-        );
-        t.setAttribute('fill', defaultConfig.dataFlagColor);
-        t.setAttribute('font-family', defaultConfig.fontFamily);
-        t.setAttribute('font-size', String(defaultConfig.fontSize));
-        t.setAttribute(
-          'font-weight',
-          defaultConfig.fontBold ? 'bold' : 'normal'
-        );
-        t.textContent = labelFor(flag);
-        labels.append(t);
-      }
-      viewport.append(labels);
-      panel.append(schematic);
-
-      // Hover hints: hit layer + per-panel hint div (net name + voltage
-      // near the mouse, clamped to the panel; scroll-compensated).
-      const hint = document.createElement('div');
-      hint.classList.add('sim-hint');
-      hint.hidden = true;
-      hint.setAttribute('aria-hidden', 'true');
-      const hits = buildHitTargets(false);
-      hits.addEventListener('pointermove', (ev: Event): void => {
-        // `pointermove` always carries coordinates; jsdom dispatches
-        // MouseEvents.
-        const pos = ev as MouseEvent;
-        const target = ev.target as Element | null;
-        const net = target?.getAttribute?.('data-net');
-        if (net === null || net === undefined) {
-          hint.hidden = true;
-          return;
-        }
-        const voltage = voltageAt(net);
-        // Only with a value (docs: no result → no hint). Currents are
-        // reserved (rgspice follow-up) — deliberately only the voltage.
-        if (voltage === null) {
-          hint.hidden = true;
-          return;
-        }
-        hint.textContent = '';
-        const nameLine = document.createElement('span');
-        nameLine.className = 'sim-hint-net';
-        nameLine.textContent = net;
-        const valueLine = document.createElement('span');
-        valueLine.className = 'sim-hint-value';
-        valueLine.textContent = `v(${net}) = ${voltage.toFixed(3)} V`;
-        hint.append(nameLine, valueLine);
-        hint.hidden = false;
-        // Position near the mouse, clamped to the panel edges (the panel
-        // scrolls — the hint is scroll-compensated).
-        const rect = panel.getBoundingClientRect();
-        const x =
-          Math.min(
-            Math.max(pos.clientX - rect.left + 12, 4),
-            Math.max(rect.width - hint.offsetWidth - 4, 4)
-          ) + panel.scrollLeft;
-        const y =
-          Math.min(
-            Math.max(pos.clientY - rect.top + 12, 4),
-            Math.max(rect.height - hint.offsetHeight - 4, 4)
-          ) + panel.scrollTop;
-        hint.style.left = `${x}px`;
-        hint.style.top = `${y}px`;
-      });
-      hits.addEventListener('pointerout', (): void => {
-        hint.hidden = true;
-      });
-      viewport.append(hits);
-      panel.append(hint);
-
-      // Operating-point report (moved from the old simulation dialog;
-      // docs „Read-only result viewer").
-      const reportSection = document.createElement('section');
-      reportSection.classList.add('sim-report');
-      const reportHeading = document.createElement('h3');
-      reportHeading.setAttribute('data-i18n', 'simOpPoint');
-      reportHeading.textContent = this.tr('simOpPoint');
-      const pre = document.createElement('pre');
-      pre.setAttribute('data-sim-report', '');
-      pre.textContent = formatOpReport(result);
-      reportSection.append(reportHeading, pre);
-      panel.append(reportSection);
-    }
-
-    // Warnings section (shared by `.op`/`.tran`).
-    this.appendSimWarnings(panel, result.warnings);
+    panel.job = job;
+    panel.symbols = this.symbols;
+    panel.renderConfig = defaultConfig;
+    // Resolved texts (the component has no i18n — same contract as
+    // `<ws-taskbar>`).
+    panel.plotHint = this.tr('plotHint');
+    panel.simOpPoint = this.tr('simOpPoint');
+    panel.warningsTitle = this.tr('simWarnings');
+    panel.contextItems = this.buildContextItems();
     return panel;
+  }
+
+  /**
+   * Context menu entries (Task 56): the right-click menu of the plot,
+   * the result schematic and the main plan (2026-12-13 user request)
+   * — the first (and currently only) entry is „Zoom to fit view"
+   * (i18n `ctxZoomFit`, de/en identical; the label is resolved here —
+   * the components have no i18n). The action lives with the components
+   * (`zoom-fit`: plot/schematic → reset view; main plan → `fitView()`,
+   * the content fit).
+   */
+  private buildContextItems(): ContextMenuItem[] {
+    return [{ id: 'zoom-fit', label: this.tr('ctxZoomFit') }];
   }
 
   /**
@@ -2365,25 +2113,6 @@ export class AppRoot {
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
     });
-  }
-
-  /** Warnings section (shared by the `.op`/`.tran` result tabs). */
-  private appendSimWarnings(body: HTMLElement, warnings: string[]): void {
-    if (warnings.length === 0) return;
-    const warningsEl = document.createElement('section');
-    warningsEl.classList.add('sim-warnings');
-    warningsEl.setAttribute('data-sim-warnings', '');
-    const heading = document.createElement('h3');
-    heading.setAttribute('data-i18n', 'simWarnings');
-    heading.textContent = this.tr('simWarnings');
-    const list = document.createElement('ul');
-    for (const warning of warnings) {
-      const item = document.createElement('li');
-      item.textContent = warning;
-      list.append(item);
-    }
-    warningsEl.append(heading, list);
-    body.append(warningsEl);
   }
 
   /** Open the Settings window; update the „Bibliothek" status line first. */
@@ -2795,10 +2524,10 @@ export class AppRoot {
       this.wsCanvasEl.ast = ast;
       await this.wsCanvasEl.resetView();
       this.lastFile = { name: file.name, bytes: bytes.byteLength, ms };
-      // 2026-12-13 bugfix: rebuild the tab bar so the main-tab label
+      // 2026-12-13 bugfix: sync the tab bar so the main-tab label
       // shows the file name immediately (it otherwise kept the
       // `tabPlan` fallback until the next tab/language event).
-      this.renderTabBar();
+      this.syncTabBar();
       this.renderStatus();
       // Task 33: the Simulation menu entry becomes active.
       this.syncSimMenu();
@@ -2918,6 +2647,282 @@ export class AppRoot {
     if (file !== null) void this.loadFile(file);
   };
 
+  /* ------------------------------------------------------------------ *
+   * Simulation command dialog (Task 58, docs „Simulation Command Dialog
+   * (Task 58)"): context menu „Edit" on `.tran`/`.op` directives →
+   * dialog with the Transient/`DC op pnt` tabs. No `@State` — the
+   * wiring is imperative like the rest of the viewer.
+   * ------------------------------------------------------------------ */
+
+  /**
+   * Directive context entries (Task 58): the `directiveContextItems`
+   * callback of `<ws-canvas>` — only `.tran`/`.op` directives get the
+   * „Edit" entry (first token via `parseSimCommand`; everything else —
+   * `.lib`, `.param`, … — gets an empty list = the plain menu).
+   */
+  private buildDirectiveContextItems = (
+    directiveIndex: number
+  ): ContextMenuItem[] => {
+    const t = this.ast?.texts[directiveIndex];
+    if (t === undefined || parseSimCommand(t.text) === null) return [];
+    return [{ id: 'edit-directive', label: this.tr('ctxEditDirective') }];
+  };
+
+  /**
+   * `context-select` from `<ws-canvas>` (Task 58): the enriched
+   * `edit-directive` entry (re-fired with the `directiveIndex`) opens
+   * the dialog for that TEXT.
+   */
+  private onCanvasContextSelect = (ev: Event): void => {
+    const detail = (ev as CustomEvent<{ id: string; directiveIndex?: number }>)
+      .detail;
+    if (detail.id !== 'edit-directive') return;
+    const index = detail.directiveIndex;
+    if (typeof index !== 'number') return;
+    this.openSimCmdDialog(index);
+  };
+
+  /**
+   * Opens the dialog for `texts[index]`: the directive text is parsed
+   * (`.tran`/`.op` are guaranteed by the menu entry — lenient parsing,
+   * unknown/empty values stay empty), the fields of the recognized tab
+   * are filled and the text field regenerated from them (LTspice
+   * convention: `Tprint = 0`).
+   */
+  private openSimCmdDialog(index: number): void {
+    const t = this.ast?.texts[index];
+    if (t === undefined || this.simCmdEl === null) return;
+    const parsed = parseSimCommand(t.text);
+    if (parsed === null) return; // defensive — the entry only exists for these
+    this.simCmdTextIndex = index;
+    this.simCmdKind = parsed.kind;
+    this.simCmdTextDirty = false;
+    this.writeSimCmdFields(parsed);
+    this.syncSimCmdTabs();
+    this.syncSimCmdText(); // regenerate the text + validity
+    this.simCmdEl.open = true;
+    this.syncEscapeTargets();
+  }
+
+  /** Writes a parsed directive into the dialog fields (unknown/empty
+   *  values → empty field; `.op` has no fields — spec 2.6). */
+  private writeSimCmdFields(parsed: ParsedSimCommand): void {
+    if (parsed.kind === 'op') return;
+    if (this.simCmdTstopEl !== null) this.simCmdTstopEl.value = parsed.tstop ?? '';
+    if (this.simCmdTstartEl !== null) this.simCmdTstartEl.value = parsed.tstart ?? '';
+    if (this.simCmdTmaxEl !== null) this.simCmdTmaxEl.value = parsed.tmaxstep ?? '';
+    for (const opt of ['startup', 'steady', 'nodiscard', 'step', 'uic']) {
+      const el = this.simCmdOptEls[opt];
+      if (el !== null) el.checked = parsed.options?.includes(opt) ?? false;
+    }
+    // `nodiscard` only with `steady` (the format drops it without).
+    if (
+      this.simCmdSteadyEl !== null &&
+      this.simCmdNodiscardEl !== null &&
+      !this.simCmdSteadyEl.checked
+    ) {
+      this.simCmdNodiscardEl.checked = false;
+    }
+  }
+
+  /** The Transient state from the current fields/checkboxes. */
+  private readSimCmdFields(): SimTranState {
+    const checked = (name: string): boolean =>
+      this.simCmdOptEls[name]?.checked ?? false;
+    return {
+      kind: 'tran',
+      tstop: this.simCmdTstopEl?.value ?? '',
+      tstart: this.simCmdTstartEl?.value ?? '',
+      tmaxstep: this.simCmdTmaxEl?.value ?? '',
+      startup: checked('startup'),
+      steady: checked('steady'),
+      nodiscard: checked('nodiscard'),
+      step: checked('step'),
+      uic: checked('uic'),
+    };
+  }
+
+  /** Tab bar + pages of the dialog (Task 58). */
+  private syncSimCmdTabs(): void {
+    const root = this.el.shadowRoot;
+    if (root === null) return;
+    for (const tab of Array.from(
+      root.querySelectorAll<HTMLElement>('[data-simcmd-tab]')
+    )) {
+      const active = tab.getAttribute('data-simcmd-tab') === this.simCmdKind;
+      tab.classList.toggle('simcmd-tab--active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+    for (const page of Array.from(
+      root.querySelectorAll<HTMLElement>('[data-simcmd-page]')
+    )) {
+      page.hidden = page.getAttribute('data-simcmd-page') !== this.simCmdKind;
+    }
+  }
+
+  /**
+   * Regenerates the text field from the fields (a field change wins —
+   * this also heals an invalid manual text state) + syncs the syntax
+   * line and the validity.
+   */
+  private syncSimCmdText(): void {
+    if (this.simCmdTextEl !== null) {
+      const text =
+        this.simCmdKind === 'op'
+          ? formatSimCommand({ kind: 'op' })
+          : formatSimCommand(this.readSimCmdFields());
+      this.simCmdTextEl.value = text;
+    }
+    if (this.simCmdSyntaxEl !== null) {
+      this.simCmdSyntaxEl.textContent = SIM_COMMAND_SYNTAX[this.simCmdKind];
+    }
+    this.simCmdTextDirty = false;
+    this.syncSimCmdValidity();
+  }
+
+  /**
+   * Validity + invalid state (Task 58, user decision 2026-12-13):
+   * - the text field is red (`.sim-cmd-invalid`) only while the manual
+   *   content is no valid command (parse fails / `Tstop` invalid) —
+   *   healing is two-track: correct the text, or change a control above
+   *   (regeneration clears the state);
+   * - `OK` stays disabled while the state is invalid — the red text or
+   *   a missing/invalid `Tstop` (inline error); `.op` is always valid.
+   */
+  private syncSimCmdValidity(): void {
+    const text = this.simCmdTextEl?.value ?? '';
+    const parsed = this.simCmdTextDirty ? parseSimCommand(text) : null;
+    const textInvalid =
+      this.simCmdTextDirty &&
+      (parsed === null ||
+        (parsed.kind === 'tran' && !isValidTstop(parsed.tstop ?? '')));
+    if (this.simCmdTextEl !== null) {
+      this.simCmdTextEl.classList.toggle('sim-cmd-invalid', textInvalid);
+    }
+    // Effective kind/Tstop: the manual text while dirty, else the fields.
+    const kind = parsed?.kind ?? this.simCmdKind;
+    const tstop =
+      kind === 'op'
+        ? 'op'
+        : parsed !== null
+          ? (parsed.tstop ?? '')
+          : (this.simCmdTstopEl?.value ?? '');
+    const ok = kind === 'op' || isValidTstop(tstop);
+    if (this.simCmdErrorEl !== null) this.simCmdErrorEl.hidden = ok;
+    if (this.simCmdOkEl !== null) this.simCmdOkEl.disabled = !ok || textInvalid;
+  }
+
+  /**
+   * Leaving the text field (blur/tab switch, Task 58): a **valid**
+   * manual text fills the fields (parsed kind ≠ current tab → tab
+   * switch); a parse error keeps the fields untouched and the text red
+   * (no silent reset).
+   */
+  private commitSimCmdText(): void {
+    if (!this.simCmdTextDirty) return;
+    const parsed = parseSimCommand(this.simCmdTextEl?.value ?? '');
+    if (
+      parsed === null ||
+      (parsed.kind === 'tran' && !isValidTstop(parsed.tstop ?? ''))
+    ) {
+      this.syncSimCmdValidity(); // stays red, fields untouched
+      return;
+    }
+    this.simCmdKind = parsed.kind;
+    this.writeSimCmdFields(parsed);
+    this.simCmdTextDirty = false;
+    this.syncSimCmdTabs();
+    if (this.simCmdSyntaxEl !== null) {
+      this.simCmdSyntaxEl.textContent = SIM_COMMAND_SYNTAX[parsed.kind];
+    }
+    this.syncSimCmdValidity();
+  }
+
+  /** Tab click (Task 58): commit a valid manual text first (an invalid
+   *  one stays — red, fields untouched), then show the new tab; without
+   *  a manual text the field regenerates for the new tab. */
+  private onSimCmdTab = (ev: Event): void => {
+    const target = ev.target as HTMLElement | null;
+    const kind = target
+      ?.closest('[data-simcmd-tab]')
+      ?.getAttribute('data-simcmd-tab');
+    if (kind !== 'tran' && kind !== 'op') return;
+    this.commitSimCmdText();
+    this.simCmdKind = kind;
+    this.syncSimCmdTabs();
+    if (!this.simCmdTextDirty) this.syncSimCmdText();
+    else this.syncSimCmdValidity();
+  };
+
+  /** A control above changed (Task 58): `nodiscard` only selectable
+   *  with `steady`; the text field regenerates from the fields (heals
+   *  an invalid manual state). */
+  private onSimCmdFieldInput = (): void => {
+    if (
+      this.simCmdSteadyEl !== null &&
+      this.simCmdNodiscardEl !== null
+    ) {
+      this.simCmdNodiscardEl.disabled = !this.simCmdSteadyEl.checked;
+      if (!this.simCmdSteadyEl.checked) this.simCmdNodiscardEl.checked = false;
+    }
+    this.syncSimCmdText();
+  };
+
+  /** Manual text field change (Task 58): live validation (red state +
+   *  `OK` gate); the fields fill on leaving (blur/tab switch). */
+  private onSimCmdTextInput = (): void => {
+    this.simCmdTextDirty = true;
+    this.syncSimCmdValidity();
+  };
+
+  private onSimCmdTextBlur = (): void => {
+    this.commitSimCmdText();
+  };
+
+  /**
+   * `OK` (Task 58): writes the current text field content **in place**
+   * into the AST — the `!` prefix is re-added, position/`align`/`size`
+   * stay — and re-renders the plan; the netlist generator runs over
+   * the updated AST at the next simulation run.
+   */
+  private onSimCmdOk = (): void => {
+    const index = this.simCmdTextIndex;
+    const ast = this.ast;
+    if (index === null || ast === null) {
+      this.closeSimCmdDialog();
+      return;
+    }
+    // Defensive gate: never write an invalid state (the button is
+    // disabled, the guard keeps the contract).
+    const parsed = parseSimCommand(this.simCmdTextEl?.value ?? '');
+    if (
+      parsed === null ||
+      (parsed.kind === 'tran' && !isValidTstop(parsed.tstop ?? ''))
+    ) {
+      this.syncSimCmdValidity();
+      return;
+    }
+    const t = ast.texts[index];
+    if (t !== undefined && t.is_command) {
+      t.text = `!${(this.simCmdTextEl?.value ?? '').trim()}`;
+    }
+    this.closeSimCmdDialog();
+    void this.refreshSchematic();
+  };
+
+  /** Cancel/✕/Escape (Task 58): close without changes. */
+  private onSimCmdClose = (): void => {
+    this.closeSimCmdDialog();
+  };
+
+  private closeSimCmdDialog(): void {
+    if (this.simCmdEl === null) return;
+    this.simCmdEl.open = false;
+    this.simCmdTextIndex = null;
+    this.simCmdTextDirty = false;
+    this.syncEscapeTargets();
+  }
+
   render() {
     return (
       <div class="viewer">
@@ -2930,10 +2935,13 @@ export class AppRoot {
           on-menu-action={this.onMenuAction}
         />
         {/* Tab bar (Task 52, docs „Asynchrone Simulations-Aufträge (Task 52)"
-            → „Tab-Modell"): one editable main tab + N read-only result
-            tabs; built imperatively (`renderTabBar` — the viewer does not
-            re-render). */}
-        <div class="tab-bar" data-tab-bar></div>
+            → „Tab-Modell"; Task 56: `<ws-tab-bar>` — declarative, props
+            synced via `syncTabBar`, the viewer does not re-render). */}
+        <ws-tab-bar
+          data-tab-bar
+          on-tab-activate={this.onTabActivate}
+          on-tab-close={this.onTabClose}
+        ></ws-tab-bar>
         {/* Hidden file inputs (Task 22): „Open…" (`.asc`),
             „Open Symbol…" (`.asy`) — existing `onFileChange`-/
             `loadFile`-/`loadAsyFile` paths; „Datei importieren…"
@@ -2997,6 +3005,8 @@ export class AppRoot {
             ref={(c) => {
               this.wsCanvasEl = c as CanvasEl | null;
             }}
+            contextItems={this.buildContextItems()}
+            directiveContextItems={this.buildDirectiveContextItems}
           ></ws-canvas>
           {/* No-file watermark (Task 25): centered over the canvas,
               `pointer-events:none`, toggled imperatively via `hidden` (no @State). */}
@@ -3018,6 +3028,10 @@ export class AppRoot {
             }}
             on-taskbar-action={this.onTaskbarAction}
           ></ws-taskbar>
+          {/* Selection display (object selection, 2026-12-13 user
+              request): center span fed by the `canvas-selection` event
+              of `<ws-canvas>` (imperative text, no @State). */}
+          <span class="status-selection" data-selection></span>
           <span class="status-data" data-i18n="statusReady">
             {this.tr('statusReady')}
           </span>
@@ -3444,6 +3458,159 @@ export class AppRoot {
           on-dialog-close={this.onSimErrorClose}
         >
             <div class="sim-body" data-sim-error-body></div>
+        </ws-dialog>
+        {/* Simulation command dialog (Task 58, docs „Simulation Command
+            Dialog (Task 58)"): opened from the canvas context menu on a
+            `.tran`/`.op` directive — tabs Transient/`DC op pnt`, fields +
+            options, syntax line, editable text field, OK/Cancel.
+            Topmost of the Escape chain; backdrop click does not close. */}
+        <ws-dialog
+          class="simcmd-overlay"
+          data-sim-cmd
+          data-variant="simcmd"
+          dialogTitle={this.tr('simCmdTitle')}
+          closable
+          footer
+          on-dialog-close={this.onSimCmdClose}
+        >
+            <div class="simcmd-tabs" role="tablist">
+              <button
+                class="simcmd-tab simcmd-tab--active"
+                data-simcmd-tab="tran"
+                role="tab"
+                aria-selected="true"
+                data-i18n="simCmdTabTran"
+                onClick={this.onSimCmdTab}
+              >
+                {this.tr('simCmdTabTran')}
+              </button>
+              <button
+                class="simcmd-tab"
+                data-simcmd-tab="op"
+                role="tab"
+                aria-selected="false"
+                data-i18n="simCmdTabOp"
+                onClick={this.onSimCmdTab}
+              >
+                {this.tr('simCmdTabOp')}
+              </button>
+            </div>
+            {/* Both pages share ONE grid cell (`.simcmd-pages`): the page
+                area always keeps the height of the tallest page (the
+                Transient page), so the card never resizes on tab switch;
+                the inactive page is hidden with `visibility: hidden`
+                (stays in the layout — see `app-root.css`). */}
+            <div class="simcmd-pages">
+              <div class="simcmd-page" data-simcmd-page="tran">
+                <p class="simcmd-desc" data-i18n="simCmdTranDesc">
+                  {this.tr('simCmdTranDesc')}
+                </p>
+                <label class="simcmd-field">
+                  <span data-i18n="simCmdFieldTstop">{this.tr('simCmdFieldTstop')}</span>
+                  <input
+                    type="text"
+                    data-simcmd-field="tstop"
+                    onInput={this.onSimCmdFieldInput}
+                  />
+                </label>
+                <label class="simcmd-field">
+                  <span data-i18n="simCmdFieldTstart">
+                    {this.tr('simCmdFieldTstart')}
+                  </span>
+                  <input
+                    type="text"
+                    data-simcmd-field="tstart"
+                    onInput={this.onSimCmdFieldInput}
+                  />
+                </label>
+                <label class="simcmd-field">
+                  <span data-i18n="simCmdFieldTmax">{this.tr('simCmdFieldTmax')}</span>
+                  <input
+                    type="text"
+                    data-simcmd-field="tmaxstep"
+                    onInput={this.onSimCmdFieldInput}
+                  />
+                </label>
+                <label class="simcmd-check">
+                  <input
+                    type="checkbox"
+                    data-simcmd-opt="startup"
+                    onInput={this.onSimCmdFieldInput}
+                  />
+                  <span data-i18n="simCmdOptStartup">{this.tr('simCmdOptStartup')}</span>
+                </label>
+                <label class="simcmd-check">
+                  <input
+                    type="checkbox"
+                    data-simcmd-opt="steady"
+                    onInput={this.onSimCmdFieldInput}
+                  />
+                  <span data-i18n="simCmdOptSteady">{this.tr('simCmdOptSteady')}</span>
+                </label>
+                <label class="simcmd-check">
+                  <input
+                    type="checkbox"
+                    data-simcmd-opt="nodiscard"
+                    disabled
+                    onInput={this.onSimCmdFieldInput}
+                  />
+                  <span data-i18n="simCmdOptNodiscard">
+                    {this.tr('simCmdOptNodiscard')}
+                  </span>
+                </label>
+                <label class="simcmd-check">
+                  <input type="checkbox" data-simcmd-opt="step" onInput={this.onSimCmdFieldInput} />
+                  <span data-i18n="simCmdOptStep">{this.tr('simCmdOptStep')}</span>
+                </label>
+                <label class="simcmd-check">
+                  <input type="checkbox" data-simcmd-opt="uic" onInput={this.onSimCmdFieldInput} />
+                  <span data-i18n="simCmdOptUic">{this.tr('simCmdOptUic')}</span>
+                </label>
+              </div>
+              <div class="simcmd-page" data-simcmd-page="op" hidden>
+                <p class="simcmd-desc" data-i18n="simCmdOpDesc">{this.tr('simCmdOpDesc')}</p>
+              </div>
+            </div>
+            <p class="simcmd-syntax">
+              <span class="simcmd-syntax-label" data-i18n="simCmdSyntaxLabel">
+                {this.tr('simCmdSyntaxLabel')}
+              </span>{' '}
+              <code data-simcmd-syntax>.tran &lt;Tprint&gt; &lt;Tstop&gt;
+                [&lt;Tstart&gt; [&lt;Tmaxstep&gt;]] [&lt;option&gt;
+                [&lt;option&gt;] ...]</code>
+            </p>
+            <input
+              type="text"
+              class="simcmd-text"
+              data-simcmd-text
+              onInput={this.onSimCmdTextInput}
+              onBlur={this.onSimCmdTextBlur}
+            />
+            <p class="simcmd-error" data-simcmd-error hidden data-i18n="simCmdErrTstop">
+              {this.tr('simCmdErrTstop')}
+            </p>
+            <div class="simcmd-footer" slot="footer">
+              <ws-button
+                class="simcmd-cancel"
+                data-simcmd-cancel
+                data-i18n="simCmdCancel"
+                onClick={this.onSimCmdClose}
+              >
+                {this.tr('simCmdCancel')}
+              </ws-button>
+              <ws-button
+                variant="primary"
+                class="simcmd-ok"
+                data-simcmd-ok
+                data-i18n="simCmdOk"
+                ref={(el) => {
+                  this.simCmdOkEl = el as ButtonRef | null;
+                }}
+                onClick={this.onSimCmdOk}
+              >
+                {this.tr('simCmdOk')}
+              </ws-button>
+            </div>
         </ws-dialog>
         {/* Info window (Task 22, Help → „Info"): small window with
             project info; "Close" button + Escape close. Task 43:

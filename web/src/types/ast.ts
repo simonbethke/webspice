@@ -16,6 +16,14 @@ export interface Wire {
   y1: number;
   x2: number;
   y2: number;
+  /**
+   * Elbow points between the ends — the wire path is
+   * `(x1,y1) → via[0..n] → (x2,y2)` (docs „Symbol drag (Task 59)").
+   * **Web-side-only extension**: the Rust parser never emits `via`;
+   * only the symbol-drag rerouting sets it. Connectivity, junctions
+   * and the netlist use the two ends only.
+   */
+  via?: Array<{ x: number; y: number }>;
 }
 
 /** Named-net terminal (`FLAG`). */

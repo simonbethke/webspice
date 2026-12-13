@@ -114,6 +114,36 @@ export interface Translations {
   simNetlistErrors: string;
   plotTitle: string;
   plotHint: string;
+  // Context menu (Task 56): first entry of the plot/schematic context
+  // menu — de/en identical „Zoom to fit view" (user wording, like
+  // `tabPlan`); the label is resolved by the consumer.
+  ctxZoomFit: string;
+  // Object selection (2026-12-13 user request): status-bar center text —
+  // one selected element (`{name}`) vs. several (`{count}` items)
+  selectionOne: string;
+  selectionMany: string;
+  // Simulation command dialog (Task 58): context-menu entry + the
+  // „Edit Simulation Command" dialog (tabs/fields/options/description/
+  // validation; de/en — the LTspice field names stay English, like the
+  // original dialog).
+  ctxEditDirective: string;
+  simCmdTitle: string;
+  simCmdTabTran: string;
+  simCmdTabOp: string;
+  simCmdTranDesc: string;
+  simCmdOpDesc: string;
+  simCmdFieldTstop: string;
+  simCmdFieldTstart: string;
+  simCmdFieldTmax: string;
+  simCmdOptStartup: string;
+  simCmdOptSteady: string;
+  simCmdOptNodiscard: string;
+  simCmdOptStep: string;
+  simCmdOptUic: string;
+  simCmdSyntaxLabel: string;
+  simCmdErrTstop: string;
+  simCmdOk: string;
+  simCmdCancel: string;
   // Export window (Task 36)
   exportTitle: string;
   exportCount: string;
@@ -224,6 +254,29 @@ export const translations: Record<Language, Translations> = {
     simNetlistErrors: 'Netlist-Fehler ({count})',
     plotTitle: 'Transientanalyse',
     plotHint: 'Netz in der Skematik anklicken',
+    ctxZoomFit: 'Zoom to fit view',
+    selectionOne: 'Ausgewählt: {name}',
+    selectionMany: 'Ausgewählt: {count} Objekte',
+    // Simulation command dialog (Task 58) — de
+    ctxEditDirective: 'Bearbeiten…',
+    simCmdTitle: 'Edit Simulation Command',
+    simCmdTabTran: 'Transient',
+    simCmdTabOp: 'DC op pnt',
+    simCmdTranDesc: 'Nonlineare Zeitbereichssimulation durchführen.',
+    simCmdOpDesc:
+      'Den DC-Arbeitspunkt der Schaltung berechnen — Kondensatoren als Leerlauf, Induktivitäten als Kurzschluss behandeln.',
+    simCmdFieldTstop: 'Stop time',
+    simCmdFieldTstart: 'Time to start saving data',
+    simCmdFieldTmax: 'Maximum Timestep',
+    simCmdOptStartup: 'Start external DC supply voltages at 0V',
+    simCmdOptSteady: 'Stop simulating if steady state is detected',
+    simCmdOptNodiscard: "Don't reset T=0 when steady state is detected",
+    simCmdOptStep: 'Step the load current source',
+    simCmdOptUic: 'Skip initial operating point solution',
+    simCmdSyntaxLabel: 'Syntax:',
+    simCmdErrTstop: 'Stoppzeit fehlt oder ist ungültig.',
+    simCmdOk: 'OK',
+    simCmdCancel: 'Cancel',
     exportTitle: 'Bibliothek exportieren',
     exportCount: '{symbol}{model}',
     exportModels: 'Modelle',
@@ -332,6 +385,29 @@ export const translations: Record<Language, Translations> = {
     simNetlistErrors: 'Netlist errors ({count})',
     plotTitle: 'Transient analysis',
     plotHint: 'Click a net in the schematic',
+    ctxZoomFit: 'Zoom to fit view',
+    selectionOne: 'Selected: {name}',
+    selectionMany: 'Selected: {count} items',
+    // Simulation command dialog (Task 58) — en
+    ctxEditDirective: 'Edit…',
+    simCmdTitle: 'Edit Simulation Command',
+    simCmdTabTran: 'Transient',
+    simCmdTabOp: 'DC op pnt',
+    simCmdTranDesc: 'Perform a non-linear, time-domain simulation.',
+    simCmdOpDesc:
+      'Compute the DC operating point treating capacitances as open circuits and inductances as short circuits.',
+    simCmdFieldTstop: 'Stop time',
+    simCmdFieldTstart: 'Time to start saving data',
+    simCmdFieldTmax: 'Maximum Timestep',
+    simCmdOptStartup: 'Start external DC supply voltages at 0V',
+    simCmdOptSteady: 'Stop simulating if steady state is detected',
+    simCmdOptNodiscard: "Don't reset T=0 when steady state is detected",
+    simCmdOptStep: 'Step the load current source',
+    simCmdOptUic: 'Skip initial operating point solution',
+    simCmdSyntaxLabel: 'Syntax:',
+    simCmdErrTstop: 'Stop time is missing or invalid.',
+    simCmdOk: 'OK',
+    simCmdCancel: 'Cancel',
     exportTitle: 'Export library',
     exportCount: '{symbol}{model}',
     exportModels: 'Models',

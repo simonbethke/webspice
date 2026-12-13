@@ -29,6 +29,10 @@
  * - Plan grid (migrated): pattern + rect are the FIRST children of the
  *   viewport `<g>`; grid bounds cover the visible region (letterbox:
  *   element aspect ≠ viewBox aspect); window resize recomputes bounds.
+ * - Context menu (2026-12-13 user request): `contextmenu` opens the
+ *   hosted menu with `contextItems`; `zoom-fit` → `fitView()` effect;
+ *   a right-button press that cancels a running rect drag skips the
+ *   menu (one-shot flag).
  *
  * Private fields/methods are reached via a documented cast on
  * `SpecPage.rootInstance` (no `any`). The migrated gesture/plan-grid
@@ -39,6 +43,7 @@
 import { newSpecPage, SpecPage } from '@stencil/core/testing';
 import { Box, RenderConfig, defaultConfig } from '../../../render/render';
 import { AsySymbol, Schematic } from '../../../types/ast';
+import { ContextMenuItem, WsContextMenu } from '../ws-context-menu/ws-context-menu';
 import { WsCanvas } from './ws-canvas';
 
 /**
@@ -51,6 +56,10 @@ interface CanvasHost extends HTMLElement {
   ast: Schematic | null;
   renderConfig?: RenderConfig;
   symbols?: Map<string, AsySymbol>;
+  /** Context menu entries (plain data channel, no re-render). */
+  contextItems?: ContextMenuItem[];
+  /** Task 58: directive entries (callback per `data-directive-index`). */
+  directiveContextItems?: (directiveIndex: number) => ContextMenuItem[];
   requestRender(): Promise<void>;
   zoomIn(): Promise<void>;
   zoomOut(): Promise<void>;
@@ -90,7 +99,7 @@ interface Canvas {
 
 async function page(): Promise<SpecPage> {
   return newSpecPage({
-    components: [WsCanvas],
+    components: [WsCanvas, WsContextMenu],
     html: `<ws-canvas></ws-canvas>`,
   });
 }
@@ -770,11 +779,18 @@ describe('<ws-canvas> 1:1 pan (mouse = content)', () => {
     const svg = svgOf(p);
     // Mock SVG: `getScreenCTM()` returns an identity; we set the
     // CTM scale to 2 (viewBox→Screen) — the pan path only reads `ctm.a`/`ctm.c`.
+    // `inverse()` serves the pointerdown hit test (Task 59): scale ½.
     (
       svg as unknown as {
-        getScreenCTM: () => { a: number; b: number; c: number; d: number; e: number; f: number };
+        getScreenCTM: () => {
+          a: number; b: number; c: number; d: number; e: number; f: number;
+          inverse: () => { a: number; b: number; c: number; d: number; e: number; f: number };
+        };
       }
-    ).getScreenCTM = () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 });
+    ).getScreenCTM = () => ({
+      a: 2, b: 0, c: 0, d: 2, e: 0, f: 0,
+      inverse: () => ({ a: 0.5, b: 0, c: 0, d: 0.5, e: 0, f: 0 }),
+    });
 
     c.k = 2;
     c.tx = 0;
@@ -1113,5 +1129,1085 @@ describe('<ws-canvas> plan grid covers the whole canvas area (letterbox)', () =>
     expect(a.h).toBeCloseTo(150);
     expect(a.x).toBeCloseTo(-75);
     expect(a.y).toBeCloseTo(-25);
+  });
+});
+
+describe('<ws-canvas> context menu (2026-12-13 user request)', () => {
+  const ITEMS: ContextMenuItem[] = [
+    { id: 'zoom-fit', label: 'Zoom to fit view' },
+  ];
+
+  /** The hosted `<ws-context-menu>` (created in `componentDidLoad`). */
+  function menuHostOf(p: SpecPage): HTMLElement | null {
+    return p.root!.shadowRoot!.querySelector('ws-context-menu');
+  }
+
+  /** Right-click at the viewport coordinates `(x, y)` on the svg. */
+  function contextMenuEvent(x: number, y: number): Event {
+    return new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: x,
+      clientY: y,
+      button: 2,
+    });
+  }
+
+  /** Dispatch a pointer event on the SVG (jsdom: `Event` + fields). */
+  function pointerOnSvg(
+    type: string,
+    opts: { clientX?: number; clientY?: number; button?: number } = {}
+  ): Event {
+    return Object.assign(
+      new Event(type, { bubbles: true, cancelable: true }),
+      {
+        clientX: opts.clientX ?? 0,
+        clientY: opts.clientY ?? 0,
+        button: opts.button ?? 0,
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+      }
+    );
+  }
+
+  it('`contextmenu` on the svg opens the menu with `contextItems` at the click position', async () => {
+    const p = await page();
+    const h = host(p);
+    h.ast = miniAst();
+    h.contextItems = ITEMS;
+    await p.waitForChanges();
+    svgOf(p).dispatchEvent(contextMenuEvent(120, 140));
+    await p.waitForChanges();
+    const menuRoot = menuHostOf(p)?.shadowRoot;
+    expect(menuRoot).not.toBeNull();
+    const menu = menuRoot!.querySelector<HTMLElement>('.context-menu');
+    expect(menu).not.toBeNull();
+    expect(menu!.style.left).toBe('120px');
+    expect(menu!.style.top).toBe('140px');
+    expect(
+      Array.from(menu!.querySelectorAll('button')).map((b) => b.textContent)
+    ).toEqual(['Zoom to fit view']);
+  });
+
+  it('selecting `zoom-fit` fits all content into the viewBox (the `fitView()` effect) and closes', async () => {
+    const p = await page();
+    const h = host(p);
+    h.ast = miniAst();
+    h.contextItems = ITEMS;
+    await p.waitForChanges();
+    // Zoom in first — the fit must undo the zoom.
+    await h.zoomIn();
+    await p.waitForChanges();
+    const c = canvas(p);
+    const kZoomed = c.k;
+    expect(kZoomed).toBeGreaterThan(1);
+    svgOf(p).dispatchEvent(contextMenuEvent(50, 60));
+    await p.waitForChanges();
+    const menuRoot = menuHostOf(p)!.shadowRoot!;
+    const menu = menuRoot.querySelector<HTMLElement>('.context-menu')!;
+    expect(menu).toBeDefined();
+    menu
+      .querySelector('button')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await p.waitForChanges();
+    // The view equals a direct `fitView()` (content fit, not the k=1
+    // reset) — and it actually changed against the zoomed state.
+    await h.fitView();
+    const cFit = canvas(p);
+    const cAfter = canvas(p);
+    expect(cAfter.k).not.toBeCloseTo(kZoomed, 10);
+    expect(cAfter.k).toBeCloseTo(cFit.k, 10);
+    expect(cAfter.tx).toBeCloseTo(cFit.tx, 10);
+    expect(cAfter.ty).toBeCloseTo(cFit.ty, 10);
+    // Selection closes the menu (self, on selection).
+    expect(menuRoot.querySelector('.context-menu')).toBeNull();
+  });
+
+  it('a right-button press that cancels a running rect drag does NOT open the menu (one-shot flag)', async () => {
+    const p = await page();
+    const h = host(p);
+    h.ast = miniAst();
+    h.contextItems = ITEMS;
+    await p.waitForChanges();
+    const svg = svgOf(p);
+    stubCtm(svg, 2);
+    // Running middle-button rect drag.
+    svg.dispatchEvent(
+      pointerOnSvg('pointerdown', { button: 1, clientX: 20, clientY: 20 })
+    );
+    svg.dispatchEvent(
+      pointerOnSvg('pointermove', { button: 1, clientX: 220, clientY: 220 })
+    );
+    expect(svg.querySelector('[data-canvas-selection]')).not.toBeNull();
+    // Right-button press cancels the drag (sets the one-shot flag).
+    svg.dispatchEvent(
+      pointerOnSvg('pointerdown', { button: 2, clientX: 100, clientY: 100 })
+    );
+    expect(svg.querySelector('[data-canvas-selection]')).toBeNull();
+    // The upcoming `contextmenu` must NOT open the menu (cancel, not
+    // menu); the flag is consumed on read.
+    svg.dispatchEvent(contextMenuEvent(100, 100));
+    await p.waitForChanges();
+    const menuRoot = menuHostOf(p)!.shadowRoot!;
+    expect(menuRoot.querySelector('.context-menu')).toBeNull();
+    // A later right-click WITHOUT a running drag opens the menu.
+    svg.dispatchEvent(contextMenuEvent(100, 100));
+    await p.waitForChanges();
+    expect(menuRoot.querySelector('.context-menu')).not.toBeNull();
+  });
+});
+
+describe('<ws-canvas> directive context entries (Task 58)', () => {
+  const ITEMS: ContextMenuItem[] = [
+    { id: 'zoom-fit', label: 'Zoom to fit view' },
+  ];
+  const EDIT_ITEMS: ContextMenuItem[] = [
+    { id: 'edit-directive', label: 'Edit…' },
+  ];
+
+  /** Schematic with two directive TEXTs + one free TEXT (index 2). */
+  function directiveAst(): Schematic {
+    return {
+      version: null,
+      sheet: null,
+      wires: [],
+      flags: [],
+      bustaps: [],
+      symbols: [],
+      graphics: [],
+      texts: [
+        { x: 10, y: 10, align: 'Left', size: 4, is_command: true, text: '!.tran 20u 10m' },
+        { x: 10, y: 30, align: 'Left', size: 4, is_command: true, text: '!.lib foo.lib' },
+        { x: 10, y: 50, align: 'Left', size: 2, is_command: false, text: '; free' },
+      ],
+    };
+  }
+
+  /** The rendered `[data-directive]` elements (render order). */
+  function directiveEls(p: SpecPage): Element[] {
+    return Array.from(svgOf(p).querySelectorAll('[data-directive]'));
+  }
+
+  it('a right-click on a directive opens the menu with `contextItems` + the callback entries', async () => {
+    const p = await page();
+    const h = host(p);
+    h.ast = directiveAst();
+    h.contextItems = ITEMS;
+    const seen: number[] = [];
+    h.directiveContextItems = (idx: number) => {
+      seen.push(idx);
+      return EDIT_ITEMS;
+    };
+    await p.waitForChanges();
+    const els = directiveEls(p);
+    expect(els).toHaveLength(2); // both `is_command` TEXTs are marked
+    els[0].dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })
+    );
+    await p.waitForChanges();
+    expect(seen).toEqual([0]); // the callback receives the data-directive-index
+    const menu = menuOf(p);
+    expect(
+      Array.from(menu.querySelectorAll('button')).map((b) => b.textContent)
+    ).toEqual(['Zoom to fit view', 'Edit…']);
+  });
+
+  it('selecting a directive entry re-fires `context-select` from the host with `{ id, directiveIndex }` (the original is stopped)', async () => {
+    const p = await page();
+    const h = host(p);
+    h.ast = directiveAst();
+    h.contextItems = ITEMS;
+    h.directiveContextItems = () => EDIT_ITEMS;
+    const events: Array<{ id: string; directiveIndex?: number }> = [];
+    h.addEventListener('context-select', (ev: Event) => {
+      const d = (ev as CustomEvent<{ id: string; directiveIndex?: number }>).detail;
+      events.push({ id: d.id, directiveIndex: d.directiveIndex });
+    });
+    await p.waitForChanges();
+    directiveEls(p)[1].dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })
+    );
+    await p.waitForChanges();
+    const menu = menuOf(p);
+    const editBtn = Array.from(menu.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Edit…'
+    )!;
+    editBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await p.waitForChanges();
+    // Exactly one event reaches the host — the enriched re-fire (the
+    // original menu event was stopped at the menu host).
+    expect(events).toEqual([{ id: 'edit-directive', directiveIndex: 1 }]);
+  });
+
+  it('a right-click WITHOUT a directive hit keeps the plain menu and the event untouched', async () => {
+    const p = await page();
+    const h = host(p);
+    h.ast = directiveAst();
+    h.contextItems = ITEMS;
+    h.directiveContextItems = () => EDIT_ITEMS;
+    const events: Array<{ id: string; directiveIndex?: number }> = [];
+    h.addEventListener('context-select', (ev: Event) => {
+      const d = (ev as CustomEvent<{ id: string; directiveIndex?: number }>).detail;
+      events.push({ id: d.id, directiveIndex: d.directiveIndex });
+    });
+    await p.waitForChanges();
+    // Right-click on the svg itself (no `[data-directive]` target).
+    svgOf(p).dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 1, clientY: 1 })
+    );
+    await p.waitForChanges();
+    const menu = menuOf(p);
+    expect(
+      Array.from(menu.querySelectorAll('button')).map((b) => b.textContent)
+    ).toEqual(['Zoom to fit view']);
+    menu
+      .querySelector('button')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await p.waitForChanges();
+    // The original event passed through (no re-fire, no directiveIndex).
+    expect(events).toEqual([{ id: 'zoom-fit' }]);
+  });
+
+  /** The open menu inside the hosted `<ws-context-menu>`. */
+  function menuOf(p: SpecPage): HTMLElement {
+    const menu = p.root!
+      .shadowRoot!.querySelector('ws-context-menu')!
+      .shadowRoot!.querySelector<HTMLElement>('.context-menu');
+    expect(menu).not.toBeNull();
+    return menu!;
+  }
+});
+
+describe('<ws-canvas> object selection (2026-12-13 user request)', () => {
+  /** Schematic with one fallback symbol (R27) + one directive text. */
+  function selAst(): Schematic {
+    return {
+      version: null,
+      sheet: null,
+      wires: [],
+      flags: [],
+      bustaps: [],
+      graphics: [],
+      symbols: [
+        {
+          name: 'R',
+          x: 40,
+          y: 40,
+          orientation: 'R0',
+          attributes: { InstName: 'R27', Value: '1k' },
+          windows: [],
+        },
+      ],
+      texts: [
+        { x: 10, y: 120, align: 'Left', size: 4, is_command: true, text: '.tran 20u 10m' },
+      ],
+    };
+  }
+
+  /**
+   * jsdom/mock-doc has no layout — stub `getBoundingClientRect` per
+   * element (client pixels; with `stubCtm(svg, s)` the client box is
+   * `s ×` the world box). The component maps these back to world
+   * coordinates (`worldBBox`), transform-aware unlike `getBBox()`.
+   */
+  function stubRect(
+    el: Element,
+    box: { x: number; y: number; width: number; height: number }
+  ): void {
+    (el as unknown as { getBoundingClientRect: () => unknown })
+      .getBoundingClientRect = () => ({
+      left: box.x,
+      top: box.y,
+      right: box.x + box.width,
+      bottom: box.y + box.height,
+    });
+  }
+
+  /** Pointer event dispatched on an element (target = that element). */
+  function ptrOn(
+    type: string,
+    opts: { clientX?: number; clientY?: number; ctrlKey?: boolean } = {}
+  ): Event {
+    return Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+      clientX: opts.clientX ?? 0,
+      clientY: opts.clientY ?? 0,
+      button: 0,
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+      ctrlKey: opts.ctrlKey ?? false,
+    });
+  }
+
+  /** The two `[data-sel]` elements with stubbed client boxes (symbol/text). */
+  function selEls(p: SpecPage): { sym: SVGGElement; text: SVGElement } {
+    const svg = svgOf(p);
+    const sym = svg.querySelector('[data-sel="symbol"]') as SVGGElement;
+    const text = svg.querySelector('[data-sel="text"]') as SVGElement;
+    expect(sym).not.toBeNull();
+    expect(text).not.toBeNull();
+    // CTM scale 1: client px = viewBox px; viewport transform is the
+    // identity (k = 1, t = 0), so client = world.
+    stubCtm(svg, 1);
+    stubRect(sym, { x: 24, y: 33, width: 32, height: 14 });
+    stubRect(text, { x: 10, y: 114, width: 60, height: 12 });
+    return { sym, text };
+  }
+
+  /** Collect the `canvas-selection` labels on the host. */
+  function selectionEvents(p: SpecPage): string[][] {
+    const seen: string[][] = [];
+    p.root.addEventListener('canvas-selection', (ev) => {
+      seen.push((ev as CustomEvent<{ labels: string[] }>).detail.labels);
+    });
+    return seen;
+  }
+
+  it('a plain click on a symbol selects it: glow + event with the label', async () => {
+    const p = await page();
+    host(p).ast = selAst();
+    await p.waitForChanges();
+    const { sym } = selEls(p);
+    const seen = selectionEvents(p);
+
+    // Click = press + release in place (never armed → a click), inside
+    // the symbol's box (center 40,40).
+    sym.dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    sym.dispatchEvent(ptrOn('pointerup', { clientX: 40, clientY: 40 }));
+
+    // The glow is the only visual feedback (no union rect anymore).
+    expect(sym.classList.contains('sel-glow')).toBe(true);
+    expect(seen).toEqual([['R27']]);
+  });
+
+  it('a second plain click replaces the selection (glow follows)', async () => {
+    const p = await page();
+    host(p).ast = selAst();
+    await p.waitForChanges();
+    const { sym, text } = selEls(p);
+    const seen = selectionEvents(p);
+
+    sym.dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    sym.dispatchEvent(ptrOn('pointerup', { clientX: 40, clientY: 40 }));
+    text.dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 120 }));
+    text.dispatchEvent(ptrOn('pointerup', { clientX: 40, clientY: 120 }));
+
+    expect(sym.classList.contains('sel-glow')).toBe(false);
+    expect(text.classList.contains('sel-glow')).toBe(true);
+    expect(seen).toEqual([['R27'], ['.tran 20u 10m']]);
+  });
+
+  it('Ctrl+click adds/toggles: several elements glow', async () => {
+    const p = await page();
+    host(p).ast = selAst();
+    await p.waitForChanges();
+    const { sym, text } = selEls(p);
+    const seen = selectionEvents(p);
+
+    sym.dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    sym.dispatchEvent(ptrOn('pointerup', { clientX: 40, clientY: 40 }));
+    // Ctrl+click adds the text (multi-select).
+    text.dispatchEvent(
+      ptrOn('pointerdown', { clientX: 40, clientY: 120, ctrlKey: true })
+    );
+    text.dispatchEvent(
+      ptrOn('pointerup', { clientX: 40, clientY: 120, ctrlKey: true })
+    );
+    expect(sym.classList.contains('sel-glow')).toBe(true);
+    expect(text.classList.contains('sel-glow')).toBe(true);
+    expect(seen).toEqual([['R27'], ['R27', '.tran 20u 10m']]);
+    // Ctrl+click on the symbol again removes it.
+    sym.dispatchEvent(
+      ptrOn('pointerdown', { clientX: 40, clientY: 40, ctrlKey: true })
+    );
+    sym.dispatchEvent(
+      ptrOn('pointerup', { clientX: 40, clientY: 40, ctrlKey: true })
+    );
+    expect(sym.classList.contains('sel-glow')).toBe(false);
+    expect(text.classList.contains('sel-glow')).toBe(true);
+    expect(seen).toEqual([
+      ['R27'],
+      ['R27', '.tran 20u 10m'],
+      ['.tran 20u 10m'],
+    ]);
+  });
+
+  it('a click on empty space clears the selection (glow gone)', async () => {
+    const p = await page();
+    host(p).ast = selAst();
+    await p.waitForChanges();
+    const { sym } = selEls(p);
+    const svg = svgOf(p);
+    const seen = selectionEvents(p);
+
+    sym.dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    sym.dispatchEvent(ptrOn('pointerup', { clientX: 40, clientY: 40 }));
+    // Click outside every selectable box (0,0 is below/left of both).
+    svg.dispatchEvent(ptrOn('pointerdown'));
+    svg.dispatchEvent(ptrOn('pointerup'));
+
+    expect(sym.classList.contains('sel-glow')).toBe(false);
+    expect(seen).toEqual([['R27'], []]);
+  });
+
+  it('a pan drag (>= 4 px) selects nothing', async () => {
+    const p = await page();
+    host(p).ast = selAst();
+    await p.waitForChanges();
+    const { sym } = selEls(p);
+    const svg = svgOf(p);
+    stubCtm(svg, 1);
+    const seen = selectionEvents(p);
+
+    sym.dispatchEvent(ptrOn('pointerdown'));
+    svg.dispatchEvent(ptrOn('pointermove', { clientX: 10, clientY: 0 }));
+    svg.dispatchEvent(ptrOn('pointerup', { clientX: 10, clientY: 0 }));
+
+    expect(sym.classList.contains('sel-glow')).toBe(false);
+    expect(seen).toEqual([]);
+  });
+
+  it('a re-render clears the selection (event with an empty list)', async () => {
+    const p = await page();
+    const h = host(p);
+    h.ast = selAst();
+    await p.waitForChanges();
+    const { sym } = selEls(p);
+    const seen = selectionEvents(p);
+
+    sym.dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    sym.dispatchEvent(ptrOn('pointerup', { clientX: 40, clientY: 40 }));
+    expect(sym.classList.contains('sel-glow')).toBe(true);
+
+    await h.requestRender();
+    expect(sym.classList.contains('sel-glow')).toBe(false);
+    expect(seen).toEqual([['R27'], []]);
+  });
+
+  it('a click off the strokes but inside the symbol bbox selects it (geometric hit-testing)', async () => {
+    const p = await page();
+    host(p).ast = selAst();
+    await p.waitForChanges();
+    const { sym } = selEls(p);
+    const svg = svgOf(p);
+    const seen = selectionEvents(p);
+
+    // Dispatched on the svg background (not on the symbol): a
+    // paint-based `closest('[data-sel]')` would miss; the geometric
+    // hit-test finds the box containing the point — near its corner
+    // (54,45), off any stroke of the symbol.
+    svg.dispatchEvent(ptrOn('pointerdown', { clientX: 54, clientY: 45 }));
+    svg.dispatchEvent(ptrOn('pointerup', { clientX: 54, clientY: 45 }));
+
+    expect(sym.classList.contains('sel-glow')).toBe(true);
+    expect(seen).toEqual([['R27']]);
+  });
+
+  it('overlapping selectable boxes resolve to the smallest containing box', async () => {
+    const p = await page();
+    host(p).ast = selAst();
+    await p.waitForChanges();
+    const { sym } = selEls(p);
+    const svg = svgOf(p);
+    const seen = selectionEvents(p);
+
+    // A small box inside the symbol's box (e.g. a pin marker).
+    const inner = document.createElementNS(
+      'http://www.w3.org/2000/svg',
+      'rect'
+    );
+    inner.setAttribute('data-sel', 'symbol');
+    inner.setAttribute('data-sel-label', 'R1');
+    svg.appendChild(inner);
+    stubRect(inner, { x: 30, y: 36, width: 8, height: 6 });
+
+    // (35,39) is inside BOTH boxes — the smaller one wins.
+    svg.dispatchEvent(ptrOn('pointerdown', { clientX: 35, clientY: 39 }));
+    svg.dispatchEvent(ptrOn('pointerup', { clientX: 35, clientY: 39 }));
+
+    expect(inner.classList.contains('sel-glow')).toBe(true);
+    expect(sym.classList.contains('sel-glow')).toBe(false);
+    expect(seen).toEqual([['R1']]);
+  });
+
+  it('the hit test maps client px through the CTM into world coordinates', async () => {
+    const p = await page();
+    host(p).ast = selAst();
+    await p.waitForChanges();
+    const svg = svgOf(p);
+    // CTM scale 2: client px = 2 × viewBox px; the viewport transform
+    // is the identity (k = 1, t = 0), so world = viewBox.
+    stubCtm(svg, 2);
+    const sym = svg.querySelector('[data-sel="symbol"]') as SVGGElement;
+    expect(sym).not.toBeNull();
+    // Client box = 2 × world box (24,33,32,14).
+    stubRect(sym, { x: 48, y: 66, width: 64, height: 28 });
+    const seen = selectionEvents(p);
+
+    // Click at the client center → world (40,40), inside the WORLD box.
+    // A hit test that compared the world point against the raw client
+    // box would miss (40 < 48) — the glow proves the mapping.
+    svg.dispatchEvent(ptrOn('pointerdown', { clientX: 80, clientY: 80 }));
+    svg.dispatchEvent(ptrOn('pointerup', { clientX: 80, clientY: 80 }));
+
+    expect(sym.classList.contains('sel-glow')).toBe(true);
+    expect(seen).toEqual([['R27']]);
+  });
+});
+
+describe('<ws-canvas> symbol drag (Task 59)', () => {
+  /**
+   * Schematic with one resolved `res` symbol (pins at world (40,40) and
+   * (90,40)) + one wire whose end 1 sits on the first pin. The symbol
+   * box is stubbed like in the object-selection tests (client px =
+   * world, CTM scale 1).
+   */
+  function dragAst(): Schematic {
+    return {
+      version: null,
+      sheet: null,
+      wires: [{ x1: 40, y1: 40, x2: 0, y2: 40 }],
+      flags: [],
+      bustaps: [],
+      graphics: [],
+      symbols: [
+        {
+          name: 'res',
+          x: 40,
+          y: 40,
+          orientation: 'R0',
+          attributes: { InstName: 'R27', Value: '1k' },
+          windows: [],
+        },
+      ],
+      texts: [],
+    };
+  }
+
+  function pinAsy(): AsySymbol {
+    return {
+      version: '4',
+      symbolType: 'CELL',
+      properties: {},
+      windows: [],
+      graphics: [],
+      texts: [],
+      pins: [
+        { x: 0, y: 0, justification: 'NONE', offset: 0, properties: {} },
+        { x: 50, y: 0, justification: 'NONE', offset: 0, properties: {} },
+      ],
+    };
+  }
+
+  /** Page with the drag AST + library; renders and selects the symbol. */
+  async function dragPage(): Promise<{
+    p: SpecPage;
+    sym: SVGGElement;
+    wire: SVGElement;
+  }> {
+    const p = await page();
+    const h = host(p);
+    h.ast = dragAst();
+    h.symbols = new Map([['res', pinAsy()]]);
+    await p.waitForChanges();
+    const svg = svgOf(p);
+    const sym = svg.querySelector('[data-sel="symbol"]') as SVGGElement;
+    const wire = svg.querySelector(
+      'polyline[data-wire-index="0"]'
+    ) as SVGElement | null;
+    expect(sym).not.toBeNull();
+    expect(wire).not.toBeNull();
+    // CTM scale 1: client px = viewBox px; k = 1, t = 0 → client = world.
+    stubCtm(svg, 1);
+    stubRect(sym, { x: 24, y: 33, width: 32, height: 14 });
+    // Select the symbol (plain click — the first press is not a drag).
+    sym.dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    sym.dispatchEvent(ptrOn('pointerup', { clientX: 40, clientY: 40 }));
+    expect(sym.classList.contains('sel-glow')).toBe(true);
+    return { p, sym, wire: wire! };
+  }
+
+  /** Pointer event dispatched on an element (target = that element). */
+  function ptrOn(
+    type: string,
+    opts: { clientX?: number; clientY?: number; button?: number } = {}
+  ): Event {
+    return Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+      clientX: opts.clientX ?? 0,
+      clientY: opts.clientY ?? 0,
+      button: opts.button ?? 0,
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+    });
+  }
+
+  /** jsdom/mock-doc has no layout — stub the element's client box. */
+  function stubRect(
+    el: Element,
+    box: { x: number; y: number; width: number; height: number }
+  ): void {
+    (el as unknown as { getBoundingClientRect: () => unknown })
+      .getBoundingClientRect = () => ({
+      left: box.x,
+      top: box.y,
+      right: box.x + box.width,
+      bottom: box.y + box.height,
+    });
+  }
+
+  /** Collect the `symbol-drag-end` details on the host. */
+  function dragEvents(p: SpecPage): Array<{ indices: number[]; dx: number; dy: number }> {
+    const seen: Array<{ indices: number[]; dx: number; dy: number }> = [];
+    host(p).addEventListener('symbol-drag-end', (ev) => {
+      seen.push(
+        (ev as CustomEvent<{ indices: number[]; dx: number; dy: number }>).detail
+      );
+    });
+    return seen;
+  }
+
+  it('press + move ≥ 4 px on a selected symbol drags it: DOM follows, armed release fires `symbol-drag-end`', async () => {
+    const { p, sym, wire } = await dragPage();
+    const svg = svgOf(p);
+    const events = dragEvents(p);
+
+    // Press on the selected symbol: a drag candidate (no pan).
+    sym.dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    expect(canvas(p).panning).toBe(false);
+    // 2 px move: move cursor, still not armed.
+    sym.dispatchEvent(ptrOn('pointermove', { clientX: 42, clientY: 40 }));
+    expect(svg.classList.contains('symbol-drag')).toBe(true);
+    expect(sym.getAttribute('transform')).toBe('translate(40 40)');
+    // Armed move (≥ 4 px): the cumulative world delta (20,10) lands on
+    // the symbol transform; the wire reroutes orthogonally (horizontal
+    // original → elbow at (F.x, M.y), the free end stays).
+    sym.dispatchEvent(ptrOn('pointermove', { clientX: 60, clientY: 50 }));
+    expect(sym.getAttribute('transform')).toBe(
+      'translate(20 10) translate(40 40)'
+    );
+    expect(wire.getAttribute('points')).toBe('60,50 0,50 0,40');
+    // Armed release: one `symbol-drag-end` with indices + delta.
+    sym.dispatchEvent(ptrOn('pointerup', { clientX: 60, clientY: 50 }));
+    expect(events).toHaveLength(1);
+    expect(events[0]).toEqual({ indices: [0], dx: 20, dy: 10 });
+    expect(svg.classList.contains('symbol-drag')).toBe(false);
+    expect(canvas(p).panning).toBe(false);
+  });
+
+  it('the `symbol-drag-end` event bubbles and is composed', async () => {
+    const { p, sym } = await dragPage();
+    const seen: Event[] = [];
+    host(p).addEventListener('symbol-drag-end', (ev) => seen.push(ev));
+    sym.dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    sym.dispatchEvent(ptrOn('pointermove', { clientX: 60, clientY: 40 }));
+    sym.dispatchEvent(ptrOn('pointerup', { clientX: 60, clientY: 40 }));
+    expect(seen).toHaveLength(1);
+    expect(seen[0].bubbles).toBe(true);
+    expect(seen[0].composed).toBe(true);
+  });
+
+  it('a press below the 4 px threshold stays a selection click (no drag, no event)', async () => {
+    const { p, sym, wire } = await dragPage();
+    const events = dragEvents(p);
+
+    sym.dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    // 2 px move (below the threshold): no delta applied.
+    sym.dispatchEvent(ptrOn('pointermove', { clientX: 42, clientY: 40 }));
+    expect(sym.getAttribute('transform')).toBe('translate(40 40)');
+    // Release: selection click path, no `symbol-drag-end`.
+    sym.dispatchEvent(ptrOn('pointerup', { clientX: 42, clientY: 40 }));
+    expect(events).toHaveLength(0);
+    expect(sym.getAttribute('transform')).toBe('translate(40 40)');
+    expect(wire.getAttribute('points')).toBe('40,40 0,40');
+    expect(svgOf(p).classList.contains('symbol-drag')).toBe(false);
+  });
+
+  it('a press on an UNSELECTED symbol pans as before (no drag, no event)', async () => {
+    const p = await page();
+    const h = host(p);
+    h.ast = dragAst();
+    h.symbols = new Map([['res', pinAsy()]]);
+    await p.waitForChanges();
+    const svg = svgOf(p);
+    const sym = svg.querySelector('[data-sel="symbol"]') as SVGGElement;
+    stubCtm(svg, 1);
+    stubRect(sym, { x: 24, y: 33, width: 32, height: 14 });
+    const events = dragEvents(p);
+    const c = canvas(p);
+
+    // No selection → the press is the normal pan candidate.
+    sym.dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    expect(c.panning).toBe(true);
+    svg.dispatchEvent(ptrOn('pointermove', { clientX: 50, clientY: 40 }));
+    // Panned (S=1 → Δt = 10), no symbol drag.
+    expect(c.tx).toBe(10);
+    expect(sym.getAttribute('transform')).toBe('translate(40 40)');
+    svg.dispatchEvent(ptrOn('pointerup', { clientX: 50, clientY: 40 }));
+    expect(events).toHaveLength(0);
+    expect(c.panning).toBe(false);
+  });
+
+  it('a right-button press cancels the drag: transforms/wire ends restored, no event', async () => {
+    const { p, sym, wire } = await dragPage();
+    const svg = svgOf(p);
+    const events = dragEvents(p);
+
+    // Arm + move the drag.
+    sym.dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    sym.dispatchEvent(ptrOn('pointermove', { clientX: 60, clientY: 50 }));
+    expect(sym.getAttribute('transform')).toBe(
+      'translate(20 10) translate(40 40)'
+    );
+    // Right-button press cancels: snapshot restored.
+    svg.dispatchEvent(ptrOn('pointerdown', { button: 2, clientX: 60, clientY: 50 }));
+    expect(sym.getAttribute('transform')).toBe('translate(40 40)');
+    expect(wire.getAttribute('points')).toBe('40,40 0,40');
+    expect(svg.classList.contains('symbol-drag')).toBe(false);
+    // The cancelled drag fires nothing on the (later) release.
+    sym.dispatchEvent(ptrOn('pointerup', { clientX: 60, clientY: 50 }));
+    expect(events).toHaveLength(0);
+  });
+
+  it('a press in the symbol bbox but NOT on a stroke drags the symbol (geometric hit test, no pan)', async () => {
+    const { p, sym, wire } = await dragPage();
+    const svg = svgOf(p);
+    const events = dragEvents(p);
+    const c = canvas(p);
+
+    // The press target is the SVG itself (the symbol's empty middle —
+    // no stroke there); the geometric hit test finds the selected
+    // symbol anyway → drag, no pan (2026-12-13 follow-up).
+    svg.dispatchEvent(ptrOn('pointerdown', { clientX: 30, clientY: 38 }));
+    expect(c.panning).toBe(false);
+    svg.dispatchEvent(ptrOn('pointermove', { clientX: 50, clientY: 48 }));
+    expect(sym.getAttribute('transform')).toBe(
+      'translate(20 10) translate(40 40)'
+    );
+    // The wire rerouted orthogonally live (elbow at (F.x, M.y)).
+    expect(wire.getAttribute('points')).toBe('60,50 0,50 0,40');
+    expect(c.tx).toBe(0); // the plan did not pan
+    svg.dispatchEvent(ptrOn('pointerup', { clientX: 50, clientY: 48 }));
+    expect(events).toEqual([{ indices: [0], dx: 20, dy: 10 }]);
+  });
+
+  it('the selection survives the commit re-render (sticky by data-sym-index)', async () => {
+    const { p, sym } = await dragPage();
+    const events = dragEvents(p);
+    const selSeen: string[][] = [];
+    host(p).addEventListener('canvas-selection', (ev) =>
+      selSeen.push((ev as CustomEvent<{ labels: string[] }>).detail.labels)
+    );
+
+    // Arm + release → commit fires `symbol-drag-end`.
+    sym.dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    sym.dispatchEvent(ptrOn('pointermove', { clientX: 60, clientY: 50 }));
+    sym.dispatchEvent(ptrOn('pointerup', { clientX: 60, clientY: 50 }));
+    expect(events).toEqual([{ indices: [0], dx: 20, dy: 10 }]);
+
+    // The consumer applies the move and re-renders (new AST object):
+    // the re-render clears the selection first, then restores it.
+    const h = host(p);
+    const next = dragAst();
+    next.symbols[0].x = 60;
+    next.symbols[0].y = 50;
+    next.wires[0] = { x1: 60, y1: 50, x2: 0, y2: 40, via: [{ x: 0, y: 50 }] };
+    h.ast = next;
+    await p.waitForChanges();
+
+    const svg2 = svgOf(p);
+    const sym2 = svg2.querySelector('[data-sel="symbol"]') as SVGGElement;
+    expect(sym2).not.toBeNull();
+    expect(sym2.classList.contains('sel-glow')).toBe(true);
+    // Clear + restore: the last `canvas-selection` carries the label.
+    expect(selSeen[selSeen.length - 1]).toEqual(['R27']);
+  });
+});
+
+describe('<ws-canvas> rubber-band selection (user request 2026-12-13)', () => {
+  /**
+   * Two resolved `res` symbols at world (40,40) and (140,40) + one text
+   * at world (140,130); the client boxes are stubbed like in the
+   * object-selection tests (CTM scale 1 → client px = world): sym1 =
+   * 24..56 × 33..47, sym2 = 124..156 × 33..47, text = 124..184 ×
+   * 124..136.
+   */
+  function bandAst(): Schematic {
+    return {
+      version: null,
+      sheet: null,
+      wires: [],
+      flags: [],
+      bustaps: [],
+      graphics: [],
+      symbols: [
+        {
+          name: 'res',
+          x: 40,
+          y: 40,
+          orientation: 'R0',
+          attributes: { InstName: 'R27', Value: '1k' },
+          windows: [],
+        },
+        {
+          name: 'res',
+          x: 140,
+          y: 40,
+          orientation: 'R0',
+          attributes: { InstName: 'R28', Value: '2k2' },
+          windows: [],
+        },
+      ],
+      texts: [
+        { x: 140, y: 130, align: 'Left', size: 4, is_command: false, text: 'Hello' },
+      ],
+    };
+  }
+
+  function pinAsy(): AsySymbol {
+    return {
+      version: '4',
+      symbolType: 'CELL',
+      properties: {},
+      windows: [],
+      graphics: [],
+      texts: [],
+      pins: [
+        { x: 0, y: 0, justification: 'NONE', offset: 0, properties: {} },
+        { x: 50, y: 0, justification: 'NONE', offset: 0, properties: {} },
+      ],
+    };
+  }
+
+  /** Page with the band AST + library; all three boxes stubbed. */
+  async function bandPage(): Promise<{
+    p: SpecPage;
+    svg: SVGSVGElement;
+    syms: SVGGElement[];
+    text: SVGElement;
+  }> {
+    const p = await page();
+    const h = host(p);
+    h.ast = bandAst();
+    h.symbols = new Map([['res', pinAsy()]]);
+    await p.waitForChanges();
+    const svg = svgOf(p);
+    stubCtm(svg, 1);
+    const syms = Array.from(
+      svg.querySelectorAll('[data-sel="symbol"]')
+    ) as SVGGElement[];
+    expect(syms).toHaveLength(2);
+    const text = svg.querySelector('[data-sel="text"]') as SVGElement;
+    expect(text).not.toBeNull();
+    stubRect(syms[0], { x: 24, y: 33, width: 32, height: 14 });
+    stubRect(syms[1], { x: 124, y: 33, width: 32, height: 14 });
+    stubRect(text, { x: 124, y: 124, width: 60, height: 12 });
+    return { p, svg, syms, text };
+  }
+
+  /** Pointer event (like the symbol-drag helper, plus `ctrlKey`). */
+  function ptrOn(
+    type: string,
+    opts: {
+      clientX?: number;
+      clientY?: number;
+      button?: number;
+      ctrlKey?: boolean;
+    } = {}
+  ): Event {
+    return Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+      clientX: opts.clientX ?? 0,
+      clientY: opts.clientY ?? 0,
+      button: opts.button ?? 0,
+      ctrlKey: opts.ctrlKey ?? false,
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+    });
+  }
+
+  /** jsdom/mock-doc has no layout — stub the element's client box. */
+  function stubRect(
+    el: Element,
+    box: { x: number; y: number; width: number; height: number }
+  ): void {
+    (el as unknown as { getBoundingClientRect: () => unknown })
+      .getBoundingClientRect = () => ({
+      left: box.x,
+      top: box.y,
+      right: box.x + box.width,
+      bottom: box.y + box.height,
+    });
+  }
+
+  it('Ctrl+left press does not pan; a ≥ 4 px move arms the band and live-highlights the intersected elements', async () => {
+    const { p, svg, syms } = await bandPage();
+    const c = canvas(p);
+
+    // Ctrl press on empty space: no pan candidate at all.
+    svg.dispatchEvent(ptrOn('pointerdown', { clientX: 10, clientY: 10, ctrlKey: true }));
+    expect(c.panning).toBe(false);
+    // 2 px move: crosshair cursor, no overlay yet, no pan.
+    svg.dispatchEvent(ptrOn('pointermove', { clientX: 12, clientY: 10, ctrlKey: true }));
+    expect(svg.classList.contains('rect-drag')).toBe(true);
+    expect(svg.querySelector('[data-canvas-selection]')).toBeNull();
+    expect(c.tx).toBe(0);
+    // Armed move (≥ 4 px): overlay + the REAL selection glow on the
+    // intersected sym1 only (rect 10..60 × 10..50 vs. sym1 24..56 ×
+    // 33..47).
+    svg.dispatchEvent(ptrOn('pointermove', { clientX: 60, clientY: 50, ctrlKey: true }));
+    expect(svg.querySelector('[data-canvas-selection]')).not.toBeNull();
+    expect(c.tx).toBe(0); // the plan never panned
+    expect(syms[0].classList.contains('sel-glow')).toBe(true);
+    expect(syms[1].classList.contains('sel-glow')).toBe(false);
+  });
+
+  it('touching counts as intersecting; elements leaving the rect lose the glow again', async () => {
+    const { svg, syms } = await bandPage();
+
+    // Rect (10,47)-(56,60): touches the sym1 box only along its bottom
+    // edge (y = 47) → still intersects (inclusive bounds, not full
+    // containment).
+    svg.dispatchEvent(ptrOn('pointerdown', { clientX: 10, clientY: 47, ctrlKey: true }));
+    svg.dispatchEvent(ptrOn('pointermove', { clientX: 56, clientY: 60, ctrlKey: true }));
+    expect(syms[0].classList.contains('sel-glow')).toBe(true);
+
+    // Slide left, out of the box's x range: glow removed again.
+    svg.dispatchEvent(ptrOn('pointermove', { clientX: 20, clientY: 60, ctrlKey: true }));
+    expect(syms[0].classList.contains('sel-glow')).toBe(false);
+
+    // Grow over both symbols: both glow.
+    svg.dispatchEvent(ptrOn('pointermove', { clientX: 160, clientY: 60, ctrlKey: true }));
+    expect(syms[0].classList.contains('sel-glow')).toBe(true);
+    expect(syms[1].classList.contains('sel-glow')).toBe(true);
+  });
+
+  it('the release keeps the UNION: A+B selected, rect over B+C → A, B, C glow live and stay selected', async () => {
+    const { p, svg, syms, text } = await bandPage();
+    // Pre-select A = sym1 (plain click), then B = sym2 (Ctrl+click).
+    syms[0].dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    syms[0].dispatchEvent(ptrOn('pointerup', { clientX: 40, clientY: 40 }));
+    syms[1].dispatchEvent(
+      ptrOn('pointerdown', { clientX: 140, clientY: 40, ctrlKey: true })
+    );
+    syms[1].dispatchEvent(
+      ptrOn('pointerup', { clientX: 140, clientY: 40, ctrlKey: true })
+    );
+    expect(syms[0].classList.contains('sel-glow')).toBe(true);
+    expect(syms[1].classList.contains('sel-glow')).toBe(true);
+    const selSeen: string[][] = [];
+    host(p).addEventListener('canvas-selection', (ev) =>
+      selSeen.push((ev as CustomEvent<{ labels: string[] }>).detail.labels)
+    );
+
+    // Ctrl+drag a rect over B = sym2 and C = text (110..190 × 20..140);
+    // A = sym1 (24..56 × 33..47) is NOT covered.
+    svg.dispatchEvent(ptrOn('pointerdown', { clientX: 110, clientY: 20, ctrlKey: true }));
+    svg.dispatchEvent(ptrOn('pointermove', { clientX: 190, clientY: 140, ctrlKey: true }));
+    // Live (before mouse-up): the glow is the UNION — A keeps its glow,
+    // B and C join with the real selection glow.
+    expect(syms[0].classList.contains('sel-glow')).toBe(true);
+    expect(syms[1].classList.contains('sel-glow')).toBe(true);
+    expect(text.classList.contains('sel-glow')).toBe(true);
+
+    // Release: the union stays the selection (additive).
+    svg.dispatchEvent(ptrOn('pointerup', { clientX: 190, clientY: 140, ctrlKey: true }));
+    expect(syms[0].classList.contains('sel-glow')).toBe(true);
+    expect(syms[1].classList.contains('sel-glow')).toBe(true);
+    expect(text.classList.contains('sel-glow')).toBe(true);
+    expect(svg.querySelector('[data-canvas-selection]')).toBeNull();
+    expect(svg.classList.contains('rect-drag')).toBe(false);
+    // selectedEls first, then the hits in document order.
+    expect(selSeen[selSeen.length - 1]).toEqual(['R27', 'R28', 'Hello']);
+  });
+
+  it('a release over already-selected elements only fires no extra event', async () => {
+    const { p, svg, syms } = await bandPage();
+    // Pre-select sym1.
+    syms[0].dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    syms[0].dispatchEvent(ptrOn('pointerup', { clientX: 40, clientY: 40 }));
+    const selSeen: string[][] = [];
+    host(p).addEventListener('canvas-selection', (ev) =>
+      selSeen.push((ev as CustomEvent<{ labels: string[] }>).detail.labels)
+    );
+
+    // Ctrl+drag a rect over sym1 only: the union equals the selection →
+    // setSelection is a no-op, no event.
+    svg.dispatchEvent(ptrOn('pointerdown', { clientX: 10, clientY: 10, ctrlKey: true }));
+    svg.dispatchEvent(ptrOn('pointermove', { clientX: 70, clientY: 60, ctrlKey: true }));
+    svg.dispatchEvent(ptrOn('pointerup', { clientX: 70, clientY: 60, ctrlKey: true }));
+    expect(syms[0].classList.contains('sel-glow')).toBe(true);
+    expect(selSeen).toEqual([]);
+  });
+
+  it('a Ctrl press+release below the threshold stays the Ctrl+click toggle', async () => {
+    const { svg, syms } = await bandPage();
+    // Select sym1 with a plain click.
+    syms[0].dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    syms[0].dispatchEvent(ptrOn('pointerup', { clientX: 40, clientY: 40 }));
+    expect(syms[0].classList.contains('sel-glow')).toBe(true);
+
+    // Ctrl press+release at the same spot (no move): the geometric hit
+    // test finds sym1 → the Ctrl+click toggle removes it again.
+    svg.dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40, ctrlKey: true }));
+    svg.dispatchEvent(ptrOn('pointerup', { clientX: 40, clientY: 40, ctrlKey: true }));
+    expect(syms[0].classList.contains('sel-glow')).toBe(false);
+    expect(svg.querySelector('[data-canvas-selection]')).toBeNull();
+  });
+
+  it('Ctrl+drag on an already selected symbol draws the rect (no symbol drag, no `symbol-drag-end`)', async () => {
+    const { p, syms } = await bandPage();
+    // Select sym1 first.
+    syms[0].dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40 }));
+    syms[0].dispatchEvent(ptrOn('pointerup', { clientX: 40, clientY: 40 }));
+    expect(syms[0].classList.contains('sel-glow')).toBe(true);
+    const dragSeen: Event[] = [];
+    host(p).addEventListener('symbol-drag-end', (ev) => dragSeen.push(ev));
+
+    // Ctrl press on the selected symbol + armed move: the rubber band
+    // wins over the symbol drag (user decision 2026-12-13).
+    syms[0].dispatchEvent(ptrOn('pointerdown', { clientX: 40, clientY: 40, ctrlKey: true }));
+    syms[0].dispatchEvent(ptrOn('pointermove', { clientX: 60, clientY: 50, ctrlKey: true }));
+    expect(syms[0].getAttribute('transform')).toBe('translate(40 40)');
+    syms[0].dispatchEvent(ptrOn('pointerup', { clientX: 60, clientY: 50, ctrlKey: true }));
+    expect(dragSeen).toHaveLength(0);
+    expect(syms[0].getAttribute('transform')).toBe('translate(40 40)');
+    // The rect covered sym1 → it stays (re-)selected.
+    expect(syms[0].classList.contains('sel-glow')).toBe(true);
+  });
+
+  it('a right-button press or pointercancel removes overlay + preview glow, the selection keeps its glow', async () => {
+    const { svg, syms } = await bandPage();
+    // Pre-select sym2 (outside the future rect).
+    syms[1].dispatchEvent(ptrOn('pointerdown', { clientX: 140, clientY: 40 }));
+    syms[1].dispatchEvent(ptrOn('pointerup', { clientX: 140, clientY: 40 }));
+    expect(syms[1].classList.contains('sel-glow')).toBe(true);
+
+    // Arm the band over sym1: it joins the glow live (preview).
+    svg.dispatchEvent(ptrOn('pointerdown', { clientX: 10, clientY: 10, ctrlKey: true }));
+    svg.dispatchEvent(ptrOn('pointermove', { clientX: 60, clientY: 50, ctrlKey: true }));
+    expect(syms[0].classList.contains('sel-glow')).toBe(true);
+    expect(syms[1].classList.contains('sel-glow')).toBe(true);
+
+    // Right-button press cancels: overlay, cursor and the preview glow
+    // gone — the existing selection (sym2) keeps its glow.
+    svg.dispatchEvent(ptrOn('pointerdown', { button: 2, clientX: 60, clientY: 50 }));
+    expect(svg.querySelector('[data-canvas-selection]')).toBeNull();
+    expect(svg.classList.contains('rect-drag')).toBe(false);
+    expect(syms[0].classList.contains('sel-glow')).toBe(false);
+    expect(syms[1].classList.contains('sel-glow')).toBe(true);
+    // The (later) release changes nothing.
+    svg.dispatchEvent(ptrOn('pointerup', { clientX: 60, clientY: 50, ctrlKey: true }));
+    expect(syms[0].classList.contains('sel-glow')).toBe(false);
+    expect(syms[1].classList.contains('sel-glow')).toBe(true);
+
+    // pointercancel: same — re-arm, then cancel.
+    svg.dispatchEvent(ptrOn('pointerdown', { clientX: 10, clientY: 10, ctrlKey: true }));
+    svg.dispatchEvent(ptrOn('pointermove', { clientX: 60, clientY: 50, ctrlKey: true }));
+    svg.dispatchEvent(ptrOn('pointercancel', { clientX: 60, clientY: 50 }));
+    expect(svg.querySelector('[data-canvas-selection]')).toBeNull();
+    expect(syms[0].classList.contains('sel-glow')).toBe(false);
+    expect(syms[1].classList.contains('sel-glow')).toBe(true);
   });
 });

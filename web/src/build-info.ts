@@ -4,5 +4,5 @@
  * a build). Shown in the splash version line: `v<version> · Build
  * <YYYY-MM-DD HH:mm>`.
  */
-export const BUILD_VERSION = "0.1.3";
-export const BUILD_TIME = "2026-12-13 18:21";
+export const BUILD_VERSION = "0.2.13";
+export const BUILD_TIME = "2026-12-13 23:49";

@@ -33,3 +33,21 @@ svg.panning {
 svg.rect-drag {
   cursor: crosshair;
 }
+
+/* Symbol drag (Task 59, docs „Symbol drag (Task 59)"): move cursor
+   while a selected symbol is being dragged (the `symbol-drag` class
+   lands on the first ≥ 1 px move, mirroring `panning`/`rect-drag`). */
+svg.symbol-drag {
+  cursor: move;
+}
+
+/* Object selection (2026-12-13 user request): glow on the selected
+   elements (`sel-glow` class, applied by the selection logic).
+   Four warm layers (user request 2026-12-13): pale core → orange
+   halo. */
+.sel-glow {
+  filter: drop-shadow(0 0 1px rgba(255, 240, 210, 1))
+    drop-shadow(0 0 3px rgba(255, 165, 50, 1))
+    drop-shadow(0 0 7px rgba(255, 120, 15, 0.95))
+    drop-shadow(0 0 16px rgba(240, 90, 0, 0.75));
+}

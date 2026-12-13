@@ -1,6 +1,6 @@
 {
   "name": "asc-viewer-web",
-  "version": "0.1.3",
+  "version": "0.2.13",
   "private": true,
   "description": "LTspice .asc Schematic-Viewer (MVP) — Stencil v4 + TypeScript",
   "scripts": {
