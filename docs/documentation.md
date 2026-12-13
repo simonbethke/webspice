@@ -2639,6 +2639,14 @@ Publishing the build output `web/www/` via GitHub Pages
   console errors; note: shortly after the subtree push there was still a
   CDN cache stale state (404 on old chunk names), after cache propagation
   fully functional
+- `web/screenshots/gh-pages-live-2026-12-13.jpeg` — live acceptance after
+  the Task-55 publish (2026-12-13, subtree push `d21996a` on
+  https://simonbethke.github.io/webspice/): page loads (app-root
+  hydrated), `wasm/wasm_bg.wasm` 200 (`application/wasm`), `.nojekyll`
+  200, fixture `.asc` loads and renders on the canvas (8 line elements,
+  status `… Parse: 267 ms … symbols: 0/2` — empty IDB on the github.io
+  origin → placeholder symbols, expected). Note: not visually verifiable
+  (no image input), verification via DOM/HTTP values.
 - `web/screenshots/task15-01-keine-bibliothek.png` — Task 15 (local
   symbol library, fresh browser profile/empty IDB): `jtk3.asc` without
   library → all 192 symbols as placeholder boxes, status line
