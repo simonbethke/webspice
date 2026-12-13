@@ -311,6 +311,36 @@ describe('attachResultPanZoom (result-tab schematic pan/zoom)', () => {
     expect(viewport.getAttribute('transform')).toBe('translate(40 -10) scale(1)');
   });
 
+  it('rect release fits the VISIBLE viewBox (letterbox): a deviating element aspect enlarges the fit frame (2026-12-13 bugfix)', () => {
+    const { svg, viewport } = setup();
+    svg.setAttribute('viewBox', '0 0 100 100');
+    stubCtm(svg, 2);
+    // Element 400×200 px (aspect 2:1) vs viewBox 1:1 → letterbox:
+    // s = min(400/100, 200/100) = 2 ⇒ vis = 200×100 centered on (50,50)
+    // = {x: −50, y: 0, w: 200, h: 100}.
+    (svg as unknown as {
+      getBoundingClientRect: () => { width: number; height: number };
+    }).getBoundingClientRect = () => ({ width: 400, height: 200 });
+    attachResultPanZoom(svg, viewport);
+    svg.dispatchEvent(
+      pointerEvent('pointerdown', { button: 1, clientX: 20, clientY: 20 })
+    );
+    svg.dispatchEvent(
+      pointerEvent('pointermove', { button: 1, clientX: 220, clientY: 120 })
+    );
+    svg.dispatchEvent(
+      pointerEvent('pointerup', { button: 1, clientX: 220, clientY: 120 })
+    );
+    // Raw rect viewBox (10,10)-(110,60) → world 100×50. The raw-
+    // viewBox fit (old, wrong frame) would give k1 = min(100/100,
+    // 100/50) = 1; the visible fit gives k1 = min(200/100, 100/50) = 2.
+    // Rect world-center (60, 35) → viewBox center (50, 50):
+    // t = (50, 50) − 2·(60, 35) = (−70, −20).
+    expect(viewport.getAttribute('transform')).toBe(
+      'translate(-70 -20) scale(2)'
+    );
+  });
+
   it('a degenerate rect drag (one dimension 0) zooms nothing', () => {
     const { svg, viewport } = setup();
     svg.setAttribute('viewBox', '0 0 200 100');

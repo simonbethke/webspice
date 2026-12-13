@@ -2790,6 +2790,10 @@ export class AppRoot {
       this.wsCanvasEl.ast = ast;
       await this.wsCanvasEl.resetView();
       this.lastFile = { name: file.name, bytes: bytes.byteLength, ms };
+      // 2026-12-13 bugfix: rebuild the tab bar so the main-tab label
+      // shows the file name immediately (it otherwise kept the
+      // `tabPlan` fallback until the next tab/language event).
+      this.renderTabBar();
       this.renderStatus();
       // Task 33: the Simulation menu entry becomes active.
       this.syncSimMenu();

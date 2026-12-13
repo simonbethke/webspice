@@ -478,12 +478,20 @@ export function attachResultPanZoom(
         y: rect.y + rect.height,
       });
       const v = parseViewBox();
+      // 2026-12-13 bugfix: the fit frame is the **visible** viewBox —
+      // with `preserveAspectRatio="xMidYMid meet"` and a deviating
+      // element aspect the element shows more than the set viewBox
+      // (letterbox); fitting the raw viewBox zoomed for the wrong
+      // frame (wrong aspect / jumpy zoom level). jsdom (0×0 rect) →
+      // `visibleViewBox` falls back to `v` unchanged.
+      const box = svg.getBoundingClientRect();
+      const vis = visibleViewBox(v, box.width, box.height);
       const worldW = Math.abs(pb.x - pa.x) / k;
       const worldH = Math.abs(pb.y - pa.y) / k;
       if (!(worldW > 0) || !(worldH > 0)) return;
       // Uniform scale: the smaller factor keeps the whole rectangle
       // visible (contain fit).
-      const k1 = clampK(Math.min(v.w / worldW, v.h / worldH));
+      const k1 = clampK(Math.min(vis.w / worldW, vis.h / worldH));
       if (!Number.isFinite(k1) || !(k1 > 0)) return;
       // Centered: the rect world-center maps onto the viewBox center —
       // `t = vbCenter − k1·worldCenter`.

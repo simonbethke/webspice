@@ -542,8 +542,10 @@ export class WsCanvas {
 
   /**
    * Rect-zoom release (2026-12-13 raw-rect rule): the rect's **center
-   * goes to the view center** — contain fit (`k1 = clampK(min(vb.w/worldW,
-   * vb.h/worldH))`, the whole rect stays visible), then the rect
+   * goes to the view center** — contain fit against the **visible**
+   * viewBox (`k1 = clampK(min(vis.w/worldW, vis.h/worldH))` with
+   * `vis = visibleViewBox(vb, elementW, elementH)`; letterbox-aware,
+   * 2026-12-13 bugfix — the whole rect stays visible), then the rect
    * world-center maps onto the viewBox center: `t = vbCenter −
    * k1·worldCenter`. Writes through `setViewport` (fires `canvas-zoom`).
    */
@@ -556,10 +558,20 @@ export class WsCanvas {
       y: raw.y + raw.height,
     });
     const vb = this.parseViewBox();
+    // 2026-12-13 bugfix: the fit frame is the **visible** viewBox —
+    // with `preserveAspectRatio="xMidYMid meet"` and a deviating
+    // element aspect the element shows more than the set viewBox
+    // (letterbox); fitting the raw viewBox zoomed for the wrong frame
+    // (wrong aspect / jumpy zoom level). jsdom (0×0 rect) →
+    // `visibleViewBox` falls back to `vb` unchanged.
+    const el = this.svgEl;
+    if (el === null) return;
+    const box = el.getBoundingClientRect();
+    const vis = visibleViewBox(vb, box.width, box.height);
     const worldW = Math.abs(pb.x - pa.x) / this.k;
     const worldH = Math.abs(pb.y - pa.y) / this.k;
     if (!(worldW > 0) || !(worldH > 0)) return;
-    const k1 = clampK(Math.min(vb.w / worldW, vb.h / worldH));
+    const k1 = clampK(Math.min(vis.w / worldW, vis.h / worldH));
     if (!Number.isFinite(k1) || !(k1 > 0)) return;
     // World corners of the rect (undo the current transform), then the
     // centered mapping.

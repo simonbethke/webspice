@@ -4472,6 +4472,20 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     expect(resultPanelOf(p, 'job-2').hidden).toBe(false);
   });
 
+  it('main-tab label shows the file name right after a successful load (2026-12-13 bugfix)', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    // Before the load: the `tabPlan` fallback („Plan").
+    expect(tabOf(p, 'main').querySelector('.tab-label')?.textContent).toBe('Plan');
+    await loadAst(p);
+    // After the load: the tab bar is rebuilt by `loadFile` — the main
+    // tab shows the file name immediately (no stale „Plan").
+    expect(tabOf(p, 'main').querySelector('.tab-label')?.textContent).toBe(
+      'referenz.asc'
+    );
+  });
+
   /* ---- Task 52: `.tran` result tab (plot + net-click toggle) ---- */
 
   /** Schematic declaring a transient analysis (`!.tran 0 1m` TEXT). */

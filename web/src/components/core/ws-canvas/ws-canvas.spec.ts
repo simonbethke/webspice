@@ -619,6 +619,43 @@ describe('<ws-canvas> middle-drag rect zoom (2026-12-13 follow-up)', () => {
     expect(events).toEqual(['canvas-zoom']);
   });
 
+  it('rect release fits the VISIBLE viewBox (letterbox): a deviating element aspect enlarges the fit frame (2026-12-13 bugfix)', async () => {
+    const p = await page();
+    const h = host(p);
+    h.ast = miniAst();
+    await p.waitForChanges();
+    const svg = svgOf(p);
+    stubCtm(svg, 2);
+    // Element 400×200 px (aspect 2:1) vs viewBox `-10 -10 120 120`
+    // (1:1) → letterbox: s = min(400/120, 200/120) = 5/3 ⇒
+    // vis = 240×120 centered on (50, 50) = {x: −70, y: −10, w: 240,
+    // h: 120}.
+    (
+      svg as unknown as {
+        getBoundingClientRect: () => { width: number; height: number };
+      }
+    ).getBoundingClientRect = () => ({ width: 400, height: 200 });
+    const events: string[] = [];
+    p.rootInstance.el.addEventListener('canvas-zoom', () => events.push('canvas-zoom'));
+    svg.dispatchEvent(pointerOnSvg('pointerdown', { button: 1, clientX: 20, clientY: 20 }));
+    svg.dispatchEvent(
+      pointerOnSvg('pointermove', { button: 1, clientX: 220, clientY: 120 })
+    );
+    svg.dispatchEvent(
+      pointerOnSvg('pointerup', { button: 1, clientX: 220, clientY: 120 })
+    );
+    // Raw rect viewBox (10,10)-(110,60) → world 100×50. The raw-
+    // viewBox fit (old, wrong frame) would give k1 = min(120/100,
+    // 120/50) = 1.2; the visible fit gives k1 = min(240/100, 120/50) =
+    // 2.4. Rect world-center (60, 35) → viewBox center (50, 50):
+    // t = (50, 50) − 2.4·(60, 35) = (−94, −34). One `canvas-zoom`.
+    const c = canvas(p);
+    expect(c.k).toBeCloseTo(2.4, 6);
+    expect(c.tx).toBeCloseTo(-94, 6);
+    expect(c.ty).toBeCloseTo(-34, 6);
+    expect(events).toEqual(['canvas-zoom']);
+  });
+
   it('a degenerate drag (one dimension 0) zooms nothing; a plain click survives (no click suppression)', async () => {
     const p = await page();
     const h = host(p);

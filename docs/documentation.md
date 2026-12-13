@@ -1012,7 +1012,10 @@ cancellation and no parallel runs in v1.
   unchanged) + **N read-only result tabs** (snapshot + result) — no
   multiple editable tabs in v1. The **tab bar** sits below the menu bar
   (between toolbar and canvas): main tab = file name (fallback i18n
-  `tabPlan`, de/en „Plan"), result tabs = i18n `tabResult` („Ergebnis
+  `tabPlan`, de/en „Plan"; 2026-12-13 bugfix: the tab bar is rebuilt
+  after a successful load — the file name shows immediately instead of
+  the fallback staying until the next tab/language event), result
+  tabs = i18n `tabResult` („Ergebnis
   {n}" / „Result {n}", n = job ordinal) + ✕. Result tabs close via ✕
   in the tab — the job's result **stays in the task list** (list =
   source, tab = view); closing the active result tab switches back to
@@ -1039,7 +1042,11 @@ cancellation and no parallel runs in v1.
   zoom** (2026-12-13 user request: middle-click + drag spans a
   selection rectangle — **raw rect** from the press corner to the
   pointer, see „Plot zoom/pan/units" → "Rect-select zoom"; release
-  centers the rect: contain fit `k1 = min(vb.w/worldW, vb.h/worldH)` +
+  centers the rect: contain fit against the **visible viewBox**
+  (2026-12-13 bugfix — letterbox-aware: `vis =
+  visibleViewBox(vb, elementW, elementH)`, `k1 = min(vis.w/worldW,
+  vis.h/worldH)`; previously the raw `viewBox`, which fit the wrong
+  frame whenever the element aspect deviated from the viewBox) +
   the rect world-center to the viewBox center, the overlay is
   `[data-result-selection]`) — with the **same pure
   math** (`ws-canvas/viewport.ts`: `panDelta`/`zoomTarget`/`pinchStep`/
@@ -1822,12 +1829,17 @@ SVG; only the host reference moves from viewer to canvas.
   overlay `[data-canvas-selection]`, `.rect-drag` crosshair from the
   first ≥ 1 px move, 4 px arm threshold, late capture — a plain click
   stays a click on a net; right-click during the drag cancels it); on
-  release the rect **centers**: `k1 = clampK(min(vb.w/worldW,
-  vb.h/worldH))`, the rect world-center moves to the viewBox center
+  release the rect **centers**: `k1 = clampK(min(vis.w/worldW,
+  vis.h/worldH))` with `vis` = the **visible viewBox**
+  (`visibleViewBox(parseViewBox(), elementW, elementH)` — 2026-12-13
+  bugfix: letterbox-aware; previously the raw viewBox, whose frame
+  deviates from the visible region whenever the element aspect does),
+  the rect world-center moves to the viewBox center
   (`t = vbCenter − k1·worldCenter`) — a small drawn square ends up
   completely visible. `setViewport` applies the transform and fires
-  `canvas-zoom`; the fit basis is the configured viewBox
-  (`parseViewBox()`, same as `fitView()`).
+  `canvas-zoom`; the fit basis is the **visible** viewBox (the grid
+  already uses the same `visibleViewBox`; `fitView()` keeps the
+  configured viewBox).
 - **Public methods** — all `@Method() async` (Stencil only proxies
   *decorated* members onto the host element, in the lazy build and in the
   spec-test env alike; plain class methods would be invisible to consumers
@@ -2016,7 +2028,8 @@ SVG; only the host reference moves from viewer to canvas.
 - **Tab bar (Task 52, `[data-tab-bar]`)**: below the menu bar (between
   toolbar and canvas in the `.viewer` flex column): **one editable main
   tab** (the current plan — file name, fallback i18n `tabPlan`, de/en
-  „Plan") + **N read-only result tabs** (i18n `tabResult`: „Ergebnis
+  „Plan"; the label updates immediately after a successful load —
+  2026-12-13 bugfix) + **N read-only result tabs** (i18n `tabResult`: „Ergebnis
   {n}" / „Result {n}", n = job ordinal, + ✕). Tab switching is
   imperative (the app root does not re-render): the main tab shows
   `<ws-canvas>` (state unchanged), a result tab shows its panel
@@ -3856,6 +3869,28 @@ Publishing the build output `web/www/` via GitHub Pages
         verified beforehand; y was already free. Note: the screenshot
         could not be visually inspected (no image input); the clip
         geometry was verified via DOM values.
+- `web/screenshots/rect-zoom-letterbox-2026-12-13.jpeg` — bugfix
+        2026-12-13 (main-tab label + rect-zoom visible fit), live at
+        `localhost:8080` with `rc-sine.asc` (V1 `SINE(0 5 100)` + R1
+        1k + C1 1µ, `.tran 0 10m`; library `sym.zip`): (1) after the
+        `.asc` load the main tab `.tab-label` reads **`rc-sine.asc`**
+        immediately (before the fix it kept the „Plan" fallback); also
+        verified after a reload (the app restores the last file).
+        (2) Result tab (`.tran`), **letterbox state** — schematic
+        element 784×716 px (aspect 1.095) vs viewBox `70 143 228 267`
+        (aspect 0.854): a middle-drag rect zoom released
+        `translate(-212.177 -201.800) scale(1.9545)` — **exactly** the
+        visible-fit math (`vis` = 292.36×267 from
+        `visibleViewBox`), while the old raw-viewBox fit would have
+        given `scale(1.5243)` + `translate(-124.97 -96.51)` (28 % lower
+        zoom, offset center = the reported "springt die Zoomstufe /
+        falscher Aspect Ratio"). Also verified **after a divider drag**
+        (plot height 400 → 284 px, schematic frozen at 916 px, then
+        438 px): the rect-zoom release there matches the visible-fit
+        math exactly (`scale(1.9557)`, `translate(-204.42 -156.85)`).
+        Note: the screenshot could not be visually inspected (no image
+        input); the transforms above were read from the DOM and
+        recomputed independently.
 
 ### Limitations
 - `.asy`: no `SYMKEY`-/parameter binding (window slots are all
@@ -5150,6 +5185,10 @@ by Task 52, the button is gone):**
   determinate progress renders `pctText`, indeterminate/hidden
   progress render no percent; **no** `.taskbar-bar-result` element.
 - `app-root.spec.ts`:
+  - **Main-tab label on load** (2026-12-13 bugfix): after a successful
+    `.asc` load the main tab `.tab-label` shows the **file name** (the
+    tab bar is rebuilt by `loadFile` — previously it kept the `tabPlan`
+    fallback until the next tab/language event).
   - Result tab open + switch to the main tab → `.result-panels`
     container `hidden` (canvas gets the full viewer again).
   - Task bar while running: no timer text (no `timerText` content
@@ -5180,7 +5219,11 @@ by Task 52, the button is gone):**
     press corner to the pointer** (no aspect lock; `.rect-drag` class =
     crosshair cursor from the first ≥1 px move) and is removed on
     release; the release centers the rect: contain fit
-    `k1 = min(vb.w/worldW, vb.h/worldH)` + the rect world-center to the
+    `k1 = min(vis.w/worldW, vis.h/worldH)` against the **visible
+    viewBox** (`vis = visibleViewBox(vb, elementW, elementH)` —
+    2026-12-13 bugfix; a letterboxed element — stubbed
+    `getBoundingClientRect` — fits the enlarged visible frame, not the
+    raw viewBox) + the rect world-center to the
     viewBox center (the same rule as the plot/main-plan rect); a
     **degenerate drag** (one dimension 0) zooms nothing; a right-button
     press during the drag cancels it.
@@ -5221,7 +5264,8 @@ by Task 52, the button is gone):**
     `[data-canvas-selection]`, `.rect-drag` crosshair from the first
     ≥ 1 px move, 4 px arm threshold, late capture); the overlay shows
     the **raw rect** (press corner → pointer); the release
-    contain-fits the rect into the viewBox and centers it (`setViewport`
+    contain-fits the rect into the **visible viewBox** (letterbox-aware,
+    2026-12-13 bugfix) and centers it (`setViewport`
     → `canvas-zoom`); a **degenerate drag** zooms nothing; a
     right-button press during the drag cancels it; after a rect drag a
     plain click on a net wire still selects it (no click suppression).
@@ -5345,6 +5389,25 @@ by Task 52, the button is gone):**
   `[data-plot-units]`).
 
 ### Changelog
+- 2026-12-13 - Bugfixes (user report, 2 points): (1) **Main-tab label
+  updates on load** — after a successful `.asc` load the tab bar is
+  rebuilt, so the main tab shows the file name immediately (previously
+  it kept the `tabPlan` fallback „Plan" until the next tab/language
+  event). (2) **Rect-zoom fits the visible viewBox** — the contain fit
+  of the middle-drag rect zoom (result schematic + main plan) used the
+  raw `viewBox`; with `preserveAspectRatio="xMidYMid meet"` and a
+  deviating element aspect the **visible** region is larger (letterbox),
+  so the fit frame was wrong (wrong aspect / jumpy zoom level,
+  especially after a divider drag changed the schematic area). Both
+  rect-zoom implementations now fit `min(vis.w/worldW, vis.h/worldH)`
+  with `vis = visibleViewBox(parseViewBox(), elementW, elementH)`; the
+  centering target (viewBox center) is unchanged (= visible center).
+  `fitView()`/`resetView` keep the configured viewBox (out of scope,
+  not reported). Tests: `app-root.spec.ts` (main-tab label = file name
+  after load), `result-pan-zoom.spec.ts` + `ws-canvas.spec.ts`
+  (letterbox rect-zoom fits the enlarged visible frame). GUI evidence:
+  `rect-zoom-letterbox-2026-12-13.jpeg` (see „Evidence (GUI
+  acceptance)"). Version 0.1.2.
 - 2026-12-13 - User request (plot follow-up, 2 points): (1) **Zoom-out
   without x-side limit** — the plot-region wheel/pinch zoom-out is no
   longer limited by the x-side room to the full data range: the uniform
