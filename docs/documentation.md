@@ -3943,6 +3943,13 @@ Publishing the build output `web/www/` via GitHub Pages
         not be visually inspected (no image input); all numbers above
         were read from the DOM (CTM, `style.height`, transform, world
         points) and recomputed independently.
+- `web/screenshots/gh-pages-live-013-2026-12-13.jpeg` — deployment
+        0.1.3 live on GitHub Pages: splash version line reads
+        **`v0.1.3 · Build 2026-12-13 18:21`** (read from the DOM of
+        the live page). Independently verified: the served
+        `build/index.esm.js` contains the 0.1.3 build info and
+        `.nojekyll` answers 200. Note: the screenshot could not be
+        visually inspected (no image input).
 
 ### Limitations
 - `.asy`: no `SYMKEY`-/parameter binding (window slots are all
@@ -5459,6 +5466,11 @@ by Task 52, the button is gone):**
   `[data-plot-units]`).
 
 ### Changelog
+- 2026-12-13 - Deployment: 0.1.3 published on GitHub Pages (rebuild
+  via `web/build.ps1` incl. `.nojekyll`, commit `6fc864c`, subtree
+  push `f12061f` to `gh-pages`); live acceptance evidence
+  `gh-pages-live-013-2026-12-13.jpeg` (splash `v0.1.3`, served
+  `index.esm.js` + `.nojekyll` verified).
 - 2026-12-13 - Bugfixes (user report, 2 points): (1) **Divider drag
    no longer enlarges the plan** — the height freeze in the divider
    `pointermove` applied `flex: none` **before** measuring
