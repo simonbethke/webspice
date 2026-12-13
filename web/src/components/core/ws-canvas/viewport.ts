@@ -228,6 +228,59 @@ export function visibleViewBox(vb: ViewBox, ew: number, eh: number): ViewBox {
   };
 }
 
+/**
+ * Clip-aware visible viewBox (2026-12-13 bugfix, user report): the
+ * rect-zoom frame when the svg sits in a clip wrapper
+ * `.result-schematic-area` that is **shorter than the svg** (a divider
+ * drag froze the svg taller than the wrapper). `clipTop`/`clipHeight`
+ * are the visible band in element pixels (wrapper ∩ svg rect, offset
+ * from the svg's top edge). The frame is the band's region of the
+ * visible viewBox (top-anchored: element pixel `y` maps to
+ * `vis.y + y/s`, `s` = the element→viewBox scale of
+ * `visibleViewBox`), width unchanged.
+ *
+ * Full clip (band covers the whole element) → equals `visibleViewBox`.
+ * Degenerate band (≤ 0 height after clamping) or degenerate element →
+ * `visibleViewBox` (fallback, no NaN propagation).
+ */
+export function clippedVisibleViewBox(
+  vb: ViewBox,
+  ew: number,
+  eh: number,
+  clipTop: number,
+  clipHeight: number
+): ViewBox {
+  const vis = visibleViewBox(vb, ew, eh);
+  const vw = finite(vb.w);
+  const vh = finite(vb.h);
+  if (
+    !Number.isFinite(ew) ||
+    !Number.isFinite(eh) ||
+    ew <= 0 ||
+    eh <= 0 ||
+    vw <= 0 ||
+    vh <= 0
+  ) {
+    return vis;
+  }
+  const s = Math.min(ew / vw, eh / vh);
+  if (!Number.isFinite(s) || s <= 0) {
+    return vis;
+  }
+  const top = Math.max(0, Math.min(finite(clipTop), eh));
+  const bottom = Math.max(top, Math.min(top + finite(clipHeight), eh));
+  const bandH = bottom - top;
+  if (bandH <= 0) {
+    return vis;
+  }
+  return {
+    x: vis.x,
+    y: vis.y + top / s,
+    w: vis.w,
+    h: bandH / s,
+  };
+}
+
 /** Normalize non-finite numbers to `0` (no NaN propagation). */
 function finite(v: number): number {
   return Number.isFinite(v) ? v : 0;

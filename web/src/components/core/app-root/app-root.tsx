@@ -2045,14 +2045,19 @@ export class AppRoot {
         // ANY divider position (down = pushed out of the viewport, up =
         // empty space below). jsdom has no layout (clientHeight 0) →
         // the freeze is a no-op there (structure-only asserts).
-        if (
-          schematic !== null &&
-          !schematicFrozen &&
-          schematic.clientHeight > 0
-        ) {
-          schematicFrozen = true;
-          schematic.style.flex = 'none';
-          schematic.style.height = `${schematic.clientHeight}px`;
+        // 2026-12-13 bugfix (user report): MEASURE FIRST — setting
+        // `flex: none` first drops the flex-stretch sizing and the svg
+        // jumps to its intrinsic aspect-ratio height (no CSS height
+        // pin), so the subsequent `clientHeight` read (which forces a
+        // relayout) froze that inflated height and the plan visibly
+        // enlarged on the first drag.
+        if (schematic !== null && !schematicFrozen) {
+          const h = schematic.clientHeight;
+          if (h > 0) {
+            schematicFrozen = true;
+            schematic.style.flex = 'none';
+            schematic.style.height = `${h}px`;
+          }
         }
         // Height = distance from the plot's top edge to the pointer;
         // the plot's top edge stays put (the panel does not scroll

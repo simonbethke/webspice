@@ -17,6 +17,7 @@ import {
   MIN_K,
   centerContent,
   clampK,
+  clippedVisibleViewBox,
   fitZoom,
   gridRect,
   panDelta,
@@ -307,5 +308,68 @@ describe('visibleViewBox (Task 30, letterbox fix: grid covers the whole area)', 
     expect(Number.isFinite(r.y)).toBe(true);
     expect(Number.isFinite(r.w)).toBe(true);
     expect(Number.isFinite(r.h)).toBe(true);
+  });
+});
+
+describe('clippedVisibleViewBox (2026-12-13 bugfix: clip-wrapper-aware rect-zoom frame)', () => {
+  it('full clip (band covers the whole element) → equals visibleViewBox', () => {
+    const vb = { x: 0, y: 0, w: 100, h: 100 };
+    const r = clippedVisibleViewBox(vb, 400, 600, 0, 600);
+    const vis = visibleViewBox(vb, 400, 600);
+    expect(r.x).toBeCloseTo(vis.x);
+    expect(r.y).toBeCloseTo(vis.y);
+    expect(r.w).toBeCloseTo(vis.w);
+    expect(r.h).toBeCloseTo(vis.h);
+  });
+
+  it('partial clip (top band of a taller svg) → top-anchored sub-region', () => {
+    const vb = { x: 0, y: 0, w: 100, h: 100 };
+    // Element 400×600 → s = 4, visible {x: 0, y: −25, w: 100, h: 150};
+    // the top 150 px band → y from −25, height 150/4 = 37.5.
+    const r = clippedVisibleViewBox(vb, 400, 600, 0, 150);
+    expect(r.x).toBeCloseTo(0);
+    expect(r.y).toBeCloseTo(-25);
+    expect(r.w).toBeCloseTo(100);
+    expect(r.h).toBeCloseTo(37.5);
+  });
+
+  it('clip band offset into the element → y grows by clipTop/s', () => {
+    const vb = { x: 0, y: 0, w: 100, h: 100 };
+    // Band from px 100, 100 px tall (element 400×600, s = 4):
+    // y = −25 + 100/4 = 0, h = 100/4 = 25.
+    const r = clippedVisibleViewBox(vb, 400, 600, 100, 100);
+    expect(r.y).toBeCloseTo(0);
+    expect(r.h).toBeCloseTo(25);
+  });
+
+  it('band clamped to the element bounds (negative top / past the bottom)', () => {
+    const vb = { x: 0, y: 0, w: 100, h: 100 };
+    // top clamped to 0: band 0…150 → same as the partial-clip case.
+    const a = clippedVisibleViewBox(vb, 400, 600, -50, 200);
+    expect(a.y).toBeCloseTo(-25);
+    expect(a.h).toBeCloseTo(50);
+    // bottom clamped to eh: band 500…600 → y = −25 + 125 = 100, h = 25.
+    const b = clippedVisibleViewBox(vb, 400, 600, 500, 1000);
+    expect(b.y).toBeCloseTo(100);
+    expect(b.h).toBeCloseTo(25);
+  });
+
+  it('degenerate band (0 height) or degenerate element → visibleViewBox fallback (no NaN)', () => {
+    const vb = { x: 0, y: 0, w: 100, h: 100 };
+    const vis = visibleViewBox(vb, 400, 600);
+    const a = clippedVisibleViewBox(vb, 400, 600, 100, 0);
+    expect(a.y).toBeCloseTo(vis.y);
+    expect(a.h).toBeCloseTo(vis.h);
+    // 0×0 element → visibleViewBox falls back to `vb` unchanged.
+    const b = clippedVisibleViewBox(vb, 0, 0, 0, 0);
+    expect(b.x).toBe(vb.x);
+    expect(b.y).toBe(vb.y);
+    expect(b.w).toBe(vb.w);
+    expect(b.h).toBe(vb.h);
+    // Non-finite band values → finite, no NaN propagation.
+    const c = clippedVisibleViewBox(vb, 400, 600, NaN, Infinity);
+    for (const n of [c.x, c.y, c.w, c.h]) {
+      expect(Number.isFinite(n)).toBe(true);
+    }
   });
 });

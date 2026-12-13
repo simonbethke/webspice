@@ -4655,6 +4655,37 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     expect(plot.getAttribute('height')).toBe('360');
   });
 
+  it('height freeze measures BEFORE applying `flex: none` (2026-12-13 bugfix): the frozen height is the stretched height', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const panel = await openTranResultPanel(p);
+    const divider = panel.querySelector('[data-result-divider]')!;
+    const svg = panel.querySelector<SVGElement>('[data-result-schematic]')!;
+    fixSize(panel, 800, 600);
+    // Dynamic `clientHeight` stub = browser relayout-on-read semantics:
+    // the stretched height while `flex` is unset; applying `flex: none`
+    // drops the flex-stretch sizing → the next read returns the
+    // inflated intrinsic-aspect height (the old freeze order froze
+    // THAT height → the plan visibly enlarged on the first drag).
+    Object.defineProperty(svg, 'clientHeight', {
+      configurable: true,
+      get(): number {
+        const style = (svg as unknown as { style: CSSStyleDeclaration }).style;
+        return style.flex === 'none' ? 1196 : 714;
+      },
+    });
+    divider.dispatchEvent(pointerEvent('pointerdown', { clientY: 400 }));
+    divider.dispatchEvent(pointerEvent('pointermove', { clientY: 300 }));
+    const style = (svg as unknown as { style: CSSStyleDeclaration }).style;
+    expect(style.flex).toBe('none');
+    expect(style.height).toBe('714px');
+  });
+
   it('`.tran` result tab: rect-select zoom re-renders the plot with the zoomed section (2026-12-13)', async () => {
     await seedReferenceLibrary();
     simState.ast = TRAN_AST;

@@ -50,6 +50,7 @@ import {
   Point,
   ViewBox,
   clampK,
+  clippedVisibleViewBox,
   gridRect,
   panDelta,
   pinchStep,
@@ -484,8 +485,31 @@ export function attachResultPanZoom(
       // (letterbox); fitting the raw viewBox zoomed for the wrong
       // frame (wrong aspect / jumpy zoom level). jsdom (0×0 rect) →
       // `visibleViewBox` falls back to `v` unchanged.
+      // 2026-12-13 bugfix (clip-aware frame): a `.tran` panel clips the
+      // schematic in `.result-schematic-area`; after a divider drag the
+      // frozen svg can be TALLER than the wrapper — then the frame is
+      // the clipped visible band (wrapper ∩ svg rect), otherwise the
+      // rect world-center would land in the hidden lower part (the zoom
+      // targeted the wrong area). Unclipped → the plain visible viewBox
+      // (same center as the viewBox center, as before).
       const box = svg.getBoundingClientRect();
-      const vis = visibleViewBox(v, box.width, box.height);
+      const wrapper = svg.parentElement;
+      let vis: ViewBox;
+      if (
+        wrapper !== null &&
+        wrapper.classList.contains('result-schematic-area')
+      ) {
+        const wb = wrapper.getBoundingClientRect();
+        // Band = wrapper ∩ svg rect; `top` is the band's offset from
+        // the svg's top edge (relative), `height` its extent.
+        const bandTop = Math.max(wb.top, box.top);
+        const bandBottom = Math.min(wb.top + wb.height, box.top + box.height);
+        const top = bandTop - box.top;
+        const height = Math.max(0, bandBottom - bandTop);
+        vis = clippedVisibleViewBox(v, box.width, box.height, top, height);
+      } else {
+        vis = visibleViewBox(v, box.width, box.height);
+      }
       const worldW = Math.abs(pb.x - pa.x) / k;
       const worldH = Math.abs(pb.y - pa.y) / k;
       if (!(worldW > 0) || !(worldH > 0)) return;
@@ -493,13 +517,14 @@ export function attachResultPanZoom(
       // visible (contain fit).
       const k1 = clampK(Math.min(vis.w / worldW, vis.h / worldH));
       if (!Number.isFinite(k1) || !(k1 > 0)) return;
-      // Centered: the rect world-center maps onto the viewBox center —
-      // `t = vbCenter − k1·worldCenter`.
+      // Centered: the rect world-center maps onto the frame center —
+      // `t = frameCenter − k1·worldCenter` (unclipped: the visible
+      // viewBox center = the viewBox center, identical to before).
       const wcx = ((pa.x - tx) / k + (pb.x - tx) / k) / 2;
       const wcy = ((pa.y - ty) / k + (pb.y - ty) / k) / 2;
       k = k1;
-      tx = v.x + v.w / 2 - k1 * wcx;
-      ty = v.y + v.h / 2 - k1 * wcy;
+      tx = vis.x + vis.w / 2 - k1 * wcx;
+      ty = vis.y + vis.h / 2 - k1 * wcy;
       applyTransform();
       return;
     }

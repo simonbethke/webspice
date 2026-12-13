@@ -58,6 +58,15 @@ function wheelEvent(opts: {
 type CtmInverse = { a: number; b: number; c: number; d: number; e: number; f: number };
 type StubCtm = CtmInverse & { inverse: () => CtmInverse };
 
+/** Stub `getBoundingClientRect` (jsdom returns all-zero rects). */
+function stubRect(
+  el: Element,
+  rect: { top: number; left: number; width: number; height: number }
+): void {
+  (el as unknown as { getBoundingClientRect: () => unknown })
+    .getBoundingClientRect = () => rect;
+}
+
 /** CTM `S` (client pixels per viewBox unit) with a working `inverse()`. */
 function stubCtm(svg: SVGSVGElement, s: number): void {
   const ctm: StubCtm = {
@@ -338,6 +347,45 @@ describe('attachResultPanZoom (result-tab schematic pan/zoom)', () => {
     // t = (50, 50) − 2·(60, 35) = (−70, −20).
     expect(viewport.getAttribute('transform')).toBe(
       'translate(-70 -20) scale(2)'
+    );
+  });
+
+  it('rect release fits + centers the CLIPPED visible region when the svg sits in a shorter clip wrapper (2026-12-13 bugfix)', () => {
+    // The `.tran` panel structure: the frozen schematic svg can be
+    // taller than its clip wrapper `.result-schematic-area` — then the
+    // fit frame + centering target are the wrapper ∩ svg region (the
+    // old full-svg frame put the rect center into the hidden part).
+    const { svg, viewport } = setup();
+    const wrapper = document.createElement('div');
+    wrapper.classList.add('result-schematic-area');
+    document.body.appendChild(wrapper);
+    wrapper.appendChild(svg);
+    svg.setAttribute('viewBox', '0 0 100 100');
+    stubCtm(svg, 2);
+    // Frozen svg 400×600 px at top 100, wrapper clips the top 150 px
+    // (non-zero tops: the band height must come from the INTERSECTION,
+    // not from absolute bottom coordinates).
+    stubRect(svg, { top: 100, left: 0, width: 400, height: 600 });
+    stubRect(wrapper, { top: 100, left: 0, width: 400, height: 150 });
+    attachResultPanZoom(svg, viewport);
+    svg.dispatchEvent(
+      pointerEvent('pointerdown', { button: 1, clientX: 20, clientY: 20 })
+    );
+    svg.dispatchEvent(
+      pointerEvent('pointermove', { button: 1, clientX: 220, clientY: 120 })
+    );
+    svg.dispatchEvent(
+      pointerEvent('pointerup', { button: 1, clientX: 220, clientY: 120 })
+    );
+    // Element scale s = min(400/100, 600/100) = 4 → visible viewBox
+    // {x: 0, y: −25, w: 100, h: 150}; the clipped band (top 150 px)
+    // = {x: 0, y: −25, w: 100, h: 37.5}. Raw rect viewBox (10,10)–
+    // (110,60) → world 100×50 → k1 = min(100/100, 37.5/50) = 0.75
+    // (the unclipped fit would give min(100/100, 150/50) = 1). Rect
+    // world-center (60, 35) → clipped-region center (50, −6.25):
+    // t = (50, −6.25) − 0.75·(60, 35) = (5, −32.5).
+    expect(viewport.getAttribute('transform')).toBe(
+      'translate(5 -32.5) scale(0.75)'
     );
   });
 

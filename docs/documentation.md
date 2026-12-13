@@ -1047,8 +1047,18 @@ cancellation and no parallel runs in v1.
   visibleViewBox(vb, elementW, elementH)`, `k1 = min(vis.w/worldW,
   vis.h/worldH)`; previously the raw `viewBox`, which fit the wrong
   frame whenever the element aspect deviated from the viewBox) +
-  the rect world-center to the viewBox center, the overlay is
-  `[data-result-selection]`) — with the **same pure
+  the rect world-center to the viewBox center. **Clip-aware frame
+  (2026-12-13 bugfix, user report):** in a `.tran` panel the frozen
+  schematic svg can be taller than its clip wrapper
+  `.result-schematic-area` (after a divider drag) — then the frame
+  is the **clipped visible region** (`clippedVisibleViewBox(vb,
+  elementW, elementH, clipTop, clipHeight)` from the wrapper ∩ svg
+  rect, top-anchored) and the rect world-center goes to the middle
+  of that region instead of the middle of the hidden svg (otherwise
+  the zoom lands in the wrong area). Unclipped (`.op` panel or
+  divider not dragging the area below the svg) → the frame equals
+  the plain visible viewBox (center = viewBox center, as before).
+  The overlay is `[data-result-selection]`) — with the **same pure
   math** (`ws-canvas/viewport.ts`: `panDelta`/`zoomTarget`/`pinchStep`/
   `clampK`); the transform lives on the viewport `<g>`
   (`translate(t) scale(k)`), so labels/hit layers move with the plan.
@@ -1146,8 +1156,16 @@ cancellation and no parallel runs in v1.
    wrapper keeps filling the remaining space and simply clips the
    taller svg. Dragging up reveals empty space below the plan (no
    zoom-in). The initial framing stays as before (the freeze captures
-   the height the plan already renders at). The `.op` panel has no
-   divider. No i18n keys (no text).
+   the height the plan already renders at). **Freeze order (2026-12-13
+   bugfix, user report):** the current height is measured **before**
+   the freeze styles are applied — setting `flex: none` first drops
+   the flex-stretch sizing and the svg jumps to its intrinsic
+   aspect-ratio height (no CSS height pin → width × viewBox aspect,
+   e.g. 782 px wide → ~1198 px tall), so the subsequent `clientHeight`
+   read (which forces a relayout) would freeze that inflated height
+   and the plan would visibly enlarge on the first drag (the rect
+   zoom in that state targeted the wrong area, too). The `.op` panel
+   has no divider. No i18n keys (no text).
 - **Plot zoom/pan/units** (2026-12-13, user request: "the user should
    have every possibility to zoom into the graph"); gesture-model
    follow-up the same day — the `.tran` plot and the result schematic
@@ -1571,7 +1589,7 @@ web/
         ├── app-root/                   # Task 46: application root `<app-root>` (section "Behavior of `<app-root>`") — orchestrates ws-toolbar + ws-canvas + ws-dialog instances + status bar; engine (ensureWasm/simulateOpProgress, Task 50), state, i18n, splash/wizard
         │   ├── app-root.tsx           # <app-root> (renamed from <schematic-viewer>, Task 46): Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar via `<ws-toolbar>` (Task 44) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel; drawing area (SVG host, pan/zoom) via `<ws-canvas>` (Task 45); Task 52: tab bar (editable main tab + read-only result tabs) + `<ws-taskbar>` wiring (job submission, progress, result buttons) + error dialog (simulation dialog + plot pane removed)
         │   ├── app-root.css
-        │   ├── result-pan-zoom.ts     # Task 53 follow-up: pan/zoom gestures (drag/wheel/pinch) for the result-tab schematic SVG — same model + pure math as `<ws-canvas>` (`ws-canvas/viewport.ts`), 4 px click threshold; 2026-12-13: middle-drag rect zoom (raw rect, centered contain-fit release), Space-pan removed
+        │   ├── result-pan-zoom.ts     # Task 53 follow-up: pan/zoom gestures (drag/wheel/pinch) for the result-tab schematic SVG — same model + pure math as `<ws-canvas>` (`ws-canvas/viewport.ts`), 4 px click threshold; 2026-12-13: middle-drag rect zoom (raw rect, centered contain-fit release), Space-pan removed; 2026-12-13 bugfix: rect-zoom frame = clipped visible region (wrapper ∩ svg, `clippedVisibleViewBox`) when the svg is clipped by `.result-schematic-area`
         │   ├── plot-gestures.ts       # 2026-12-13: `.tran` plot gestures — left-drag pan + middle-drag rect zoom (raw rect, centered "cover" release, right-click cancel) + wheel zoom (uniform factor; plot region: zoom-out unbounded, y free; axis-region strips) + two-finger pinch (same uniform model) + double-click reset; Space-pan removed (attach/detach, mirrors `result-pan-zoom.ts`; pure math in `sim/plot.ts`; see "Plot in the result tab" → "Plot zoom/pan/units")
         │   ├── plot-gestures.spec.ts  # 2026-12-13: unit tests (raw-rect zoom + centered release, uniform-factor wheel with unbounded zoom-out, y-free plot region, right-click cancel, axis-region wheel, 4 px threshold, legend-entry guard, reset, detach)
         │   └── app-root.spec.ts       # spec tests: Start Experience: splash + wizard + no-file (Task 25, supersedes 23/20), menu + settings (Task 22), library window + merge + archive (Task 27), simulation menu + jobs/task bar/result tabs/errors (Task 52, replaces the Task 33 simulation-dialog tests); button queries match `button` and `ws-button` (Task 42); pan/zoom/pinch/plan-grid tests moved to `ws-canvas.spec.ts` (Task 45)
@@ -1590,7 +1608,7 @@ web/
         ├── ws-canvas/                 # Task 45: reusable canvas component (section "Canvas component (Task 45)")
         │   ├── ws-canvas.tsx          # <ws-canvas>: shadow-DOM SVG host + pan/zoom viewport + plan grid + middle-drag rect zoom (2026-12-13 follow-up, raw rect + centered contain-fit release, right-click cancel) — props ast/renderConfig/symbols (symbols = data channel, no @Watch), @Method() requestRender/zoomIn/zoomOut/resetView/fitView/getViewportElement, events canvas-zoom/canvas-pan-end
         │   ├── ws-canvas.css          # :host + svg/panning/rect-drag styles (moved from the viewer CSS)
-        │   ├── viewport.ts            # PURE: pan/zoom viewport math (Task 17, + pinchStep Task 21, + gridRect 2026-11-29, + visibleViewBox Task 30) — moved here from schematic-viewer/ (Task 45), unchanged
+        │   ├── viewport.ts            # PURE: pan/zoom viewport math (Task 17, + pinchStep Task 21, + gridRect 2026-11-29, + visibleViewBox Task 30, + clippedVisibleViewBox 2026-12-13 bugfix: clip-wrapper-aware rect-zoom frame) — moved here from schematic-viewer/ (Task 45)
         │   ├── viewport.spec.ts       # unit tests: pan delta, zoom anchor, fit (Task 17), pinchStep (Task 21), gridRect (user request 2026-11-29), visibleViewBox (Task 30)
         │   ├── ws-canvas.spec.ts      # unit tests: host rendering via `ast` prop, transform preserved on requestRender, zoom clamping, free pan, pinch, middle-drag rect zoom (raw rect, centered release, cancel), plan grid, events (Task 45)
         ├── ws-taskbar/                 # Task 52: task bar component (section "Asynchrone Simulations-Aufträge (Task 52)" → "Task bar")
@@ -2092,8 +2110,9 @@ SVG; only the host reference moves from viewer to canvas.
   - **Draggable divider** (Task 55) between the plot and the
     schematic resizes the plot section vertically (plot re-render with
     the new height); the divider drag **never rescales the plan**
-    (2026-12-13 user request — mechanism in "Read-only result
-    viewer" → "Draggable plot/schematic divider").
+    (2026-12-13 user request; 2026-12-13 bugfix: the height freeze
+    measures before it applies `flex: none` — mechanism + history in
+    "Read-only result viewer" → "Draggable plot/schematic divider").
   - **Plot zoom/pan/units** (2026-12-13, user request: "the user should
     have every possibility to zoom into the graph"; gesture-model
     follow-up the same day — plot and result schematic share **one
@@ -3901,6 +3920,29 @@ Publishing the build output `web/www/` via GitHub Pages
         Note: the screenshot could not be visually inspected (no image
         input); the transforms above were read from the DOM and
         recomputed independently.
+- `web/screenshots/divider-freeze-rectzoom-2026-12-13.jpeg` — bugfixes
+        2026-12-13 (divider freeze order + clip-aware rect-zoom), live
+        at `localhost:8080` with `rc-sine.asc` (V1 `SINE(0 5 100)` + R1
+        1k + C1 1µ, `.tran 0 10m`; library `sym.zip`, 60 symbols):
+        (1) **divider drag, no zoom jump** — baseline svg 784×716 px,
+        viewBox `134 79 216 331`, CTM 2.1571; the first `pointermove`
+        froze `style.height: 714px` (`flex: 0 0 auto`) — the **stretched**
+        height — and the CTM stayed 2.1511 (712/331, content height)
+        through the whole drag (+40/+100/+200 px, plot 400 → 604 px);
+        before the fix the same drag froze 1198 px (the inflated
+        intrinsic-aspect height) and the CTM jumped to 3.6133 (the
+        reported "Plan springt auf vergrößerte Zoomstufe"). (2)
+        **clip-aware rect-zoom** in the dragged state (svg 714 px in a
+        512 px clip wrapper): a middle-drag rect (120×100 px at the
+        visible-area top) released `scale(5.1057)` — the **clipped**
+        fit (`vis.h` 237.4 from the 512 px band; the unclipped fit
+        would give 6.515) — and the rect world-center landed at the
+        **visible-area center** (error 0.13 viewBox units ≈ the 2 px
+        svg border; the old full-svg frame would have been off by 46.8
+        units into the hidden lower part). Note: the screenshot could
+        not be visually inspected (no image input); all numbers above
+        were read from the DOM (CTM, `style.height`, transform, world
+        points) and recomputed independently.
 
 ### Limitations
 - `.asy`: no `SYMKEY`-/parameter binding (window slots are all
@@ -5237,6 +5279,18 @@ by Task 52, the button is gone):**
     viewBox center (the same rule as the plot/main-plan rect); a
     **degenerate drag** (one dimension 0) zooms nothing; a right-button
     press during the drag cancels it.
+   - **Clip-aware rect-zoom frame** (2026-12-13 bugfix, user report):
+     when the svg sits in a clip wrapper `.result-schematic-area`
+     (`.tran` panels) that is **shorter than the svg** (a divider drag
+     froze the svg taller than the wrapper), the fit frame + the
+     centering target are the **clipped visible region** —
+     `clippedVisibleViewBox(vb, elementW, elementH, clipTop,
+     clipHeight)` from the wrapper ∩ svg rect — so the rect world-center
+     lands in the middle of what is actually visible, not in the middle
+     of the hidden lower part (test: wrapper 400 px tall over a 600 px
+     svg, stubbed rects → the fit uses the clipped height and the
+     center is the clipped-region center). Unclipped (no wrapper, or
+     wrapper ≥ svg) → the frame equals the plain visible viewBox.
 - `app-root.spec.ts`:
   - `.tran` result panel: `[data-result-divider]` between plot and
     schematic (`role="separator"`); the schematic sits in the clip
@@ -5245,12 +5299,18 @@ by Task 52, the button is gone):**
   - Divider drag (pointerdown + pointermove with stubbed rects)
     resizes the plot: the plot `height` attribute changes to the new
     value (clamped ≥ 100 px and to the panel-height limit);
-    `pointerup` ends the drag. **No rescale (2026-12-13):** jsdom has
-    no layout, so the freeze (`clientHeight` 0 → no-op) cannot be
-    exercised — the spec asserts the **structure only** (wrapper
-    present, divider drag still resizes the plot); the visual
-    no-rescale behavior is GUI-verified (screenshot in the docs
-    evidence).
+    `pointerup` ends the drag.
+  - **Height freeze (2026-12-13 bugfix, user report):** the first
+    pointermove with a layout freezes the schematic height — and the
+    freeze **measures before it applies the styles**: a dynamic
+    `clientHeight` stub (stretched height while `flex` is unset, the
+    inflated intrinsic aspect height once `flex: none` is set — the
+    browser relayout-on-read semantics) proves the frozen `height`
+    style is the **stretched** height, not the inflated one (the old
+    order froze the inflated height → the plan visibly enlarged on
+    the first drag). jsdom alone has no layout (`clientHeight` 0 →
+    the freeze stays a no-op), so the visual no-rescale behavior is
+    additionally GUI-verified (screenshot in the docs evidence).
   - The `.tran` hit targets carry the `result-hit` class (hover
     highlight + `copy` cursor); the `.op` hit targets do not.
   - `.tran` hover (whole-net highlight, follow-up 2026-12-13):
@@ -5399,6 +5459,26 @@ by Task 52, the button is gone):**
   `[data-plot-units]`).
 
 ### Changelog
+- 2026-12-13 - Bugfixes (user report, 2 points): (1) **Divider drag
+   no longer enlarges the plan** — the height freeze in the divider
+   `pointermove` applied `flex: none` **before** measuring
+   `schematic.clientHeight`; that style change drops the flex-stretch
+   sizing and the svg jumps to its intrinsic aspect-ratio height (no
+   CSS height pin), so the freeze captured the inflated height and the
+   plan visibly zoomed in on the first drag. The freeze now measures
+   first (guarded `> 0`) and applies the styles after. (2) **Rect-zoom
+   targets the clipped visible region** — after such a freeze the svg
+   can be taller than its clip wrapper `.result-schematic-area`; the
+   release fit/centering used the full svg rect, so the rect
+   world-center could land in the hidden lower part (wrong area). New
+   pure `clippedVisibleViewBox(vb, ew, eh, clipTop, clipHeight)` in
+   `ws-canvas/viewport.ts`; the rect release fits + centers against
+   the wrapper ∩ svg rect (top-anchored; unclipped → identical to the
+   plain visible viewBox). Tests: `app-root.spec.ts` (dynamic
+   `clientHeight` stub — frozen height = stretched height),
+   `result-pan-zoom.spec.ts` (clip-aware fit/centering),
+   `viewport.spec.ts` (`clippedVisibleViewBox` unit tests). GUI
+   evidence: `divider-freeze-rectzoom-2026-12-13.jpeg`. Version 0.1.3.
 - 2026-12-13 - Deployment: 0.1.2 published on GitHub Pages (rebuild via
   `web/build.ps1` incl. `.nojekyll`, commit `87e0ad8`, subtree push
   `39ad836` to `gh-pages`); live acceptance evidence
