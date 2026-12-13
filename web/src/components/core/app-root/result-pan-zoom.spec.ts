@@ -54,6 +54,18 @@ function wheelEvent(opts: {
   });
 }
 
+/** Keyboard event for `dispatchEvent` (jsdom: `Event` + custom properties). */
+function keyEvent(
+  type: string,
+  opts: { key?: string; code?: string } = {}
+): Event {
+  return Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+    key: opts.key ?? ' ',
+    code: opts.code ?? 'Space',
+    repeat: false,
+  });
+}
+
 type CtmInverse = { a: number; b: number; c: number; d: number; e: number; f: number };
 type StubCtm = CtmInverse & { inverse: () => CtmInverse };
 
@@ -251,5 +263,57 @@ describe('attachResultPanZoom (result-tab schematic pan/zoom)', () => {
     const before = viewport.getAttribute('transform');
     svg.dispatchEvent(wheelEvent({ clientX: 100, clientY: 100, deltaY: -100 }));
     expect(viewport.getAttribute('transform')).toBe(before);
+  });
+
+  it('Space pan mode (Task 55): keydown adds `space-pan` (grab cursor) + prevents the page scroll, keyup removes it', () => {
+    const { svg, viewport } = setup();
+    stubCtm(svg, 2);
+    attachResultPanZoom(svg, viewport);
+    const down = keyEvent('keydown');
+    document.dispatchEvent(down);
+    expect(svg.classList.contains('space-pan')).toBe(true);
+    // Space would scroll the page — the handler cancels it.
+    expect(down.defaultPrevented).toBe(true);
+    document.dispatchEvent(keyEvent('keyup'));
+    expect(svg.classList.contains('space-pan')).toBe(false);
+  });
+
+  it('Space on an interactive element stays with the control (Task 55): no `space-pan`, no preventDefault', () => {
+    const { svg, viewport } = setup();
+    stubCtm(svg, 2);
+    attachResultPanZoom(svg, viewport);
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    const ev = keyEvent('keydown');
+    input.dispatchEvent(ev);
+    expect(svg.classList.contains('space-pan')).toBe(false);
+    expect(ev.defaultPrevented).toBe(false);
+  });
+
+  it('detach() removes the Space key listeners (Task 55)', () => {
+    const { svg, viewport } = setup();
+    stubCtm(svg, 2);
+    const detach = attachResultPanZoom(svg, viewport);
+    detach();
+    document.dispatchEvent(keyEvent('keydown'));
+    expect(svg.classList.contains('space-pan')).toBe(false);
+  });
+
+  it('the `panning` class (grab cursor) lands on the first ≥ 1 px move, not on pointerdown; a plain click never sets it (Task 55)', () => {
+    const { svg, viewport } = setup();
+    stubCtm(svg, 2);
+    attachResultPanZoom(svg, viewport);
+    svg.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100 }));
+    expect(svg.classList.contains('panning')).toBe(false);
+    // 0.5 px: below the cursor threshold → still no class.
+    svg.dispatchEvent(pointerEvent('pointermove', { clientX: 100.5, clientY: 100 }));
+    expect(svg.classList.contains('panning')).toBe(false);
+    // 1 px: the class lands (grab cursor); the pan itself still needs
+    // the 4 px threshold → no transform yet.
+    svg.dispatchEvent(pointerEvent('pointermove', { clientX: 101, clientY: 100 }));
+    expect(svg.classList.contains('panning')).toBe(true);
+    expect(viewport.getAttribute('transform')).toBeNull();
+    svg.dispatchEvent(pointerEvent('pointerup', { clientX: 101, clientY: 100 }));
+    expect(svg.classList.contains('panning')).toBe(false);
   });
 });

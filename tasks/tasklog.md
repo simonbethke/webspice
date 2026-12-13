@@ -19,6 +19,46 @@ Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Completed
 
+### 55 — Ergebnis-Tab: Hover-Highlight, Cursor-Regeln (inkl. Space-Pan), ziehbarer Plot/Schematic-Divider
+2026-12-13 00:59 — Drei User-Follow-ups (2026-12-13), nur Web, kein Rust,
+keine i18n-Keys: (1) **Hover-Highlight** — die klickbaren `.tran`-Hit-Targets
+(Litze + FLAG-Kreise) bekommen die Klasse `result-hit`; CSS `:hover` legt einen
+halbtransparenten weißen Overlay drüber (`stroke-opacity: 0.55` /
+`fill-opacity: 0.4`) — die Targets sitzen direkt auf der gezeichneten Litze.
+`.op`-Targets (Hover-Hinweise) bleiben unverändert. (2) **Cursor** —
+`.result-schematic` verliert das dauerhafte `grab` (jetzt `default`);
+`copy` über `.tran`-Hit-Targets; die `panning`-Klasse (→ `grab`) kommt erst
+bei der ersten ≥1-px-Bewegung (`DRAG_CURSOR_THRESHOLD_PX`, nicht mehr bei
+pointerdown — ein reiner Klick ändert den Cursor nie); **Space halten** fügt
+`space-pan` hinzu (→ `grab` auf der ganzen Skematik, schlägt `copy`) und der
+Netz-Toggle-Click-Handler ignoriert Klicks (Drag ist die einzige Wirkung).
+Document-level keydown/keyup in `attachResultPanZoom` (ignoriert
+interaktive Elemente input/textarea/select/button/a/contenteditable,
+`preventDefault` gegen Seite-Scrollen, entfernt bei detach). (3) **Ziehbarer
+Divider** — `[data-result-divider]` (`role="separator"`, `row-resize`,
+Pointer-Capture) zwischen Plot und Skematik im `.tran`-Panel; Ziehen rendert
+den Plot mit neuer Höhe neu (`renderPlot`-Höhen-Parameter existierte schon,
+jetzt via `plotHeight`); Clamps ≥100 px und Panelhöhe − 240 px
+(Schematic-`min-height`). `.op`-Panel ohne Divider.
+- **Tests**: `npm run test` grün — **577/577, 21 Suites** (+9 neue:
+  `result-pan-zoom.spec.ts` Space-Pan-Modus/`panning`-Timing/Detach,
+  `app-root.spec.ts` Divider-Reihenfolge/Drag/Clamps, `result-hit`-Klasse,
+  Space-Click-Suppression). `npm run build` grün.
+- **GUI-Evidenz** (DOM-verifiziert; Screenshots nicht visuell prüfbar —
+  kein Bild-Input): `task55-01-hover-brighten-2026-12-13.jpeg` (Pointer auf
+  Litze `out`: `:hover` true, `stroke: rgb(255,255,255)`/`stroke-opacity:
+  0.55`, Cursor `copy`), `task55-02-divider-resized-2026-12-13.jpeg`
+  (Drag: Plot `height` 400→300, viewBox `0 0 774 400`→`0 0 774 300`;
+  Order plot→divider→schematic, `role="separator"`; Clamps live: 100 min /
+  892 max; `pointerup` beendet), `task55-04-panning-2026-12-13.jpeg`
+  (Drag ≥1 px: `panning` + Cursor `grab`, Plan pannt; reiner Klick setzt
+  die Klasse nie). Space-Modus live verifiziert (keydown → `space-pan` +
+  `grab` auf Skematik und Targets, Klick toggelt keine Kurve, keyup entfernt)
+  — kein eigener Screenshot (unterscheidet sich von 02 nur per Cursor/
+  Klasse). Docs: „Read-only result viewer", „Plot in the result tab",
+  „Required test cases" → „From Task 55", „Evidence (GUI acceptance)"
+  (3 Einträge), Changelog.
+
 ### 54 — UI-Follow-ups: Ergebnis-Grid, Edit-Tab-Layout, Timer raus, Analyse-Typ, Toast, Wizard-/Splash-Footer, Build-Zeile
 2026-12-13 00:16 — Zehn User-Follow-ups auf Tasks 52/53, alle umgesetzt:
 (1) **Plan-Grid im Ergebnis-Tab**: `result-pan-zoom.ts` installiert

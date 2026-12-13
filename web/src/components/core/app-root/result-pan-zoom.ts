@@ -15,8 +15,16 @@
  *   stays a click on the hit targets (net wires / FLAG circles), so the
  *   `.tran` curve toggle and `.op` hover hints keep working. The pointer
  *   is captured only once the move crosses the threshold (late capture).
+ *   The `panning` class (→ `grab` cursor) lands on the **first ≥ 1 px
+ *   move**, not on pointerdown — a plain click never changes the cursor
+ *   (Task 55).
  * - **Wheel zoom** around the cursor (factor 1.25, `k` clamped 0.1…50).
  * - **Two-finger pinch**: distance ratio → `k`, midpoint shift → 1:1 pan.
+ * - **Space pan mode** (Task 55): holding Space adds the `space-pan`
+ *   class (→ `grab` cursor on the whole schematic); while it is held
+ *   the app root's click handlers ignore clicks — dragging is the only
+ *   effect. The key listeners live on `document` (removed on detach)
+ *   and ignore interactive elements (Space belongs to them).
  *
  * The snapshot carries the **plan grid** (Task 54 follow-up): the same
  * `<pattern>` (50×50 world units, 1-px `non-scaling-stroke` `#38220E`)
@@ -52,8 +60,22 @@ import {
  */
 const PAN_START_THRESHOLD_PX = 4;
 
+/**
+ * Task 55: the `grab` cursor (the `panning` class) appears from the
+ * first move of at least this many pixels — the pan itself still arms
+ * at the 4 px threshold, so a plain click never changes the cursor.
+ */
+const DRAG_CURSOR_THRESHOLD_PX = 1;
+
 /** Wheel zoom step factor (same as `<ws-canvas>`). */
 const ZOOM_STEP = 1.25;
+
+/**
+ * Task 55 (Space pan mode): elements Space belongs to — a keydown on
+ * them never arms the pan mode (the Space activates the control).
+ */
+const INTERACTIVE_SELECTOR =
+  'input, textarea, select, button, a, [contenteditable]';
 
 /**
  * Module counter for the grid `<pattern>` id (Task 54): several result
@@ -260,8 +282,9 @@ export function attachResultPanZoom(
     if (panning && pointers.size >= 2) return;
     if (pointers.has(ev.pointerId)) return;
     if (!panning) {
+      // Task 55: no `panning` class on pointerdown — the grab cursor
+      // appears only once the drag actually moved (≥ 1 px).
       panning = true;
-      svg.classList.add('panning');
       pinchState = null;
       lastClient = { x: ev.clientX, y: ev.clientY };
     }
@@ -281,6 +304,8 @@ export function attachResultPanZoom(
         panArmed.add(id);
         setPointerCaptureFinger(id);
       }
+      // A pinch is a drag — grab cursor from the start (Task 55).
+      svg.classList.add('panning');
       return;
     }
     // A single pointer does NOT capture yet — the pan (and capture)
@@ -315,6 +340,11 @@ export function attachResultPanZoom(
       const down = downClient.get(ev.pointerId);
       if (down === undefined) return;
       const moved = Math.hypot(ev.clientX - down.x, ev.clientY - down.y);
+      // Task 55: grab cursor from the first ≥ 1 px move (a plain click
+      // — press + release in place — never sets it).
+      if (moved >= DRAG_CURSOR_THRESHOLD_PX) {
+        svg.classList.add('panning');
+      }
       if (moved < PAN_START_THRESHOLD_PX) return;
       panArmed.add(ev.pointerId);
       setPointerCaptureFinger(ev.pointerId);
@@ -361,6 +391,27 @@ export function attachResultPanZoom(
   svg.addEventListener('pointercancel', onPointerUp);
   svg.addEventListener('wheel', onWheel);
 
+  // Task 55 (Space pan mode): while Space is held the svg carries
+  // `space-pan` (grab cursor) and the app root's click handlers ignore
+  // clicks — dragging is the only effect. Document-level listeners
+  // (the svg is not focusable); Space on an interactive element stays
+  // with that control (no preventDefault, no pan mode).
+  const isInteractive = (target: EventTarget | null): boolean =>
+    target instanceof Element && target.closest(INTERACTIVE_SELECTOR) !== null;
+  const isSpace = (ev: KeyboardEvent): boolean =>
+    ev.key === ' ' || ev.code === 'Space';
+  const onKeyDown = (ev: KeyboardEvent): void => {
+    if (!isSpace(ev) || ev.repeat || isInteractive(ev.target)) return;
+    ev.preventDefault();
+    svg.classList.add('space-pan');
+  };
+  const onKeyUp = (ev: KeyboardEvent): void => {
+    if (!isSpace(ev)) return;
+    svg.classList.remove('space-pan');
+  };
+  document.addEventListener('keydown', onKeyDown);
+  document.addEventListener('keyup', onKeyUp);
+
   // Task 54: the grid bounds depend on the element size (letterbox) —
   // re-compute on resize. `ResizeObserver` is absent in jsdom → guard.
   let resizeObserver: ResizeObserver | null = null;
@@ -377,6 +428,9 @@ export function attachResultPanZoom(
     svg.removeEventListener('pointerup', onPointerUp);
     svg.removeEventListener('pointercancel', onPointerUp);
     svg.removeEventListener('wheel', onWheel);
+    document.removeEventListener('keydown', onKeyDown);
+    document.removeEventListener('keyup', onKeyUp);
+    svg.classList.remove('space-pan');
     if (resizeObserver !== null) resizeObserver.disconnect();
   };
 }

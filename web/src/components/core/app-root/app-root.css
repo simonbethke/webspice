@@ -809,7 +809,10 @@ ws-dialog.sim-overlay {
 
 /* Schematic section of a result tab (frozen AST snapshot, read-only —
    pan/zoom via `attachResultPanZoom`). Same `box-sizing` fix as
-   `.result-plot`; `grab`/`grabbing` cursor like the main canvas. */
+   `.result-plot`. Task 55 (user request 2026-12-13): the cursor is
+   `default` (the former always-on `grab` is gone); `grab` appears only
+   during a drag (`.panning`, from the first ≥ 1 px move) and while
+   Space is held (`.space-pan` = pan mode, clicks do nothing but drag). */
 .result-schematic {
   display: block;
   width: 100%;
@@ -818,14 +821,63 @@ ws-dialog.sim-overlay {
   background: #141210;
   border: 1px solid #332E27;
   border-radius: 6px;
-  cursor: grab;
+  cursor: default;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
 
-.result-schematic.panning {
-  cursor: grabbing;
+.result-schematic.panning,
+.result-schematic.space-pan {
+  cursor: grab;
+}
+
+/* Task 55: clickable `.tran` hit targets — `copy` cursor + hover
+   brightening (a translucent white overlay on the transparent target,
+   which sits directly on the drawn wire). While Space is held the
+   whole schematic is pan mode → `grab` wins over `copy`. */
+.result-schematic .result-hit {
+  cursor: copy;
+}
+
+.result-schematic.space-pan .result-hit {
+  cursor: grab;
+}
+
+.result-schematic line.result-hit:hover {
+  stroke: #FFFFFF;
+  stroke-opacity: 0.55;
+}
+
+.result-schematic circle.result-hit:hover {
+  fill: #FFFFFF;
+  fill-opacity: 0.4;
+}
+
+/* Task 55: draggable divider between plot and schematic of a `.tran`
+   result tab (vertical resize; the plot re-renders with the new
+   height). */
+.result-divider {
+  flex: none;
+  height: 8px;
+  display: flex;
+  align-items: center;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.result-divider::after {
+  content: '';
+  flex: 1;
+  height: 2px;
+  border-radius: 1px;
+  background: #332E27;
+}
+
+.result-divider:hover::after {
+  background: #5A5145;
 }
 
 /* ---- Task 36: Export window (docs „Export (JSON-Bibliotheks-Archiv)") ---- */

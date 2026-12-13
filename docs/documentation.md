@@ -1055,6 +1055,32 @@ cancellation and no parallel runs in v1.
   `ResizeObserver` re-renders on width changes (absent in jsdom → the
   fallback render stays). The tab panel
   is built imperatively (the app root does not re-render).
+- **Hover highlight + cursor rules** (Task 55, user request
+  2026-12-13): in the `.tran` panel the clickable hit targets (wire
+  lines + FLAG circles, class `result-hit`) **brighten on hover** —
+  a translucent white overlay stroke/fill on the transparent target
+  (the target sits directly on the drawn wire; CSS `:hover`, no JS).
+  Cursor: the result schematic shows `default` (the former always-on
+  `grab` is gone); hovering a `.tran` hit target → `copy`; during a
+  drag the cursor becomes `grab` **only once the plan moved at least
+  1 px** (the `panning` class lands on the first ≥1 px move, not on
+  pointerdown — a plain click never changes the cursor); holding
+  **Space** switches the whole schematic to `grab` (class `space-pan`)
+  and turns clicks into pure drag input — the net-toggle click
+  handler ignores clicks while Space is held (`.op` hit targets keep
+  their look and the default cursor). Space keydown is ignored on
+  interactive elements (input/textarea/select/button/a/contenteditable);
+  the key listeners live on `document` while a result panel is
+  attached (removed on detach).
+- **Draggable plot/schematic divider** (Task 55, user request
+  2026-12-13): the `.tran` panel separates the plot and the schematic
+  with a draggable divider (`[data-result-divider]`,
+  `role="separator"`, cursor `row-resize`, pointer capture). Dragging
+  vertically resizes the plot section — the plot re-renders with the
+  new height (`renderPlot(..., width, height)`, the height parameter
+  already existed); clamped to ≥ 100 px and to the panel height minus
+  the schematic `min-height` (240 px) when the panel has a layout.
+  The `.op` panel has no divider. No i18n keys (no text).
 - **Error dialog** (`<ws-dialog>`, `[data-sim-error-dialog]`, title
   i18n `taskErrorTitle`, de „Simulations-Fehler" / en „Simulation
   error"): two contents — **run errors** (a job finished `error`): the
@@ -1943,6 +1969,14 @@ SVG; only the host reference moves from viewer to canvas.
   - The tab opens **empty** (plot section shows the hint text, i18n
     `plotHint`, de „Netz in der Skematik anklicken" / en „Click a net
     in the schematic").
+  - **Hover highlight + cursor** (Task 55): the clickable hit targets
+    brighten on hover and show the `copy` cursor; the schematic itself
+    uses `default` (details in "Read-only result viewer"). Holding
+    Space turns the schematic into pure drag input (`grab` cursor,
+    clicks ignored).
+  - **Draggable divider** (Task 55) between the plot and the
+    schematic resizes the plot section vertically (plot re-render with
+    the new height; see "Read-only result viewer").
   - Content: one SVG waveform plot built by the **pure** module
     `web/src/sim/plot.ts` (**unchanged** from Task 47; it receives only
     the **filtered** result — the selected waveforms, same `times`):
@@ -3332,6 +3366,32 @@ Publishing the build output `web/www/` via GitHub Pages
         (item 7). Library restored afterwards via the wizard Zip import
         (`demo-symbols.zip`, IDB `res`+`voltage` re-verified). Note: not
         visually verifiable (no image input), verification via DOM values.
+- `web/screenshots/task55-01-hover-brighten-2026-12-13.jpeg` — 2026-12-13
+        Task 55 (hover highlight, `.tran` result tab): pointer over the
+        wire `out` hit target (`line.result-hit`) → `matches(':hover')`
+        true, computed `stroke: rgb(255, 255, 255)` + `stroke-opacity:
+        0.55` (brightening overlay), computed cursor `copy`. Note: not
+        visually verifiable (no image input), verification via DOM values.
+- `web/screenshots/task55-02-divider-resized-2026-12-13.jpeg` — 2026-12-13
+        Task 55 (draggable divider): after a divider drag the plot
+        re-rendered with the new height (plot `height` 400 → 300, viewBox
+        `0 0 774 400` → `0 0 774 300`); DOM order plot → divider →
+        schematic (`role="separator"`). Clamping verified live: drag
+        beyond the bounds → height 100 (min) and 892 (panel height −
+        offsetTop − 240 schematic min-height); `pointerup` ends the drag
+        (further moves do nothing). Note: not visually verifiable (no
+        image input), verification via DOM values.
+- `web/screenshots/task55-04-panning-2026-12-13.jpeg` — 2026-12-13
+        Task 55 (cursor rules, captured mid-drag): after a ≥1 px move on
+        the result schematic the svg carries `panning` (computed cursor
+        `grab`) and the plan panned with the pointer; a plain click
+        (press + release in place) never sets the class. Space-held pan
+        mode verified live (keydown → `space-pan` + computed cursor
+        `grab` on schematic and hit targets, click does not toggle the
+        curve, keyup removes the class) — **no separate screenshot**:
+        the state differs from `task55-02` only by the cursor (not
+        captured in a screenshot) and the `space-pan` class. Note: not
+        visually verifiable (no image input), verification via DOM values.
 
 ### Limitations
 - `.asy`: no `SYMKEY`-/parameter binding (window slots are all
@@ -4643,7 +4703,51 @@ by Task 52, the button is gone):**
   - Result panel snapshot shows the plan grid (pattern + rect
     present inside the viewport `<g>`).
 
+**From Task 55 (result hover/cursor/divider, `result-pan-zoom.spec.ts` /
+`app-root.spec.ts`):**
+- `result-pan-zoom.spec.ts`:
+  - Space held (`keydown` on `document`) → the svg carries `space-pan`
+    (grab-cursor state); `keyup` removes it; Space on an interactive
+    element (input/button) is ignored; `detach()` removes the key
+    listeners.
+  - The `panning` class (grab cursor) lands on the first ≥1 px move
+    (not on pointerdown) and is removed on pointerup; a plain click
+    never sets it.
+- `app-root.spec.ts`:
+  - `.tran` result panel: `[data-result-divider]` between plot and
+    schematic (`role="separator"`); `.op` panel: none.
+  - Divider drag (pointerdown + pointermove with stubbed rects)
+    resizes the plot: the plot `height` attribute changes to the new
+    value (clamped ≥ 100 px and to the panel-height limit);
+    `pointerup` ends the drag.
+  - The `.tran` hit targets carry the `result-hit` class (hover
+    highlight + `copy` cursor); the `.op` hit targets do not.
+  - While Space is held (`space-pan` on the schematic) a click on a
+    hit target does **not** toggle the curve; without Space it does.
+
 ### Changelog
+- 2026-12-13 - Task 55 (result-tab follow-ups, user request: hover
+  effect on clickable nets + cursor rules + draggable divider): (1)
+  **Hover highlight** — the `.tran` hit targets (class `result-hit`)
+  brighten on CSS `:hover` (translucent white overlay stroke/fill on
+  the transparent targets); `.op` targets unchanged. (2) **Cursor** —
+  `.result-schematic` lost the always-on `grab` (now `default`);
+  `copy` over `.tran` hit targets; the `panning` class (→ `grab`)
+  lands on the first ≥1 px drag move instead of pointerdown; holding
+  **Space** adds `space-pan` (→ `grab` on the whole schematic) and
+  the net-toggle click handler ignores clicks (document-level
+  keydown/keyup, ignored on interactive elements, removed on detach).
+  (3) **Draggable divider** — `[data-result-divider]` (`role="separator"`,
+  `row-resize`, pointer capture) between plot and schematic of the
+  `.tran` panel; dragging re-renders the plot with the new height
+  (`renderPlot` height parameter, clamped ≥ 100 px and to the panel
+  height minus the schematic `min-height`). Web only, no Rust changes,
+  no i18n keys, no JSON/WASM contract. Tests: `result-pan-zoom.spec.ts`
+  (Space pan mode, ≥1 px `panning` timing), `app-root.spec.ts`
+  (divider presence/drag/clamping, `result-hit` class, Space click
+  suppression). Docs: "Read-only result viewer", "Plot in the result
+  tab", "Required test cases" → "From Task 55", "Evidence (GUI
+  acceptance)".
 - 2026-12-12 - Task 54 (UI-Follow-ups; User-Feedback auf Task 53,
   10 Punkte): (1) **Plan-Grid in Ergebnis-Tabs** — `result-pan-zoom.ts`
   installiert/pflegt dasselbe Grid wie `<ws-canvas>` (50×50-`<pattern>`,

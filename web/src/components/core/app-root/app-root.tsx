@@ -39,7 +39,7 @@ import {
 import { extractBlockSubckts } from '../../../sim/block-extract';
 import { formatOpReport } from '../../../sim/op-report';
 import { JobQueue, type JobRunner } from '../../../sim/job-queue';
-import { renderPlot, PLOT_WIDTH } from '../../../sim/plot';
+import { renderPlot, PLOT_HEIGHT, PLOT_WIDTH } from '../../../sim/plot';
 import {
   dataFlagTextAnchor,
   DataFlag,
@@ -1939,6 +1939,8 @@ export class AppRoot {
     // --- `.tran`: plot section on top (filtered by the selection) -----
     let plotSvg: SVGSVGElement | null = null;
     const selection: string[] = [];
+    // Task 55: the plot height (divider drag); the divider clamps it.
+    let plotHeight = PLOT_HEIGHT;
     const renderPlotForSelection = (): void => {
       if (plotSvg === null) return;
       const filtered: SimulationResult = {
@@ -1953,7 +1955,7 @@ export class AppRoot {
       // viewBox then matches the element's aspect ratio → no letterboxing.
       const measured = plotSvg.clientWidth;
       const width = Number.isFinite(measured) && measured > 0 ? measured : PLOT_WIDTH;
-      renderPlot(filtered, plotSvg, defaultConfig, this.tr('plotHint'), width);
+      renderPlot(filtered, plotSvg, defaultConfig, this.tr('plotHint'), width, plotHeight);
     };
     if (isTran) {
       plotSvg = document.createElementNS(ns, 'svg');
@@ -1973,7 +1975,58 @@ export class AppRoot {
         selection.splice(idx, 1);
         renderPlotForSelection();
       });
+      // Task 55 (user request 2026-12-13): draggable divider between
+      // plot and schematic — dragging re-renders the plot with the new
+      // height (the schematic takes the remaining space).
+      const MIN_PLOT_HEIGHT = 100;
+      // Mirrors the CSS `min-height` of `.result-schematic`.
+      const SCHEMATIC_MIN_HEIGHT = 240;
+      const divider = document.createElement('div');
+      divider.classList.add('result-divider');
+      divider.setAttribute('data-result-divider', '');
+      divider.setAttribute('role', 'separator');
+      divider.setAttribute('aria-orientation', 'horizontal');
+      let dividerDragging = false;
+      divider.addEventListener('pointerdown', (ev: Event): void => {
+        const pe = ev as PointerEvent;
+        if (pe.button !== 0) return;
+        dividerDragging = true;
+        if (typeof divider.setPointerCapture === 'function') {
+          try {
+            divider.setPointerCapture(pe.pointerId);
+          } catch (_err) {
+            // Capture refused → the drag still runs without capture.
+          }
+        }
+        ev.preventDefault();
+      });
+      divider.addEventListener('pointermove', (ev: Event): void => {
+        if (!dividerDragging) return;
+        const pe = ev as PointerEvent;
+        // Height = distance from the plot's top edge to the pointer;
+        // the plot's top edge stays put (the panel does not scroll
+        // mid-drag), so this is stable while the height grows.
+        const plotRect = plotSvg.getBoundingClientRect();
+        const panelRect = panel.getBoundingClientRect();
+        const offsetTop = plotRect.top - panelRect.top;
+        let height = Math.max(MIN_PLOT_HEIGHT, pe.clientY - plotRect.top);
+        // Clamp to the panel: the schematic keeps its min-height. Only
+        // with a layout (jsdom: clientHeight 0 → no upper clamp).
+        if (panel.clientHeight > 0) {
+          const max = panel.clientHeight - offsetTop - SCHEMATIC_MIN_HEIGHT;
+          height = Math.max(MIN_PLOT_HEIGHT, Math.min(height, max));
+        }
+        if (height === plotHeight) return;
+        plotHeight = height;
+        renderPlotForSelection();
+      });
+      const endDividerDrag = (): void => {
+        dividerDragging = false;
+      };
+      divider.addEventListener('pointerup', endDividerDrag);
+      divider.addEventListener('pointercancel', endDividerDrag);
       panel.append(plotSvg);
+      panel.append(divider);
       renderPlotForSelection();
       // Task 53 follow-up: re-render the plot when the panel width changes
       // (window resize, tab switch). `ResizeObserver` is absent in jsdom →
@@ -2009,7 +2062,10 @@ export class AppRoot {
 
     // Transparent hit targets (wire lines + FLAG circles), shared by
     // both result kinds; the net name rides along in `data-net`.
-    const buildHitTargets = (): SVGGElement => {
+    // `hoverable` (Task 55): the `.tran` targets carry the `result-hit`
+    // class → hover brightening + `copy` cursor (CSS); the `.op`
+    // targets (hover hints only) keep the default look.
+    const buildHitTargets = (hoverable: boolean): SVGGElement => {
       const hits = document.createElementNS(ns, 'g');
       hits.setAttribute('data-result-hits', '');
       for (const w of job.snapshot.wires) {
@@ -2023,6 +2079,7 @@ export class AppRoot {
         line.setAttribute('fill', 'none');
         line.setAttribute('pointer-events', 'stroke');
         line.setAttribute('data-net', nets.nameAt(w.x1, w.y1));
+        if (hoverable) line.classList.add('result-hit');
         hits.append(line);
       }
       for (const f of job.snapshot.flags) {
@@ -2033,6 +2090,7 @@ export class AppRoot {
         c.setAttribute('fill', 'transparent');
         c.setAttribute('pointer-events', 'all');
         c.setAttribute('data-net', nets.nameAt(f.x, f.y));
+        if (hoverable) c.classList.add('result-hit');
         hits.append(c);
       }
       return hits;
@@ -2041,8 +2099,11 @@ export class AppRoot {
     if (isTran) {
       // Net clicks toggle the `v(<net>)` curve in the plot (clicks
       // change only the display — the plan stays read-only).
-      const hits = buildHitTargets();
+      const hits = buildHitTargets(true);
       hits.addEventListener('click', (ev: Event): void => {
+        // Task 55: while Space is held the schematic is in pan mode —
+        // a click does nothing but drag (no curve toggle).
+        if (schematic.classList.contains('space-pan')) return;
         const target = ev.target as Element | null;
         const net = target?.getAttribute?.('data-net');
         if (net === null || net === undefined || net === '') return;
@@ -2112,7 +2173,7 @@ export class AppRoot {
       hint.classList.add('sim-hint');
       hint.hidden = true;
       hint.setAttribute('aria-hidden', 'true');
-      const hits = buildHitTargets();
+      const hits = buildHitTargets(false);
       hits.addEventListener('pointermove', (ev: Event): void => {
         // `pointermove` always carries coordinates; jsdom dispatches
         // MouseEvents.

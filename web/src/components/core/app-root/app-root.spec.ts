@@ -4550,6 +4550,134 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     expect(plot!.querySelector('[data-plot-empty]')).not.toBeNull();
   });
 
+  /* ---- Task 55: divider, hover class, Space click suppression ---- */
+
+  /** Open a finished `.tran` job's result tab and return the panel. */
+  async function openTranResultPanel(p: SpecPage): Promise<HTMLElement> {
+    await clickTaskResult(p, 'job-1');
+    return resultPanelOf(p, 'job-1');
+  }
+
+  it('`.tran` result tab: draggable divider between plot and schematic (Task 55)', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const panel = await openTranResultPanel(p);
+    const divider = panel.querySelector('[data-result-divider]');
+    expect(divider).not.toBeNull();
+    expect(divider!.getAttribute('role')).toBe('separator');
+    expect(divider!.getAttribute('aria-orientation')).toBe('horizontal');
+    // DOM order: plot → divider → schematic.
+    const order = Array.from(panel.children)
+      .filter(
+        (child) =>
+          child.hasAttribute('data-result-plot') ||
+          child.hasAttribute('data-result-divider') ||
+          child.hasAttribute('data-result-schematic')
+      )
+      .map((child) =>
+        child.hasAttribute('data-result-plot')
+          ? 'plot'
+          : child.hasAttribute('data-result-divider')
+            ? 'divider'
+            : 'schematic'
+      );
+    expect(order).toEqual(['plot', 'divider', 'schematic']);
+  });
+
+  it('`.op` result tab: no divider, hit targets carry no `result-hit` (Task 55)', async () => {
+    await seedReferenceLibrary();
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    await clickTaskResult(p, 'job-1');
+    const panel = resultPanelOf(p, 'job-1');
+    expect(panel.querySelector('[data-result-divider]')).toBeNull();
+    const hits = panel.querySelector('[data-result-hits]')!;
+    expect(hits.children.length).toBeGreaterThan(0);
+    expect(hits.querySelector('.result-hit')).toBeNull();
+  });
+
+  it('divider drag resizes the plot (Task 55): height attribute + re-render, clamped, pointerup ends', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const panel = await openTranResultPanel(p);
+    const plot = panel.querySelector<SVGSVGElement>('[data-result-plot]')!;
+    const divider = panel.querySelector('[data-result-divider]')!;
+    // jsdom has no layout: the panel keeps a fake size (upper clamp),
+    // the plot's top edge is 0 (jsdom rects are all zero).
+    fixSize(panel, 800, 600);
+    // Initial render: `PLOT_HEIGHT` (400).
+    expect(plot.getAttribute('height')).toBe('400');
+    divider.dispatchEvent(pointerEvent('pointerdown', { clientY: 400 }));
+    // Drag to 300 px (below the panel limit) → re-render with the new
+    // height.
+    divider.dispatchEvent(pointerEvent('pointermove', { clientY: 300 }));
+    expect(plot.getAttribute('height')).toBe('300');
+    // Below the minimum → clamped to 100 px.
+    divider.dispatchEvent(pointerEvent('pointermove', { clientY: 10 }));
+    expect(plot.getAttribute('height')).toBe('100');
+    // Above the panel limit (600 − 240 schematic min-height) → 360 px.
+    divider.dispatchEvent(pointerEvent('pointermove', { clientY: 500 }));
+    expect(plot.getAttribute('height')).toBe('360');
+    divider.dispatchEvent(pointerEvent('pointerup', { clientY: 360 }));
+    // After pointerup the drag ended — further moves do nothing.
+    divider.dispatchEvent(pointerEvent('pointermove', { clientY: 200 }));
+    expect(plot.getAttribute('height')).toBe('360');
+  });
+
+  it('`.tran` hit targets carry `result-hit` (hover highlight + copy cursor) (Task 55)', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const panel = await openTranResultPanel(p);
+    const hits = panel.querySelector('[data-result-hits]')!;
+    expect(hits.children.length).toBeGreaterThan(0);
+    for (const child of Array.from(hits.children)) {
+      expect(child.classList.contains('result-hit')).toBe(true);
+    }
+  });
+
+  it('Space held (`space-pan` on the schematic): a hit-target click does not toggle the curve (Task 55)', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const panel = await openTranResultPanel(p);
+    const plot = panel.querySelector<SVGSVGElement>('[data-result-plot]')!;
+    const schematic = panel.querySelector('[data-result-schematic]')!;
+    const clickNet = (): void => {
+      const target = panel.querySelector('[data-result-hits] [data-net="1"]');
+      if (target === null) throw new Error('hit target for net 1 not found');
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    };
+    // Space pan mode: the click does nothing (drag is the only effect).
+    schematic.classList.add('space-pan');
+    clickNet();
+    expect(plot.querySelector('[data-legend-entry]')).toBeNull();
+    // Without Space the same click toggles the curve again.
+    schematic.classList.remove('space-pan');
+    clickNet();
+    expect(plot.querySelectorAll('[data-legend-entry]')).toHaveLength(1);
+  });
+
   it('`.tran` progress: the first sample switches the bar to determinate (fill 50 % + `50 %` text, Task 54: no timer text); a run without samples stays indeterminate without percent', async () => {
     await seedReferenceLibrary();
     simState.ast = TRAN_AST;
