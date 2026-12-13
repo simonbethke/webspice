@@ -2940,6 +2940,16 @@ Publishing the build output `web/www/` via GitHub Pages
   status `… Parse: 267 ms … symbols: 0/2` — empty IDB on the github.io
   origin → placeholder symbols, expected). Note: not visually verifiable
   (no image input), verification via DOM/HTTP values.
+- `web/screenshots/gh-pages-live-012-2026-12-13.jpeg` — live acceptance
+   after the 0.1.2 publish (2026-12-13, subtree push `39ad836` on
+   https://simonbethke.github.io/webspice/): page loads (app-root
+   hydrated), `wasm/wasm_bg.wasm` 200, `.nojekyll` 200, new build chunk
+   `p-bf357210.entry.js` 200, `wasm/package.json` reports 0.1.2,
+   fixture `resistor-bridge.asc` loads and renders (status
+   `… Parse: 276 ms … wires: 2 … symbols: 1 …`, canvas svg viewBox fit to
+   content, 18 elements), footer `v0.1.2 · Build 2026-12-13 17:41`, no
+   console errors. Note: not visually verifiable (no image input),
+   verification via DOM/HTTP values.
 - `web/screenshots/task15-01-keine-bibliothek.png` — Task 15 (local
   symbol library, fresh browser profile/empty IDB): `jtk3.asc` without
   library → all 192 symbols as placeholder boxes, status line
@@ -5389,6 +5399,10 @@ by Task 52, the button is gone):**
   `[data-plot-units]`).
 
 ### Changelog
+- 2026-12-13 - Deployment: 0.1.2 published on GitHub Pages (rebuild via
+  `web/build.ps1` incl. `.nojekyll`, commit `87e0ad8`, subtree push
+  `39ad836` to `gh-pages`); live acceptance evidence
+  `gh-pages-live-012-2026-12-13.jpeg`.
 - 2026-12-13 - Bugfixes (user report, 2 points): (1) **Main-tab label
   updates on load** — after a successful `.asc` load the tab bar is
   rebuilt, so the main tab shows the file name immediately (previously
