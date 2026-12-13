@@ -329,10 +329,12 @@ what is described in this section applies.
   `unconnectedPinColor`; DATAFLAG schematic labels (see „Result Display
   on the Schematic") → `dataFlagColor`; stroke: `penThickness` (Bold = 2×).
    **Plot keys (Task 47)**: `plotColors` (array of waveform colors,
-   cycled per curve), `plotGridColor`, `plotAxisColor`,
-   `plotTextColor`, `plotFontSize` — consumed by the pure plot module
-   `web/src/sim/plot.ts` (plot in the read-only result tab, see
-   "Behavior of `<app-root>`" → "Plot in the result tab (Task 52)");
+    cycled per curve), `plotGridColor`, `plotAxisColor`,
+    `plotTextColor`, `plotFontSize`, `plotZeroLineDash` (dash pattern
+    of the horizontal 0 V line, default `"6 4"`; 2026-12-13) — consumed
+    by the pure plot module
+    `web/src/sim/plot.ts` (plot in the read-only result tab, see
+    "Behavior of `<app-root>`" → "Plot in the result tab (Task 52)");
    theme-consistent dark copper/amber
    (see "Theme (Task 26)" palette).
    **Default colors (as of 2026-11-29):** `wireColor`, `symbolColor`,
@@ -980,7 +982,12 @@ cancellation and no parallel runs in v1.
   `taskError` — and `Dauer: {time}` (i18n `taskDuration`) on finished
   jobs, plus a **result button** per finished/failed row (i18n
   `taskResult`) — the result buttons live **only in the rows** (Task 54:
-  the bar's result button is gone). Errors
+  the bar's result button is gone). The drop-up list never shows a
+  horizontal scrollbar (user follow-up 2026-12-13): `.taskbar-list`
+  has `overflow-x: hidden`, and an over-long analyzed directive is
+  truncated with an ellipsis (`.taskbar-analysis` is the shrinkable
+  item: `min-width: 0` + `text-overflow: ellipsis`; label/status/
+  duration/button stay `nowrap`). Errors
   show only the status „Fehler" in bar/list; the result button of a
   failed job opens the **error dialog**. Props: `jobs` (rows, newest
   first), `activeText`, `timerText` (duration slot; empty while running
@@ -1028,7 +1035,13 @@ cancellation and no parallel runs in v1.
   same gesture model as `<ws-canvas>` on the result SVG — free drag
   pan with the 4 px start threshold (a press without a move stays a
   click on the hit targets), wheel zoom around the cursor (factor
-  1.25, `k` clamped 0.1…50), 2-finger pinch — with the **same pure
+  1.25, `k` clamped 0.1…50), 2-finger pinch, **middle-button rect
+  zoom** (2026-12-13 user request: middle-click + drag spans a
+  selection rectangle — **raw rect** from the press corner to the
+  pointer, see „Plot zoom/pan/units" → "Rect-select zoom"; release
+  centers the rect: contain fit `k1 = min(vb.w/worldW, vb.h/worldH)` +
+  the rect world-center to the viewBox center, the overlay is
+  `[data-result-selection]`) — with the **same pure
   math** (`ws-canvas/viewport.ts`: `panDelta`/`zoomTarget`/`pinchStep`/
   `clampK`); the transform lives on the viewport `<g>`
   (`translate(t) scale(k)`), so labels/hit layers move with the plan.
@@ -1056,31 +1069,103 @@ cancellation and no parallel runs in v1.
   fallback render stays). The tab panel
   is built imperatively (the app root does not re-render).
 - **Hover highlight + cursor rules** (Task 55, user request
-  2026-12-13): in the `.tran` panel the clickable hit targets (wire
-  lines + FLAG circles, class `result-hit`) **brighten on hover** —
-  a translucent white overlay stroke/fill on the transparent target
-  (the target sits directly on the drawn wire; CSS `:hover`, no JS).
-  Cursor: the result schematic shows `default` (the former always-on
-  `grab` is gone); hovering a `.tran` hit target → `copy`; during a
-  drag the cursor becomes `grab` **only once the plan moved at least
-  1 px** (the `panning` class lands on the first ≥1 px move, not on
-  pointerdown — a plain click never changes the cursor); holding
-  **Space** switches the whole schematic to `grab` (class `space-pan`)
-  and turns clicks into pure drag input — the net-toggle click
-  handler ignores clicks while Space is held (`.op` hit targets keep
-  their look and the default cursor). Space keydown is ignored on
-  interactive elements (input/textarea/select/button/a/contenteditable);
-  the key listeners live on `document` while a result panel is
-  attached (removed on detach).
+  2026-12-13; whole-net + subtler in the same-day follow-up):
+  hovering **any target of a net highlights the whole net** (follow-up
+  user request: the single hovered wire segment used to brighten only,
+  and the white band looked too blocky). `pointerover`/`pointerout` on
+  the hit layer (`[data-result-hits]`, grouped by `data-net`) fill the
+  highlight layer `[data-result-net-highlight]` — inside the viewport
+  `<g>` (moves with the plan), below the hit targets, `pointer-events:
+  none`: one overlay per hit target of the net — wire segments as
+  **thin** bright lines (stroke `#FFFFFF`, `stroke-opacity: 0.5`,
+  `stroke-width: 3`, round caps), FLAG circles as faint discs (fill
+  `#FFFFFF`, `fill-opacity: 0.18`) — subtler than the former
+  single-segment CSS `:hover` white band (removed). The layer is
+  rebuilt on net change; moving between targets of the same net keeps
+  it (no rebuild), leaving the layer clears it. `.op` targets keep
+  their look (hover hints only). Cursor (2026-12-13 user request —
+  unified rules for plan and plot): idle the cursor is a plain arrow
+  (`default`) on both svgs; hovering a `.tran` hit target → `copy`;
+  during a **pan drag** the cursor is a **hand** (`grab`, the
+  `panning` class lands on the first ≥1 px move — a plain click never
+  changes the cursor); during a **rect-zoom drag** the cursor is a
+  **crosshair** (`.rect-drag` class, same ≥1 px timing); over the
+  split-pane divider → `row-resize`. **Space-pan is removed from
+  everywhere** (plot + schematic): no key listeners, no `space-pan`
+  class, no click suppression — clicks toggle nets/legend entries at
+  any time (`.op` hit targets keep their look and the default cursor).
+   **Main tab (same-day follow-up, user request):** `<ws-canvas>`
+   mirrors these rules — the canvas cursor is `default` when idle (the
+   former permanent `grab` is gone), `grab` **only during a drag** (the
+   `panning` class lands on the first ≥ 1 px move, not on pointerdown —
+   a plain click never changes the cursor; the former `grabbing` while
+   panning is gone); the second finger of a pinch adds the class
+   immediately (a pinch is unambiguous drag input). Pan still arms at
+   the 4 px threshold (Task 48) — only the cursor timing changed.
+   **Rect zoom (2026-12-13 follow-up):** the main canvas joins the
+   gesture model — middle-click + drag spans the raw rect (overlay
+   `[data-canvas-selection]`, `.rect-drag` crosshair from the first
+   ≥ 1 px move, right-click cancels); release contain-fits + centers
+   the rect (see "Canvas component (Task 45)" → Viewport).
 - **Draggable plot/schematic divider** (Task 55, user request
-  2026-12-13): the `.tran` panel separates the plot and the schematic
+  2026-12-13; same-day follow-up: single margin-like drag area +
+  working drag): the `.tran` panel separates the plot and the schematic
   with a draggable divider (`[data-result-divider]`,
   `role="separator"`, cursor `row-resize`, pointer capture). Dragging
   vertically resizes the plot section — the plot re-renders with the
   new height (`renderPlot(..., width, height)`, the height parameter
   already existed); clamped to ≥ 100 px and to the panel height minus
   the schematic `min-height` (240 px) when the panel has a layout.
-  The `.op` panel has no divider. No i18n keys (no text).
+  **Layout (follow-up):** the divider is a **single margin-like area**
+  — 8 px tall (consistent with the panel's 8 px padding, follow-up
+  2026-12-13: the panel padding is now `8px` on all sides — formerly
+  `8px 12px`), no visible line (the former 2 px `::after` line is
+  gone), and its negative vertical margins cancel the panel row gap so
+  plot → divider → schematic read as one plain 8 px margin. The drag
+  works because the flex layout is now deterministic: the plot is
+   `flex: none` (its `height` attribute **is** its rendered height — it
+   never shrinks; the former flex-shrink made the plot compress to fit
+   the panel, so dragging changed nothing visible), the schematic sits
+   in a **clip wrapper** `.result-schematic-area` (`flex: 1 1 0`,
+   `min-height: 240px`, `overflow: hidden`) that fills the remaining
+   height, and the panel scrolls (`overflow: auto`) when the minimums
+   no longer fit. **No rescale (2026-12-13 user request):** the plan
+   keeps the same scale at ANY divider position — dragging the divider
+   down never zooms the schematic out: the plan stays top-anchored and
+   its lower part is pushed out of the viewport (clipped by the
+   wrapper — no scrollable content growth). Mechanism: on the first
+   divider drag with a real layout (jsdom has none) the schematic
+   height freezes (inline `flex: none` + `height: <measured px>`); the
+   wrapper keeps filling the remaining space and simply clips the
+   taller svg. Dragging up reveals empty space below the plan (no
+   zoom-in). The initial framing stays as before (the freeze captures
+   the height the plan already renders at). The `.op` panel has no
+   divider. No i18n keys (no text).
+- **Plot zoom/pan/units** (2026-12-13, user request: "the user should
+   have every possibility to zoom into the graph"); gesture-model
+   follow-up the same day — the `.tran` plot and the result schematic
+   share one gesture model: **left-click + drag pans**, **middle-click
+   + drag zooms into a rectangle**, **mouse wheel / two-finger pinch
+   zooms**, right-click cancels a running drag, double-click resets
+   (plot); **Space-pan is removed from everywhere**. The rect zoom
+   draws the **raw rect** from the press corner to the pointer (all
+   four directions; a degenerate drag zooms nothing) and centers it on
+   release; the wheel uses **one uniform factor for both axes**
+   (plot region: zoom-out **unbounded** — the view may pass the data
+   range on both x sides, the background grid stops at the full data
+   range; exceptions: the y-axis-strip wheel zooms y freely, the
+   x-axis-strip wheel stays clamped to the full time width); the
+   axes follow the visible range
+   (ticks recomputed over it), clipped curve parts are drawn as
+   separate chunks (never connected across gaps), the time axis is
+   rebased to 0 and unit-scaled (the 4.995 s…5 s graph reads 0.0 ms …
+   5.0 ms), the y axis gets the same magnitude prefix (`mV` for a
+   ±5 mV band), the unit stands after **every** tick number (`4.8 V`,
+   `1.5 ms`; `V`/`A` from the curve names); a dashed horizontal
+   **0 V line** is drawn across the full plot width whenever 0 lies
+   in the visible y range — full rules in "Behavior of
+   `<app-root>`" → "Plot in the result tab"; wiring: `plot-gestures.ts`
+   (mirrors `result-pan-zoom.ts`).
 - **Error dialog** (`<ws-dialog>`, `[data-sim-error-dialog]`, title
   i18n `taskErrorTitle`, de „Simulations-Fehler" / en „Simulation
   error"): two contents — **run errors** (a job finished `error`): the
@@ -1454,8 +1539,8 @@ web/
     ├── sim/
     │   ├── netlist.ts                  # Task 33: PURE netlist generator (AST + symbols → SPICE netlist; rules see "Simulation (Task 33)" → "Netlist-Generator"; shared net machine `netsFromAst`/`emitComponentLines`; Task 47: `.tran` pass-through + `hasTranDirective()`)
     │   ├── netlist.spec.ts             # Task 33: unit tests (connectivity, net naming, SpiceLine/`?`, `.op` synthesis, error cases; Task 34: SpiceLine synthesis; Task 47: `.tran` pass-through, `hasTranDirective`)
-    │   ├── plot.ts                     # Task 47: PURE SVG waveform plot (SimulationResult → axes/grid/polylines/legend; render values from render-config.json; see "Behavior of `<app-root>`" → "Plot pane (Task 48)")
-    │   ├── plot.spec.ts                # Task 47: unit tests (nice ticks, degenerate ranges, polyline colors, legend, empty result)
+    │   ├── plot.ts                     # Task 47: PURE SVG waveform plot (SimulationResult → axes/grid/polylines/legend; 2026-12-13: + `PlotView` zoom, time rebase + `pickTimeUnit`, y-unit scaling (`pickValueUnit`, `yUnitScale`), visible-range ticks, polyline clipping, grid clipped to the full data range, `plotPixelToData`, unit suffixes on the tick texts; render values from render-config.json; see "Behavior of `<app-root>`" → "Plot in the result tab")
+    │   ├── plot.spec.ts                # Task 47: unit tests (nice ticks, degenerate ranges, polyline colors, legend, empty result; 2026-12-13: zoom view, rebase/units, y-unit scaling, pixel mapping, clipped chunks → one polyline per chunk, grid clip)
     │   ├── block-extract.ts            # Bugfix 2026-12-05: block symbol extraction (PURE; schematic → `.subckt` text; see "Hierarchy (Block Symbols)")
     │   ├── block-extract.spec.ts       # Bugfix 2026-12-05: unit tests (parsed AST injected; see "Required test cases")
     │   ├── job-queue.ts                # Task 52: FIFO job queue (PURE; `JobQueue` with injected `run` + `onChange`/`onJobProgress`; serial execution, RAM-only; see "Asynchrone Simulations-Aufträge (Task 52)")
@@ -1479,7 +1564,9 @@ web/
         ├── app-root/                   # Task 46: application root `<app-root>` (section "Behavior of `<app-root>`") — orchestrates ws-toolbar + ws-canvas + ws-dialog instances + status bar; engine (ensureWasm/simulateOpProgress, Task 50), state, i18n, splash/wizard
         │   ├── app-root.tsx           # <app-root> (renamed from <schematic-viewer>, Task 46): Start Experience: splash (hero strip, Task 25) + setup wizard (directory/zip) + no-file notice (supersedes Task 23/20) + menu bar via `<ws-toolbar>` (Task 44) + settings window (library, Task 22) + library window (Task 27), DropZone, status, error panel; drawing area (SVG host, pan/zoom) via `<ws-canvas>` (Task 45); Task 52: tab bar (editable main tab + read-only result tabs) + `<ws-taskbar>` wiring (job submission, progress, result buttons) + error dialog (simulation dialog + plot pane removed)
         │   ├── app-root.css
-        │   ├── result-pan-zoom.ts     # Task 53 follow-up: pan/zoom gestures (drag/wheel/pinch) for the result-tab schematic SVG — same model + pure math as `<ws-canvas>` (`ws-canvas/viewport.ts`), 4 px click threshold
+        │   ├── result-pan-zoom.ts     # Task 53 follow-up: pan/zoom gestures (drag/wheel/pinch) for the result-tab schematic SVG — same model + pure math as `<ws-canvas>` (`ws-canvas/viewport.ts`), 4 px click threshold; 2026-12-13: middle-drag rect zoom (raw rect, centered contain-fit release), Space-pan removed
+        │   ├── plot-gestures.ts       # 2026-12-13: `.tran` plot gestures — left-drag pan + middle-drag rect zoom (raw rect, centered "cover" release, right-click cancel) + wheel zoom (uniform factor; plot region: zoom-out unbounded, y free; axis-region strips) + two-finger pinch (same uniform model) + double-click reset; Space-pan removed (attach/detach, mirrors `result-pan-zoom.ts`; pure math in `sim/plot.ts`; see "Plot in the result tab" → "Plot zoom/pan/units")
+        │   ├── plot-gestures.spec.ts  # 2026-12-13: unit tests (raw-rect zoom + centered release, uniform-factor wheel with unbounded zoom-out, y-free plot region, right-click cancel, axis-region wheel, 4 px threshold, legend-entry guard, reset, detach)
         │   └── app-root.spec.ts       # spec tests: Start Experience: splash + wizard + no-file (Task 25, supersedes 23/20), menu + settings (Task 22), library window + merge + archive (Task 27), simulation menu + jobs/task bar/result tabs/errors (Task 52, replaces the Task 33 simulation-dialog tests); button queries match `button` and `ws-button` (Task 42); pan/zoom/pinch/plan-grid tests moved to `ws-canvas.spec.ts` (Task 45)
         ├── ws-button/                  # Task 42: reusable button component (section "Button component (Task 42)")
         │   ├── ws-button.tsx          # <ws-button>: shadow-DOM button — variants primary/secondary, label via slot, props disabled/buttonTitle/type, focusButton() forwarding, programmatic-click guard while disabled
@@ -1494,11 +1581,11 @@ web/
         │   ├── ws-toolbar.css         # menu bar styles (moved from the viewer CSS)
         │   └── ws-toolbar.spec.ts     # unit tests (open/toggle, outside click, Escape gate, menu-action payload, separator, disabled item)
         ├── ws-canvas/                 # Task 45: reusable canvas component (section "Canvas component (Task 45)")
-        │   ├── ws-canvas.tsx          # <ws-canvas>: shadow-DOM SVG host + pan/zoom viewport + plan grid — props ast/renderConfig/symbols (symbols = data channel, no @Watch), @Method() requestRender/zoomIn/zoomOut/resetView/fitView/getViewportElement, events canvas-zoom/canvas-pan-end
-        │   ├── ws-canvas.css          # :host + svg/panning styles (moved from the viewer CSS)
+        │   ├── ws-canvas.tsx          # <ws-canvas>: shadow-DOM SVG host + pan/zoom viewport + plan grid + middle-drag rect zoom (2026-12-13 follow-up, raw rect + centered contain-fit release, right-click cancel) — props ast/renderConfig/symbols (symbols = data channel, no @Watch), @Method() requestRender/zoomIn/zoomOut/resetView/fitView/getViewportElement, events canvas-zoom/canvas-pan-end
+        │   ├── ws-canvas.css          # :host + svg/panning/rect-drag styles (moved from the viewer CSS)
         │   ├── viewport.ts            # PURE: pan/zoom viewport math (Task 17, + pinchStep Task 21, + gridRect 2026-11-29, + visibleViewBox Task 30) — moved here from schematic-viewer/ (Task 45), unchanged
         │   ├── viewport.spec.ts       # unit tests: pan delta, zoom anchor, fit (Task 17), pinchStep (Task 21), gridRect (user request 2026-11-29), visibleViewBox (Task 30)
-        │   ├── ws-canvas.spec.ts      # unit tests: host rendering via `ast` prop, transform preserved on requestRender, zoom clamping, free pan, pinch, plan grid, events (Task 45)
+        │   ├── ws-canvas.spec.ts      # unit tests: host rendering via `ast` prop, transform preserved on requestRender, zoom clamping, free pan, pinch, middle-drag rect zoom (raw rect, centered release, cancel), plan grid, events (Task 45)
         ├── ws-taskbar/                 # Task 52: task bar component (section "Asynchrone Simulations-Aufträge (Task 52)" → "Task bar")
         │   ├── ws-taskbar.tsx         # <ws-taskbar>: shadow-DOM task bar (docked in the status bar, left half — Task 53 follow-up) — props jobs/activeText/timerText/progress/pctText, event taskbar-action ({jobId, action}); drop-up job list (icon toggle, overlay above the bar; label + analysis text), progress bar (indeterminate/determinate + percent), result buttons in the rows only (Task 54)
         │   ├── ws-taskbar.css         # task bar + list styles (in-flow host, list = absolute overlay above the bar)
@@ -1721,14 +1808,26 @@ SVG; only the host reference moves from viewer to canvas.
   viewer appends its sim layers after `await requestRender()` via
   `getViewportElement()` (rendering empties the host, so the layers are
   rebuilt after every render — existing viewer behavior).
-- **Viewport (moved from the viewer, behavior unchanged)**: free-drag pan
-  with the primary button (cursor `grab`→`grabbing`, 1:1 at every zoom
-  factor), wheel zoom around the cursor, 2-finger pinch (Task 21 rules:
-  distance ratio → `k`, midpoint anchor + pan, 3+ pointers ignored,
-  seamless 2→1 handoff), `k` clamped to 0.1…50, `transform:
-  translate(…) scale(k)` on `<g class="viewport">`. The pure math stays in
-  `viewport.ts` (moved to `ws-canvas/`, unchanged) — the component only
-  wires DOM events to it.
+- **Viewport** (moved from the viewer; **rect zoom added 2026-12-13**):
+  free-drag pan with the primary button (cursor rules: "Behavior of
+  `<app-root>`" → "Hover highlight + cursor rules" — `grab` only during a
+  drag, 1:1 at every zoom factor), wheel zoom around the cursor, 2-finger
+  pinch (Task 21 rules: distance ratio → `k`, midpoint anchor + pan, 3+
+  pointers ignored, seamless 2→1 handoff), `k` clamped to 0.1…50,
+  `transform: translate(…) scale(k)` on `<g class="viewport">`. The pure
+  math stays in `viewport.ts` (moved to `ws-canvas/`, unchanged) — the
+  component only wires DOM events to it. **Middle-button rect zoom**
+  (2026-12-13 follow-up; the main plan joins the gesture model):
+  middle-click + drag spans the **raw rect** (press corner → pointer,
+  overlay `[data-canvas-selection]`, `.rect-drag` crosshair from the
+  first ≥ 1 px move, 4 px arm threshold, late capture — a plain click
+  stays a click on a net; right-click during the drag cancels it); on
+  release the rect **centers**: `k1 = clampK(min(vb.w/worldW,
+  vb.h/worldH))`, the rect world-center moves to the viewBox center
+  (`t = vbCenter − k1·worldCenter`) — a small drawn square ends up
+  completely visible. `setViewport` applies the transform and fires
+  `canvas-zoom`; the fit basis is the configured viewBox
+  (`parseViewBox()`, same as `fitView()`).
 - **Public methods** — all `@Method() async` (Stencil only proxies
   *decorated* members onto the host element, in the lazy build and in the
   spec-test env alike; plain class methods would be invisible to consumers
@@ -1757,10 +1856,13 @@ SVG; only the host reference moves from viewer to canvas.
   `componentWillUnmount`) recomputes the bounds — no re-render.
 - **Styles**: `ws-canvas.css` — `:host { display: block; width: 100%;
   height: 100% }` (the host is the filling child of the viewer's `.canvas`
-  div) + the `svg`/`svg.panning` rules moved from `app-root.css`
-  (values unchanged: `display:block`, 100 %×100 %, `touch-action:none`,
-  `cursor:grab`, `user-select:none`; `svg.panning { cursor:grabbing }`).
-  The viewer's remaining SVG (the library preview) keeps the declarations
+  div) + the `svg` rules moved from `app-root.css` (`display:block`,
+  100 %×100 %, `touch-action:none`, `user-select:none`; cursor:
+  `default` when idle, `svg.panning { cursor:grab }` only during a drag —
+  cursor rules, "Behavior of `<app-root>`" → "Hover highlight + cursor
+  rules") + `svg.rect-drag { cursor:crosshair }` (2026-12-13 follow-up,
+  the rect-zoom drag cursor). The viewer's remaining SVG (the library
+  preview) keeps the declarations
   the former generic `svg` rule provided, now scoped to `.library-preview`
   (values unchanged). The `.canvas` wrapper (drop target, no-file
   watermark, sim hint) stays in the viewer; `<ws-canvas>` fills it.
@@ -1969,34 +2071,212 @@ SVG; only the host reference moves from viewer to canvas.
   - The tab opens **empty** (plot section shows the hint text, i18n
     `plotHint`, de „Netz in der Skematik anklicken" / en „Click a net
     in the schematic").
-  - **Hover highlight + cursor** (Task 55): the clickable hit targets
-    brighten on hover and show the `copy` cursor; the schematic itself
-    uses `default` (details in "Read-only result viewer"). Holding
-    Space turns the schematic into pure drag input (`grab` cursor,
-    clicks ignored).
+  - **Hover highlight + cursor** (Task 55 + same-day follow-up):
+    hovering any target of a net highlights **the whole net** (thin
+    bright overlay layer — see "Read-only result viewer" → "Hover
+    highlight + cursor rules") and shows the `copy` cursor; the
+    schematic itself uses `default`.
   - **Draggable divider** (Task 55) between the plot and the
     schematic resizes the plot section vertically (plot re-render with
-    the new height; see "Read-only result viewer").
+    the new height); the divider drag **never rescales the plan**
+    (2026-12-13 user request — mechanism in "Read-only result
+    viewer" → "Draggable plot/schematic divider").
+  - **Plot zoom/pan/units** (2026-12-13, user request: "the user should
+    have every possibility to zoom into the graph"; gesture-model
+    follow-up the same day — plot and result schematic share **one
+    gesture model**):
+    - **Gesture model** (unified for plot + result schematic; the main
+      editable plan joined with the 2026-12-13 follow-up —
+      "Canvas component (Task 45)" → Viewport): **left-click +
+      drag pans**, **middle-click + drag zooms into a rectangle**,
+      **mouse wheel / two-finger pinch zooms**, right-click cancels a
+      running drag, double-click resets (plot). **Space-pan is removed
+      from everywhere** (no key listeners, no `space-pan` class, no
+      click suppression).
+    - **Pan** (left-click + drag): moves the visible section 1:1 with
+      the pointer (both axes — the **content follows the pointer**:
+      dragging right lowers `xMin`, dragging **down raises**
+      `yMin`/`yMax`, screen y being inverted against the data y).
+      Panning is **unbounded** (double-click resets). The gesture arms
+      after a 4 px move (a plain click stays a click on the legend
+      entry); the `panning` class (`grab` cursor) lands on the first
+      ≥ 1 px move.
+    - **Rect-select zoom** (**middle-click + drag**, 2026-12-13
+      gesture-model follow-up — it replaces the left-button rect and
+      the middle-button pan; **new raw-rect rule**, 2026-12-13 user
+      follow-up): middle-click + drag spans a rectangle (overlay
+      `[data-plot-selection]`, dashed; `preventDefault` on pointerdown
+      suppresses the browser auto-scroll; a drag starting on a legend
+      entry still counts — the middle button is not a legend action).
+      The rectangle rule (2026-12-13 follow-up, replaces the former
+      "viewport aspect + never shrunk" rule):
+      - the overlay always shows the **raw rect from the press corner
+        to the pointer** (no aspect lock, no dimension clamping — all
+        four drag directions),
+      - a **degenerate drag** (one dimension 0, e. g. a purely
+        horizontal drag) draws no overlay → the release zooms
+        **nothing** (like a click),
+      - on release the rect's **center goes to the view center**: the
+        plot takes the rect's data range as the new view (the rect
+        fills the plot — literal "cover", automatically centered;
+        the uniform-k views of schematic/main plan contain-fit +
+        center instead, see their sections), **safety-clamped to the
+        full data range** (the press point may lie in an axis margin →
+        extrapolated coordinates outside the data).
+      The gesture arms after a 4 px move; the `rect-drag` class
+      (`crosshair` cursor) runs from the first ≥ 1 px move until
+      release/cancel.
+    - **Right-click cancels** (2026-12-13 follow-up): a right-button
+      press (`button: 2`) **during a running drag cancels it** — the
+      selection overlay is removed and the release zooms nothing (a
+      running pan drag ends without further view updates).
+    - **Mouse-wheel zoom** (2026-12-13 follow-up; **uniform factor**,
+      2026-12-13 user follow-up): scrolling over the plot zooms
+      **centered on the cursor** with **one uniform factor for both
+      axes** — the aspect ratio of the zoom factor never changes via
+      the wheel (up = zoom in, down = zoom out, continuous factor per
+      normalized delta — pixel/line/page modes, per-event delta
+      capped). The listener is `passive: false` + `preventDefault`
+      (the page must not scroll); the wheel is ignored while a drag is
+      running. A degenerate result (span at or below a relative
+      epsilon, `MIN_VIEW_RELATIVE_SPAN`) is refused, so the view never
+      collapses.
+      - **Zoom-out unbounded, plot region** (2026-12-13 follow-up —
+        replaces the x-side room limit): zoom-in and zoom-out apply
+        the uniform factor **as-is** — the view may pass the full
+        data range on both x sides (the background grid stops at the
+        data boundary and marks where the plot ends; see "Content"
+        below). The former `limitZoomOut` (`f_max` formula, no-op at
+        the wall) is removed. **y is never clamped in the plot
+        region** — vertical zooming may pass the curve's max ranges
+        (explicit user request).
+      - **Axis-region zoom** (2026-12-13 follow-up): the cursor over
+        the **y-axis strip** (left margin — where the y tick labels
+        are, `x < margins.left`) scales **only y** (x untouched); over
+        the **x-axis strip** (bottom margin — where the x tick labels
+        are, `y > height − margins.bottom`) **only x**; anywhere else
+        (plot rect, top/right margins) both axes. The bottom-left
+        corner belongs to the y-axis strip (checked first). The anchor
+        is the cursor data point (extrapolated outside the plot rect),
+        so the zoomed axis keeps the cursor fixed.
+      - **Per-region zoom-out limits**: the y-axis-strip wheel zooms
+        y **freely** — out beyond the data range included (explicit
+        user exception, 2026-12-13); the x-axis-strip wheel stays
+        **clamped to the full time width** (the original rule); the
+        plot-region wheel zooms **unbounded** on both axes (uniform
+        factor; the grid clip marks the data boundary).
+    - **Two-finger pinch** (2026-12-13 gesture-model follow-up, new
+      in the plot; **uniform model**, 2026-12-13 user follow-up): the
+      **same two-pointer model as `result-pan-zoom.ts`** — the pointer
+      map tracks all active pointers, the second pointer starts the
+      pinch (both captured immediately), the distance ratio
+      (`zoomFactor = 1/r`) scales **both axes with the same factor**
+      (fingers apart = zoom in) anchored at the pinch midpoint, and
+      the midpoint shift pans 1:1. Implemented **locally in
+      `plot-gestures.ts`** (the plot zooms a data-coordinate view, not
+      an SVG `k/tx/ty` transform — the `viewport.ts` pure functions do
+      not apply; the math is duplicated, not shared). The pinch zoom
+      follows the **same unbounded uniform rule** as the plot-region
+      wheel (the factor applies as-is on both axes, anchor = the
+      previous-midpoint data point; no edge-clamp slide).
+      A third pointer is ignored; lifting one finger ends the pinch
+      (the remaining one becomes a pan).
+    - **Double-click** resets to the full data range.
+    - **0 V line** (2026-12-13 user request): a **horizontal, dashed**
+      line at `y = 0` across the **full plot width**, drawn in the
+      **background** (after the grid lines, below axes/curves/labels —
+      element `[data-plot-zero-line]`). It is drawn **whenever 0 lies
+      in the visible y range** (`yMin ≤ 0 ≤ yMax`) — independent of
+      tick snapping and of the edge case `yMax === 0` (the line then
+      sits exactly on the plot top edge and stays visible). Colors:
+      `plotGridColor`; dash pattern: render-config key
+      `plotZeroLineDash` (default `"6 4"`).
+    - **Axes follow the visible range**: ticks are recomputed over the
+      visible range on every render — the labels move with the
+      section, and higher zoom levels add new ticks in the gaps;
+      curve parts outside the visible range are clipped (polyline
+      clipping in data coordinates). **Clipped curves never connect
+      across gaps** (2026-12-13 bugfix: the visible pieces used to be
+      concatenated into one polyline, so a straight line was drawn
+      through the clipped region whenever both sides of a gap were
+      visible): the visible parts form **separate chunks** — each
+      chunk is one contiguous polyline drawn as its own `<polyline>`,
+      so the curve simply stops at the plot boundary.
+    - **Axis units + time rebase**: the time stamps are **rebased to 0**
+      at the first `times` entry (a run from 4.995 s to 5 s reads
+      0.0 ms … 5.0 ms) and scaled to the unit matching the **visible**
+      time span (`pickTimeUnit`: `s`/`ms`/`µs`/`ns`/`ps`, powers of
+      1000). The unit stands after **every tick number** (2026-12-13
+      follow-up — the standalone axis labels are gone): x tick texts
+      read e. g. `1.5 ms`, y tick texts e. g. `4.8 V`; there is **no**
+      separate `[data-plot-units]` label anymore. The y unit is `V`
+      when all curves are voltage (`v(...)`), `A` when all are current
+      (`i(...)`), and none (plain numbers) when mixed; the x unit
+      follows the visible span (changes with zoom level). The model
+      tick labels (`PlotTick.label`, `formatOpNumber`) stay plain
+      numbers — the unit is appended at render time.
+      - **y-unit scaling** (2026-12-13 follow-up): the y unit gets a
+        **magnitude prefix** like the x unit — `pickValueUnit(base,
+        magnitude)` walks the powers-of-1000 ladder (`V`/`mV`/`µV`/
+        `nV`/`pV`, `A`/`mA`/`µA`/`nA`/`pA`; magnitude = the largest
+        absolute value of the **visible** y range, same 1e-9 tolerance
+        as `pickTimeUnit`; non-finite/≤ 0 → no scaling). The model
+        carries `yUnitScale` (1/1e3/1e6/1e9/1e12, same semantics as
+        `TimeUnit.scale`) and the **prefixed**
+        `yUnitLabel` (`mV`, `mA`, …); y tick **positions stay raw**
+        (waveform units), only the tick **numbers** are scaled at
+        render time (`formatOpNumber(tick.value × yUnitScale)`) —
+        a ±5 mV band reads `−5 mV … 5 mV` instead of `0.005 V …
+        0.005 V`. Mixed curves keep the unscaled plain numbers (no
+        unit, scale 1). `niceTicks` snaps a tick within the step's
+        float noise of zero to exactly `0` (the accumulated
+        `v += step` would otherwise render it as exponential noise,
+        e. g. `-2.77556e-014 mV`).
+    - The view state (raw data coordinates: seconds + waveform units)
+      is kept **per result tab**; `null` = full range. Invalid views
+      (non-finite, empty span) fall back to the full range. The gesture
+      wiring lives in `web/src/components/core/app-root/
+      plot-gestures.ts` (attach/detach, mirrors `result-pan-zoom.ts`);
+      the selection-rectangle colors live there too (interaction
+      affordance, like the plan grid in `result-pan-zoom.ts` — not
+      render-config values).
   - Content: one SVG waveform plot built by the **pure** module
-    `web/src/sim/plot.ts` (**unchanged** from Task 47; it receives only
-    the **filtered** result — the selected waveforms, same `times`):
-    - x-axis = `times` (time stamps from `SimulationResult.times`),
+    `web/src/sim/plot.ts` (it receives only the **filtered** result —
+    the selected waveforms, same `times`):
+    - x-axis = time (rebased to 0 + unit-scaled, see above),
       y-axis = waveform values; **shared** y scale over all curves
       (min/max across all curves, with headroom).
-    - **Nice ticks** (1/2/5×10ⁿ step selection) for both axes;
-      x-axis targets ~12 ticks regardless of plot width (LTspice-like);
-      the tick step adapts to the time range, so short ranges (< 5ms)
-      get fine-grained ticks (0.5ms, 1ms steps); degenerate ranges
-      handled without NaN/Infinity: `min == max` → centered unit range;
-      no waveforms or `times.length <= 1` → placeholder text instead of
-      a plot (the tab passes the click hint as `emptyText`).
-    - One `<polyline>` per waveform, color from the `plotColors`
-      palette (cycled over the **selected** curves); legend row per
-      waveform (color swatch + name).
-    - Grid lines, axes, tick labels, legend text: colors/font size from
-      `render-config.json` (`plotGridColor`, `plotAxisColor`,
-      `plotTextColor`, `plotFontSize`; see "Render configuration") —
-      no render values hardcoded in `plot.ts`.
+    - **Nice ticks** (1/2/5×10ⁿ step selection) for both axes,
+      computed over the **visible** range (zoom); x-axis targets ~12
+      ticks regardless of plot width (LTspice-like); the tick step
+      adapts to the time range, so short ranges get fine-grained ticks;
+      degenerate ranges handled without NaN/Infinity: a **y** range at
+      or below `1e-9 × max(|min|, |max|, 1)` — covers `min == max`
+      **and** float-noise ranges (solver noise around a constant value,
+      e. g. 1e-15 around 5 V, which would otherwise stretch across the
+      whole plot with every tick label rounding to the same number) →
+      centered ±0.5 range; `x min == max` → centered unit range; no
+      waveforms or `times.length <= 1` → placeholder text instead of a
+      plot (the tab passes the click hint as `emptyText`).
+    - One `<polyline>` per **visible chunk** of a waveform (a curve
+      clipped by the view yields one `<polyline>` per chunk, all
+      carrying `data-curve`; unclipped curves have exactly one
+      chunk), color from the `plotColors` palette (cycled over the
+      **selected** curves); legend row per waveform (color swatch +
+      name).
+    - Grid lines, axes, tick labels (number + unit suffix), legend
+      text: colors/font size from `render-config.json`
+      (`plotGridColor`, `plotAxisColor`, `plotTextColor`,
+      `plotFontSize`; see "Render configuration") — no render values
+      hardcoded in `plot.ts`.
+    - **Grid clip** (2026-12-13 follow-up): `[data-plot-grid]` is
+      clipped to the **x-projection of `PlotModel.fullRange`** via a
+      `<clipPath>` rect (unique id per plot, module counter like the
+      plan-grid pattern id in `result-pan-zoom.ts`); whenever the view
+      passes the data range (zoom-out or pan) the background grid stops
+      at the data boundary — the visible mark that the plot ends there.
+      The clip applies always (harmless when the view stays inside the
+      data); x tick labels outside the range remain.
   - `.op` result tabs show **no plot section** (the operating point
     report + DATAFLAG labels + hover hints); each result tab owns its
     selection (no shared state between tabs).
@@ -3400,6 +3680,182 @@ Publishing the build output `web/www/` via GitHub Pages
         the state differs from `task55-02` only by the cursor (not
         captured in a screenshot) and the `space-pan` class. Note: not
         visually verifiable (no image input), verification via DOM values.
+- `web/screenshots/net-hover-highlight-2026-12-13.jpeg` — 2026-12-13
+        Follow-up on Task 55 (whole-net hover highlight, `.tran` result
+        tab): `teiler-tran.asc` (voltage divider; library re-imported via
+        the wizard zip `demo-symbols.zip` → `res` + `voltage`) loaded,
+        `.tran 0 10m 0 20u` run to „Ergebnis fertig", result tab opened
+        from the taskbar; `pointerover` on the first segment of net `0`
+        (wire (160,256)–(160,376)) → `[data-result-net-highlight]` holds
+        **all** targets of the net: both wire segments ((160,256)–(160,376)
+        and (160,376)–(256,376)) as `<line>` (`stroke #FFFFFF`,
+        `stroke-opacity 0.5`, `stroke-width 3`, round caps) plus the FLAG
+        disc (`circle cx 200 cy 376 r 8`, `fill #FFFFFF`, `fill-opacity
+        0.18`), all `pointer-events: none`. Verified live: moving within
+        the net (segment 1 → 2) keeps the layer; `pointerout` with the
+        related target inside the hit layer does not clear; `pointerout`
+        to the outside clears (0 children). The `v(out)` curve (net click)
+        is visible in the plot; all highlights lie inside the viewport
+        (y 636–1003 of 1242). Note: not visually verifiable (no image
+        input), verification via DOM values.
+- `web/screenshots/divider-margin-drag-2026-12-13.jpeg` — 2026-12-13
+        User follow-up (divider redesign + working drag + main-tab
+        cursor): `teiler-tran.asc` (library via wizard zip
+        `demo-symbols.zip`), `.tran 0 10m 0 20u` run, result tab opened;
+        the divider was dragged down (plot height 400 → 508). New
+        layout verified live via DOM: plot `flex: none` — rendered
+        height = `height` attribute (400 px initial, 508 px after the
+        drag; formerly the flex-compressed plot made the drag invisible:
+        attribute 400 but rendered 218 px and **shrinking** when dragging
+        down); divider = single 16 px margin-like area (no line, negative
+        vertical margins cancel the panel row gap → 0 px gaps plot →
+        divider → schematic); schematic `flex: 1 1 0` fills the rest
+        (708 px, min 240 px); drag cases: up → 131 px, min clamp 100 px,
+        max clamp 892 px (schematic exactly 240 px), `pointerup` ends the
+        drag. Main tab (`<ws-canvas>`) cursor verified live: idle
+        `default`; plain click never changes it; first ≥ 1 px move →
+        `grab` (class `panning`); 0.9 px move stays `default`; pointerup
+        back to `default`. Note: not visually verifiable (no image
+        input), verification via DOM values.
+
+- `web/screenshots/plot-rectselect-zoom-2026-12-13.jpeg` — 2026-12-13
+        User request (plot zoom/pan/units): `rc-demo.asc` (synthetic RC
+        circuit — V1 5 V, R1 1k, C1 1µ, nets `Vcc`/`Vmid`/`0`; library
+        `lumex-symbols.zip` with 8 symbols), `.tran 0 5 4995m` run,
+        result tab opened, nets Vcc + Vmid clicked; rect select (30–65 %
+        of the plot width) zoomed into the selection: x-axis re-ticked
+        to 1.4…3.0 ms step 0.2 (adaptive ticks over the visible range),
+        y-axis 4.8/5/5.2, units `ms` + `V` kept; double-click resets to
+        the full range (verified: ticks back to 0…4.5 ms / 4.6…5.4).
+        Space-pan verified live (keydown → `space-pan` + grab cursor,
+        drag pans, keyup removes the class) — no separate screenshot
+        (state differs only by class/cursor). Note: not visually
+        verifiable (no image input), verification via DOM values.
+- `web/screenshots/plot-degenerate-fix-2026-12-13.jpeg` — 2026-12-13
+        Bugfix (found during the plot-zoom GUI verification): near-
+        degenerate y range — v(Vcc)/v(Vmid) flat at 5 V (transient
+        starts at the operating point; span 0 or solver noise ≤ 1e-14);
+        before the fix the noise-wide range stretched over the whole
+        plot and every y tick label rounded to "5". After the fix
+        (`span <= 1e-9 × max(|min|,|max|,1)` → centered ±0.5): y-axis
+        4.6/4.8/5/5.2/5.4, both curves flat at mid height (5 V), x-axis
+        0…4.5 ms (rebased at the first stamp 4.995 s), units `ms` + `V`
+        — full-range state after the double-click reset. Note: not
+        visually verifiable (no image input), verification via DOM
+        values.
+- `web/screenshots/plot-units-taskbar-2026-12-13.jpeg` — 2026-12-13
+        User follow-up (mouse-wheel zoom + pan direction + units on the
+        tick numbers + taskbar scrollbar): `rc-demo.asc` (synthetic RC
+        circuit — V1 5 V, R1 1k, C1 1µ, nets `Vcc`/`Vmid`/`0`; library
+        `lumex-symbols.zip`, 8 symbols), `.tran 0 5 4995m` run, result tab
+        opened, nets Vcc + Vmid clicked; the viewport shows the result plot
+        (base view after the double-click reset) and the taskbar drop-up
+        list. Units on ticks verified live: y ticks `4.6 V … 5.4 V`, x
+        ticks `0 ms … 4.5 ms`, no `[data-plot-units]` group. Wheel zoom
+        verified live: `deltaY -600` (pixel mode) at the plot-area centre
+        zoomed both axes cursor-centred (y 4.8…5.2 V, x 1.6…3.4 ms),
+        `defaultPrevented` true, double-click restored the base range.
+        Vertical pan verified live: Space → `space-pan`, 60 px down-drag →
+        `panning`, `yMin` 4.6→4.8 / `yMax` 5.4→5.6 (content follows the
+        pointer), x unchanged, keyup clears the class. Taskbar list verified
+        live: `scrollWidth 360 == clientWidth 360` (no horizontal
+        scrollbar), `.taskbar-analysis` shrinks with an ellipsis. Note: not
+        visually verifiable (no image input), verification via DOM values.
+- `web/screenshots/plot-clip-chunks-2026-12-13.jpeg` — 2026-12-13
+        Bugfix (clipped chunks) + user request (middle-button pan):
+        `sine-demo.asc` (synthetic sine circuit — V1 `SINE(0 5 1k)`,
+        R1 1k, net `OUT`; library `lumex-symbols.zip`, 8 symbols),
+        `.tran 0 2m 0 1u` run, result tab opened, net OUT clicked →
+        `v(OUT)` (±5 V, 1 kHz). Rect-select zoom into the y band at
+        the +5 V peak (ticks 4.4…5 V): `v(OUT)` renders as **two
+        separate `<polyline>` chunks** (160 points / 64 px span each —
+        the sine leaves and re-enters the band at the two peaks);
+        before the fix one polyline connected the chunks across the
+        clipped region. Middle-button pan verified live: pointerdown
+        `button: 1` **without Space** → `defaultPrevented` true (no
+        auto-scroll), `panning` class during the 60 px drag, x ticks
+        shifted 0.2…1 ms → 0…0.8 ms (content follows the pointer),
+        class cleared on release, both chunks still drawn. Note: not
+        visually verifiable (no image input), verification via DOM
+        values.
+- `web/screenshots/plot-yunits-aspect-axiszoom-2026-12-13.jpeg` —
+        2026-12-13 User follow-up (y-unit scaling + aspect-locked
+        rect-select + axis-region wheel): `sine-demo.asc` (synthetic
+        sine circuit — V1 `SINE(0 5 1k)`, R1 1k, net `OUT`; library
+        `lumex-symbols.zip`, 8 symbols), `.tran 0 2m 0 1u` run, result
+        tab opened, net OUT clicked → `v(OUT)` (±5 V, 1 kHz, 0…2 ms).
+        30 px rect-select at the plot centre (y = 0) → overlay
+        29.92×14.06 px (aspect-locked, plotW/plotH ≈ 2.128), release
+        zooms into the band −0.45…0 V → y ticks render **mV**
+        (`-400 mV`…`0 mV`, zero tick snapped — no float-drift noise),
+        x ticks `1000 µs`…`1080 µs`. Wheel over the y-axis strip
+        (clientX < left margin) scaled only y (x labels unchanged);
+        over the x-axis strip (clientY > bottom margin) only x.
+        Right-button press during a running select drag removed the
+        overlay and the release zoomed nothing (view unchanged). Note:
+        not visually verifiable (no image input), verification via DOM
+        values.
+- `web/screenshots/plot-gestures-zeroline-2026-12-13.jpeg` —
+        2026-12-13 Task 57 (unified gesture model + 0 V line +
+        divider without rescale): `sine-demo.asc` (synthetic sine
+        circuit — V1 `SINE(0 5 1k)`, R1 1k, `.tran 1u 5m`; library
+        `sym.zip`, 60 symbols), job „Fertig", net 1 clicked →
+        `v(1)` curve + dashed 0 V line (`6 4` dash, grid color, full
+        plot width, centered at y = 192; DOM order grid → zero →
+        axes). Left drag pans 1:1 with the pointer (content follows,
+        `panning` → `grab` cursor), double-click resets to the full
+        range; middle drag rect-zooms into the spanned region
+        (`rect-drag` → `crosshair`, overlay during the drag, removed
+        on release); a purely horizontal middle drag (degenerate)
+        zooms nothing and shows no overlay; wheel zooms both axes
+        clamped to the full data range (zoom-out from the full range
+        = no-op); wheel over the y-axis strip scales only y beyond
+        the data range (−4…4 V → −10…10 V ticks), over the x-axis
+        strip stays clamped; right-click during a running rect drag
+        removes the overlay and the release zooms nothing; divider
+        drag re-renders the plot at the new height (400 → 350 →
+        254 px) while the schematic keeps its frozen height (inline
+        `flex` + 1435 px, viewBox unchanged — no rescale) clipped by
+        `.result-schematic-area`; net hover cursor `copy`, divider
+        `row-resize`; Space is a no-op (pan mode removed);
+        schematic middle-drag rect-zoom + right-click cancel verified
+        (zoom transform applied, cancel keeps it). Note: not
+        visually verifiable (no image input), verification via DOM
+        values.
+
+- Gesture-model follow-up 2026-12-13 (5 points: raw-rect zoom on all
+        three views + uniform wheel factor + y-free plot region) —
+        **DOM-based verification, no screenshot taken**: `rc-sine.asc`
+        (V1 `SINE(0 5 100)` + R1 1k, `.tran 0 10m`; library `sym.zip`,
+        60 symbols), job „Fertig", net 1 clicked → `v(1)` sine;
+        plot middle-drag rect zoom (overlay `[data-plot-selection]`,
+        `rect-drag` class, release view = the rect's data range
+        clamped to the full range, overlay removed on release);
+        result-schematic middle-drag rect zoom (`[data-result-selection]`,
+        release `translate(-1803.6 -1147.4) scale(9.93)` = contain fit
+        `min(136/13.7, 163/9.13)`, rect centered); ws-canvas middle-drag
+        rect zoom (`[data-canvas-selection]`, `rect-drag` class,
+        release `translate(-1346 -653.3) scale(8)`, `canvas-zoom`
+        fired with k = 8); wheel zoom-in uniform (x span 10 ms → 6 ms),
+        double-click reset. The then-verified x-side zoom-out wall
+        (zoom-out from the full range = no-op) was superseded the same
+        day — see the next entry.
+- `web/screenshots/plot-grid-clip-2026-12-13.jpeg` —
+        2026-12-13 user follow-up (unbounded zoom-out + grid stops at
+        the data range): `rc-sine.asc` (V1 `SINE(0 5 100)` + R1 1k,
+        `.tran 0 10m`; library `sym.zip`, 60 symbols), job „Fertig",
+        net 1 clicked → `v(1)` sine (0…10 ms). Three plot-region
+        wheel-down steps (factor ~2.46 each) zoomed **past the data
+        range** (x ticks −60…80 ms): the grid `<g>` carries
+        `clip-path: url(#plot-grid-clip-N)` (unique id per plot,
+        module counter) and its `<clipPath>` rect starts exactly at
+        the „0 ms" tick (x = 369.02) with the width of the 10 ms data
+        span (46.91 px = 10 ms × 4.69 px/ms) — the background grid
+        stops at the data boundary while the axes/labels keep their
+        full visible range. Wheel zoom-in + double-click reset
+        verified beforehand; y was already free. Note: the screenshot
+        could not be visually inspected (no image input); the clip
+        geometry was verified via DOM values.
 
 ### Limitations
 - `.asy`: no `SYMKEY`-/parameter binding (window slots are all
@@ -4714,26 +5170,428 @@ by Task 52, the button is gone):**
 **From Task 55 (result hover/cursor/divider, `result-pan-zoom.spec.ts` /
 `app-root.spec.ts`):**
 - `result-pan-zoom.spec.ts`:
-  - Space held (`keydown` on `document`) → the svg carries `space-pan`
-    (grab-cursor state); `keyup` removes it; Space on an interactive
-    element (input/button) is ignored; `detach()` removes the key
-    listeners.
   - The `panning` class (grab cursor) lands on the first ≥1 px move
     (not on pointerdown) and is removed on pointerup; a plain click
     never sets it.
+  - **Middle-button rect zoom** (2026-12-13 gesture-model follow-up;
+    **raw-rect rule**, 2026-12-13 user follow-up): `pointerdown` with
+    `button: 1` starts a rect drag — the overlay
+    `[data-result-selection]` always shows the **raw rect from the
+    press corner to the pointer** (no aspect lock; `.rect-drag` class =
+    crosshair cursor from the first ≥1 px move) and is removed on
+    release; the release centers the rect: contain fit
+    `k1 = min(vb.w/worldW, vb.h/worldH)` + the rect world-center to the
+    viewBox center (the same rule as the plot/main-plan rect); a
+    **degenerate drag** (one dimension 0) zooms nothing; a right-button
+    press during the drag cancels it.
 - `app-root.spec.ts`:
   - `.tran` result panel: `[data-result-divider]` between plot and
-    schematic (`role="separator"`); `.op` panel: none.
+    schematic (`role="separator"`); the schematic sits in the clip
+    wrapper `.result-schematic-area`; `.op` panel: no divider, no
+    wrapper.
   - Divider drag (pointerdown + pointermove with stubbed rects)
     resizes the plot: the plot `height` attribute changes to the new
     value (clamped ≥ 100 px and to the panel-height limit);
-    `pointerup` ends the drag.
+    `pointerup` ends the drag. **No rescale (2026-12-13):** jsdom has
+    no layout, so the freeze (`clientHeight` 0 → no-op) cannot be
+    exercised — the spec asserts the **structure only** (wrapper
+    present, divider drag still resizes the plot); the visual
+    no-rescale behavior is GUI-verified (screenshot in the docs
+    evidence).
   - The `.tran` hit targets carry the `result-hit` class (hover
     highlight + `copy` cursor); the `.op` hit targets do not.
-  - While Space is held (`space-pan` on the schematic) a click on a
-    hit target does **not** toggle the curve; without Space it does.
+  - `.tran` hover (whole-net highlight, follow-up 2026-12-13):
+    `pointerover` on a hit target fills `[data-result-net-highlight]`
+    with one overlay per hit target **of that net** (multi-segment
+    nets highlight completely; other nets stay dark); hovering another
+    target of the same net keeps the layer (same nodes, no rebuild);
+    `pointerout` with the related target outside the layer clears it.
+  - Clicks on hit targets toggle the curve at any time — there is no
+    Space mode anymore (2026-12-13: the `space-pan` suppression tests
+    are removed).
+- `<ws-canvas>` cursor rules (main-tab follow-up 2026-12-13,
+  `ws-canvas.spec.ts`):
+  - Pointerdown alone does **not** add the `panning` class (idle cursor
+    `default`); the first ≥ 1 px move adds it (grab cursor), a move
+    below 1 px does not; pointerup/cancel removes it.
+  - The second pointerdown of a pinch adds the `panning` class
+    immediately; pan arming still happens at the 4 px threshold.
+  - **Middle-drag rect zoom** (2026-12-13 follow-up): `pointerdown`
+    with `button: 1` starts the rect drag (overlay
+    `[data-canvas-selection]`, `.rect-drag` crosshair from the first
+    ≥ 1 px move, 4 px arm threshold, late capture); the overlay shows
+    the **raw rect** (press corner → pointer); the release
+    contain-fits the rect into the viewBox and centers it (`setViewport`
+    → `canvas-zoom`); a **degenerate drag** zooms nothing; a
+    right-button press during the drag cancels it; after a rect drag a
+    plain click on a net wire still selects it (no click suppression).
+
+**From 2026-12-13 (plot zoom/pan/units, `plot.spec.ts` /
+`plot-gestures.spec.ts` / `app-root.spec.ts`):**
+- `plot.spec.ts` (pure, jsdom):
+  - `pickTimeUnit`: span 5e-3 s → `ms` (scale 1e3); 2 s → `s`; 3e-6 s
+    → `µs`; 4e-9 s → `ns`; non-positive span → `s` fallback.
+  - Time rebase: a result starting at 4.995 s → x labels read 0 … 5
+    (`xOrigin` = first stamp, unit `ms`); `xMin`/`xMax` in display
+    coordinates.
+  - View: `buildPlotModel(..., view)` → ticks only inside the view
+    range (the zoomed section shows new, finer ticks — labels move
+    with the section); curve points clipped to the view (none outside);
+    invalid view (empty span / non-finite) → full-range fallback.
+  - **`fullRange`** (2026-12-13 gesture-model follow-up): the model
+    carries the full raw data range incl. the 5 % y headroom and the
+    degenerate ±0.5 handling — also while a zoomed view is active (the
+    grid clip is bounded by it; the wheel/pinch zoom-out is unbounded
+    and may pass it).
+  - **0 V line** (2026-12-13 user request): `renderPlot` draws
+    `[data-plot-zero-line]` (horizontal, dashed via
+    `plotZeroLineDash`, full plot width, `plotGridColor`) exactly when
+    `yMin ≤ 0 ≤ yMax` — including the edge case `yMax === 0` (line on
+    the plot top edge); no element when 0 lies outside the visible y
+    range; the line is drawn **after** the grid and **before** the
+    axes/curves/labels (background).
+  - **Grid clip** (2026-12-13 follow-up): `renderPlot` gives
+    `[data-plot-grid]` a `clip-path` referencing a `<clipPath>` rect
+    whose x bounds are the **mapped `fullRange` x projection** (a view
+    wider than the data clips the grid to the data span; unique id per
+    plot — two plots in one host document get different ids); the clip
+    rect is present even when the view stays inside the data.
+  - Clipped chunks (2026-12-13 bugfix): a waveform that leaves and
+    re-enters a narrow y band several times → `PlotCurve.points` is an
+    array of **chunks** (one per contiguous visible piece, each fully
+    inside the view); `renderPlot` draws **one `<polyline>` per chunk**
+    (`data-curve` on each) — no polyline connects two chunks across a
+    clipped gap.
+  - Units render (2026-12-13 follow-up): the unit stands after every
+    tick number — y tick texts end in ` V` (voltage curves) / ` A`
+    (current-only) / plain numbers (mixed), x tick texts end in the
+    time unit (e. g. ` ms`); there is **no** `[data-plot-units]`
+    element anymore.
+  - `pickValueUnit` (2026-12-13 follow-up): magnitude 5e-3 → `mV`
+    (scale 1e3); 2 → `V` (scale 1); 3e-6 → `µV`; 4e-9 → `nV`;
+    2e-3 with base `A` → `mA`; non-finite/≤ 0 magnitude → scale 1,
+    label = base. Model: a ±0.005 V waveform → `yUnitScale` 1e3,
+    `yUnitLabel` `mV`; a ±0.002 A waveform → `mA`; mixed curves →
+    scale 1, label `null`. Render: y tick **texts** are scaled
+    (`formatOpNumber(tick.value × yUnitScale)`) while tick positions
+    stay raw — e. g. points 0…0.01 V render `0 mV` … `10 mV`. A zero
+    tick snaps to exactly `0` (no float-drift exponential noise like
+    `-2.77556e-014 mV`).
+  - Near-degenerate y range (float noise, e. g. points `5` and
+    `4.999999999999994`) → treated as degenerate: `yMin`/`yMax` =
+    value ±0.5; y tick labels stay distinct (no repeated identical
+    label from 1e-15-step ticks).
+  - `plotPixelToData`: stubbed rect → the domain corners/center map
+    correctly (y inverted); a 0×0 rect (jsdom, no layout) → `null`.
+- `plot-gestures.spec.ts` (2026-12-13 gesture model):
+  - **Left-drag pan**: `pointerdown` with `button: 0` + drag ≥ 4 px
+    translates the view (dragging right lowers `xMin`, dragging
+    **down raises** `yMin`/`yMax` — content follows the pointer);
+    the `panning` class lands on the first ≥1 px move; a drag below
+    4 px → no `setView`; a drag starting on a `[data-legend-entry]`
+    is still ignored (the legend click keeps working).
+  - **Middle-drag rect zoom** (2026-12-13 gesture model; **raw-rect
+    rule**, 2026-12-13 user follow-up): `pointerdown` with `button: 1`
+    starts the rect mode (`.rect-drag` crosshair class from the first
+    ≥1 px move; `preventDefault` — no auto-scroll; a drag starting on
+    a legend entry counts too). The overlay `[data-plot-selection]`
+    always shows the **raw rect from the press corner to the pointer**
+    (no aspect lock, no dimension clamping); a **degenerate drag** (one
+    dimension 0, e. g. purely horizontal) draws no overlay → the
+    release zooms **nothing**; on release the rect's **center goes to
+    the view center** — the rect's data range becomes the new view
+    ("cover", the rect fills the plot) and the view is
+    **safety-clamped to the full data range**.
+  - Right-click cancel: `pointerdown` with `button: 2` **during a
+    running drag** removes the overlay and the release zooms nothing;
+    the same during a running pan drag ends it without further view
+    updates. Without a running drag the right button does nothing.
+  - **Two-finger pinch**: the second pointer starts the pinch (both
+    captured immediately, `panning` class); the distance ratio
+    (`zoomFactor = 1/r`) scales **both axes with one uniform factor**
+    anchored at the midpoint (fingers apart = zoom in), the midpoint
+    shift pans 1:1; a third pointer is ignored; lifting one finger
+    ends the pinch; the pinch zoom-out follows the **unbounded uniform
+    rule** — the factor applies as-is on both axes, the view may pass
+    the data range.
+  - Mouse wheel: `wheel` → `setView` with a cursor-centered zoom (the
+    data point under the cursor keeps its position; scroll up shrinks
+    the span, scroll down grows it); `preventDefault` runs (the page
+    does not scroll); line/page delta modes normalize to pixels; the
+    wheel during a running drag is ignored; `detach()` removes the
+    wheel listener too.
+  - **Uniform wheel factor, unbounded zoom-out** (2026-12-13 user
+    follow-up): the plot-region wheel applies **one uniform factor to
+    both axes**; zoom-in and zoom-out apply the factor **as-is** — the
+    view may pass the full data range on both x sides (the grid clip
+    marks the data boundary); **y is never clamped in the plot region**
+    (y may pass the curve's max ranges — no per-axis edge clamp, no
+    window slide, no no-op wall).
+  - Axis-region wheel: the cursor over the y-axis strip (`clientX`
+    inside the left margin) scales **only y** (x unchanged, y anchored
+    at the cursor data point) and zooms y **freely — out beyond the
+    data range included** (user exception); over the x-axis strip
+    (`clientY` inside the bottom margin) **only x**, **clamped to the
+    full time width**; the bottom-left corner belongs to the y strip.
+  - Double-click → `setView(null)` (reset to the full range).
+  - **No Space handling**: no `keydown`/`keyup` listeners on
+    `document`, no `space-pan` class (the Space tests are removed).
+  - `detach()` removes the listeners (a later drag does nothing).
+- `app-root.spec.ts`: `.tran` result tab — the plot svg carries the
+  gesture wiring: a middle-drag rect selection re-renders the plot with
+  the zoomed section — **raw rect, centered release** (2026-12-13
+  follow-up: the x tick labels fall inside the rect's x span and end in
+  the visible-span unit; every tick text carries its unit suffix, no
+  `[data-plot-units]`).
 
 ### Changelog
+- 2026-12-13 - User request (plot follow-up, 2 points): (1) **Zoom-out
+  without x-side limit** — the plot-region wheel/pinch zoom-out is no
+  longer limited by the x-side room to the full data range: the uniform
+  factor applies **as-is** in both directions, the view may pass the data
+  range on both x sides (y was already free); `limitZoomOut` is removed.
+  The x-axis strip keeps its full-time-width clamp, the rect zoom keeps
+  its safety clamp, pan stays unbounded. (2) **Grid stops at the data
+  range** — `renderPlot` clips the background grid (`[data-plot-grid]`)
+  to the **x-projection of `PlotModel.fullRange`** (unique `<clipPath>`
+  id per plot, module counter like the plan-grid pattern id): whenever
+  the view passes the data range (zoom-out or pan) the grid ends at the
+  data boundary — the visible mark that the plot ends there. Versioning
+  rule added (`AGENTS.md`): patch bump per task. Docs: "Plot
+  zoom/pan/units", "Required test cases", Structure.
+- 2026-12-13 - User request (gesture follow-up, 5 points): (1) **Rect
+  zoom on the main (editable) plan** — `<ws-canvas>` joins the gesture
+  model: middle-click + drag spans the **raw rect** (overlay
+  `[data-canvas-selection]`, `.rect-drag` crosshair from the first ≥ 1
+  px move, 4 px arm threshold, late capture; right-click cancels); the
+  release contain-fits the rect into the viewBox and centers it
+  (`k1 = min(vb.w/worldW, vb.h/worldH)`, rect world-center → viewBox
+  center — a small drawn square ends up completely visible) via
+  `setViewport` (fires `canvas-zoom`); fit basis = the configured
+  viewBox (`parseViewBox()`), same as `fitView()`. (2) **Uniform wheel
+  factor** (plot region) — the mouse wheel applies **one uniform factor
+  to both axes** (the aspect ratio of the zoom factor never changes via
+  the wheel); zoom-in applies as-is, zoom-out is limited by the **x-side
+  room** (`f_max = min((ax − xMin_full)/dL, (xMax_full − ax)/dR)` with
+  `dL = ax − xMin`, `dR = xMax − ax`; non-positive sides skipped, a
+  numerator ≤ 0 ⇒ no zoom-out allowed); if the limited factor reaches
+  ≤ 1 → **no-op** (fixes "only the remaining axis zooms" at the
+  zoom-out wall). (3) **y free in the plot region** — the plot-region
+  wheel no longer clamps y to the data range (y may pass the curve's max
+  ranges); the former per-axis edge clamp / window slide is removed from
+  the plot region; the y-axis strip stays free, the x-axis strip keeps
+  its full-time-width clamp. (4) **New rect rule** (all three views:
+  plot, result schematic, main plan) — the overlay always shows the
+  **raw rectangle** from the press corner to the pointer (no aspect
+  lock, no dimension clamping); a degenerate drag (one dimension 0) → no
+  overlay, no zoom; on release the rect's **center goes to the view
+  center**: the plot takes the rect's data range as the new view
+  ("cover", safety-clamped to the full data range), the uniform-k views
+  (schematic, main plan) contain-fit the rect + center it. (5) **Pinch**
+  adopts the same uniform model (factor limited by the x-side room, y
+  free, no edge-clamp slide; pan still applies when the zoom is
+  blocked). Removed helpers: `plotAspect()` (`plot-gestures.ts`),
+  `rectAspect()` (`result-pan-zoom.ts`). Docs: "Plot zoom/pan/units",
+  "Read-only result viewer", "Canvas component (Task 45)", cursor rules,
+  "Required test cases", Structure.
+- 2026-12-13 - User request (plot/plan follow-up, 5 points — task 57):
+  (1) **Unified gesture model** — plot and result schematic:
+  left-click + drag **pans**, middle-click + drag **zooms into a
+  rectangle**, wheel / two-finger pinch **zooms**, right-click cancels
+  a running drag, double-click resets (plot); the plot gains two-finger
+  pinch (local copy of the `result-pan-zoom.ts` two-pointer model —
+  the `viewport.ts` pure functions do not apply to a data-coordinate
+  view); **Space-pan is removed from everywhere** (no key listeners, no
+  `space-pan` class, no click suppression). The schematic gains the
+  middle-drag rect zoom (overlay `[data-result-selection]`, mapped onto
+  the view transform `k`/`tx`/`ty`). (2) **Zoom-out limit** — the
+  plot-region wheel zoom-out clamps to the full data range
+  (`PlotModel.fullRange`, edge clamp per axis); exceptions: the
+  y-axis-strip wheel zooms y **freely** (user exception), the
+  x-axis-strip wheel stays clamped to the full time width; the rect
+  zoom is safety-clamped; pan stays unbounded. (3) **New rect rule**
+  (replaces "expanded — never shrunk") — the rectangle keeps the
+  viewport aspect, **no dimension grows beyond the mouse offset**
+  (`w = min(|dx|, |dy| × aspect)`, `h = w / aspect`), anchored at the
+  **top-left of the press/cursor box** (all four directions); a
+  degenerate drag (one dimension 0) zooms nothing. (4) **0 V line** —
+  horizontal, dashed (`plotZeroLineDash`, default `"6 4"`; color
+  `plotGridColor`), full plot width, background layer
+  (`[data-plot-zero-line]`), drawn whenever 0 lies in the visible y
+  range (edge case `yMax === 0` included). (5) **Divider without
+  rescale** — the divider drag never rescales the plan: the plot is
+  `flex: none`, the schematic sits in a clip wrapper
+  `.result-schematic-area` (`flex: 1 1 0`, `min-height: 240px`,
+  `overflow: hidden`); on the first divider drag with a real layout
+  the schematic height freezes (inline `flex: none` + measured px),
+  the wrapper clips — dragging down pushes the plan out of the
+  viewport, dragging up reveals empty space. Cursor rules: idle arrow,
+  net hover `copy`, pan drag `grab`, rect drag `crosshair`
+  (`.rect-drag`), divider `row-resize`. Docs: "Plot zoom/pan/units"
+  (gesture model, zoom limits, rect rule, 0 V line), "Read-only result
+  viewer" (cursor rules, divider no-rescale), "Render configuration"
+  (`plotZeroLineDash`), "Required test cases", "Evidence (GUI
+  acceptance)" (screenshot `plot-gestures-zeroline-2026-12-13.jpeg`),
+  Structure.
+- 2026-12-13 - User request (plot, 3 follow-up items): (1) **y-unit
+  scaling** — the y unit gets a magnitude prefix like the x unit
+  (`pickValueUnit`: V/mV/µV/nV/pV, A/mA/µA/nA/pA over the **visible**
+  y range; `PlotModel.yUnitScale`; y tick positions stay raw, only the
+  tick numbers are scaled at render time; mixed curves unscaled).
+  (2) **Viewport-aspect-locked rect-select** — the selection rectangle
+  always carries the plot-rect aspect (the drag rectangle is expanded,
+  never shrunk, anchored at the press point; release zooms into the
+  locked rectangle); a right-button press during a running drag
+  **cancels** it (overlay removed, release zooms nothing). (3)
+  **Axis-region wheel zoom** — the cursor over the y-axis strip (left
+  margin) scales only y, over the x-axis strip (bottom margin) only x;
+  anchor = cursor data point (bottom-left corner = y strip). Plus a
+  bugfix found during GUI verification: `niceTicks` snaps a zero tick
+  within the step's float noise to exactly `0` (previously it rendered
+  as exponential drift noise like `-2.77556e-014 mV`). Web only,
+  no Rust, no i18n keys, no JSON/WASM contract, no new dependencies.
+  Tests: `plot.spec.ts` (`pickValueUnit`, `yUnitScale` in the model,
+  scaled tick texts), `plot-gestures.spec.ts` (aspect lock,
+  right-click cancel, axis-region wheel). Docs: "Behavior of
+  `<app-root>`" → "Plot in the result tab" → "Plot zoom/pan/units",
+  "Required test cases".
+- 2026-12-13 - Bugfix + user request (plot): (1) **Clipped curves no
+  longer connect across gaps** — when a zoomed view clipped a curve
+  (e. g. a sine leaving and re-entering the visible y band), the
+  visible pieces were concatenated into a single point list, so
+  `renderPlot` drew one polyline that connected them with a straight
+  line through the clipped region whenever both sides of a gap were
+  visible; `clipPolyline` now returns **chunks** (`PlotCurve.points`
+  = array of contiguous visible polylines in display coordinates) and
+  `renderPlot` draws one `<polyline>` per chunk (all with
+  `data-curve`) — the curve stops at the plot boundary. (2)
+  **Middle-button pan** — dragging with the middle mouse button pans
+  the plot **without Space** (button 1 → pan mode directly, anywhere
+  including over legend entries; `preventDefault` on pointerdown stops
+  the browser auto-scroll; right-button presses stay ignored); Space
+  pan unchanged. Web only, no Rust, no i18n keys, no JSON/WASM
+  contract, no new dependencies. Tests: `plot.spec.ts` (chunk clipping
+  on the model + one polyline per chunk on the render),
+  `plot-gestures.spec.ts` (middle-button pan without Space, legend
+  override, right button ignored). Docs: "Behavior of `<app-root>`" →
+  "Plot in the result tab" → "Plot zoom/pan/units", "Required test
+  cases".
+- 2026-12-13 - User follow-up (4 items on the plot + task bar):
+  (1) **Mouse-wheel zoom** — scrolling over the `.tran` plot zooms
+  **cursor-centered** on both axes (up = in, down = out, continuous
+  factor; pixel/line/page deltas normalized); the listener is
+  `passive: false` + `preventDefault` (the page does not scroll) and
+  is ignored while a drag runs; zoom is unbounded like panning,
+  degenerate spans are refused (double-click resets). (2) **Vertical
+  pan fixed** — dragging down moved the plot the wrong way: the
+  screen-y inversion was applied a second time; the pan mapping now
+  moves the content with the pointer (dragging down raises
+  `yMin`/`yMax`; the x branch was already correct). (3) **Units after
+  every tick number** — the standalone `[data-plot-units]` labels are
+  gone; the render appends the unit to each tick text (`4.8 V`,
+  `1.5 ms`; y unit `V`/`A`/none from the curve names, x unit from the
+  visible span — changes with zoom); the model tick labels stay plain
+  numbers. (4) **Task bar drop-up list** — no horizontal scrollbar
+  anymore: `.taskbar-list` gets `overflow-x: hidden`, over-long
+  analyzed directives are ellipsized via the shrinkable
+  `.taskbar-analysis`. Web only, no Rust, no i18n keys, no JSON/WASM
+  contract, no new dependencies. Tests: `plot-gestures.spec.ts`
+  (wheel zoom + pan direction), `plot.spec.ts` (unit suffixes on the
+  tick texts, no units group). Docs: "Behavior of `<app-root>`" →
+  "Plot in the result tab", "Asynchrone Simulations-Aufträge (Task
+  52)" → "Task bar", "Required test cases", "Evidence (GUI
+  acceptance)".
+- 2026-12-13 - Bugfix (found during the plot-zoom GUI verification):
+  **near-degenerate y range** — a waveform pair whose values differ only
+  by float noise (e. g. constant 5 V with solver noise 1e-15, as
+  produced when the transient starts at the operating point) made
+  `buildPlotModel` pad only the strictly-equal case; the 1e-15-wide
+  range stretched over the whole plot (a flat line looked like a
+  full-height sweep) and the 1e-15-step y ticks all rounded to the same
+  label (`formatOpNumber` keeps 6 significant digits → "5" four times).
+  Fix: the y degeneracy check is now `span <= 1e-9 × max(|min|,|max|,1)`
+  → centered ±0.5 range (same as `min == max` before); genuine small
+  signals (mV ripple on a V rail) stay unaffected. Test in
+  `plot.spec.ts`; docs section "Behavior of `<app-root>`" → "Plot in
+  the result tab" updated. GUI: screenshots
+  `plot-degenerate-fix-2026-12-13.jpeg` (fixed full-range plot) and
+  `plot-rectselect-zoom-2026-12-13.jpeg` (rect-select zoom), see
+  "Evidence (GUI acceptance)". No render-config values involved.
+- 2026-12-13 - User request (plot zoom/pan/units: "the user should have
+  every possibility to zoom into the graph"): (1) **Rect-select zoom** —
+  left-click + drag spans a dashed rectangle (`[data-plot-selection]`),
+  releasing zooms into it (both axes); arms after a 4 px move (a plain
+  click stays a click); drags starting on a legend entry are ignored.
+  (2) **Space pan** — holding Space → `grab` cursor (class `space-pan`),
+  dragging pans the visible section 1:1; mirrors the schematic Space
+  rules (document-level listeners, ignored on interactive elements);
+  legend clicks are ignored while Space is held. (3) **Double-click**
+  resets to the full range. (4) **Axes follow the visible range** —
+  ticks are recomputed over the visible range on every render (labels
+  move with the section; higher zoom levels add new ticks in the gaps);
+  curve parts outside the visible range are clipped (polyline clipping
+  in data coordinates). (5) **Axis units + time rebase** — the time
+  stamps are rebased to 0 at the first `times` entry (the 4.995 s…5 s
+  graph reads 0.0 ms … 5.0 ms) and scaled to the unit matching the
+  visible span (`pickTimeUnit`: `s`/`ms`/`µs`/`ns`/`ps`); the y-axis is
+  labeled `V` (all voltage) / `A` (all current) / none (mixed); unit
+  labels live in `[data-plot-units]` (x: bottom-right inside the plot,
+  above the curves; y: above the y-axis). (6) **New module**
+  `plot-gestures.ts` (attach/detach, mirrors `result-pan-zoom.ts`);
+  `plot.ts` gains `PlotView`, `pickTimeUnit`, `plotMarginsFor`,
+  `plotPixelToData`, visible-range ticks + clipping (still PURE); the
+  view state (raw coordinates) is kept per result tab (`null` = full
+  range, invalid views fall back). Web only, no Rust, no i18n keys, no
+  JSON/WASM contract, no new dependencies. Tests: `plot.spec.ts` (new
+  cases), `plot-gestures.spec.ts` (new), `app-root.spec.ts` (wiring).
+  Docs: "Plot in the result tab", "Read-only result viewer", "Required
+  test cases", "Structure", "Evidence (GUI acceptance)".
+- 2026-12-13 - User follow-up (spacing consistency): `.result-panel`
+  padding `8px 12px` → `8px` (all sides); the divider drag area is now
+  **8 px** tall (was 16 px) — consistent with the 8 px padding; the
+  negative vertical margins still cancel the panel row gap, so
+  plot → divider → schematic read as one plain 8 px margin. CSS + docs
+  only, no logic change. Docs: "Draggable plot/schematic divider",
+  "Evidence (GUI acceptance)".
+- 2026-12-13 - User follow-up (3 parts): (1) **Main-tab cursor** —
+  `<ws-canvas>` mirrors the Task-55 cursor rules: the canvas cursor is
+  `default` when idle (permanent `grab` gone), `grab` only during a
+  drag — the `panning` class lands on the first ≥ 1 px move (not on
+  pointerdown), the second pinch finger adds it immediately; the former
+  `grabbing` is gone. Pan arming unchanged (4 px, Task 48). (2)
+  **Divider drag fixed** — root cause: `.result-panel` is a flex
+  column and the plot svg (flex item, shrinkable) was **compressed by
+  flex** to fit the panel (rendered height ≠ `height` attribute), so
+  dragging changed nothing visible; the plot is now `flex: none` (the
+  attribute is the rendered height), the schematic `flex: 1 1 0`
+  (fills the rest, min 240 px), panel scrolls when the minimums do not
+  fit. (3) **Divider redesign** — single margin-like drag area: 16 px,
+  no visible line (the 2 px `::after` line removed), negative vertical
+  margins cancel the panel row gap → plot/divider/schematic read as one
+  plain margin. Web only, no Rust, no i18n keys, no JSON/WASM contract.
+  Tests: `ws-canvas.spec.ts` (cursor timing), `app-root.spec.ts`
+  (divider drag unchanged contract). Docs: "Hover highlight + cursor
+  rules", "Draggable plot/schematic divider", "Required test cases" →
+  "From Task 55", "Evidence (GUI acceptance)".
+- 2026-12-13 - Follow-up on Task 55 (user request: hovering brightened
+  only the single wire segment under the cursor, and the white band
+  looked too blocky): **whole-net hover highlight** — in `app-root.tsx`
+  (`.tran` panel): `pointerover`/`pointerout` on the hit layer
+  (`[data-result-hits]`, grouped by `data-net`) fill the new layer
+  `[data-result-net-highlight]` (inside the viewport `<g>`, below the
+  hit targets, `pointer-events: none`): one overlay per hit target of
+  the net — wire segments as **thin** bright lines (stroke `#FFFFFF`,
+  `stroke-opacity: 0.5`, `stroke-width: 3`, round caps), FLAG circles
+  as faint discs (fill `#FFFFFF`, `fill-opacity: 0.18`) — so hovering
+  any part of a net highlights **the whole net**, with a much subtler
+  look; the old single-segment CSS `:hover` brightening is removed.
+  The layer rebuilds only on net change; moving within the layer keeps
+  the highlight, leaving clears it. `.op` panels unchanged (hover
+  hints only). Web only, no Rust changes, no i18n keys, no
+  JSON/WASM contract. Tests: `app-root.spec.ts` (whole-net highlight,
+  keep/clear behavior). Docs: "Read-only result viewer" → "Hover
+  highlight + cursor rules", "Plot in the result tab", "Required test
+  cases" → "From Task 55", "Evidence (GUI acceptance)".
 - 2026-12-13 - Task 55 (result-tab follow-ups, user request: hover
   effect on clickable nets + cursor rules + draggable divider): (1)
   **Hover highlight** — the `.tran` hit targets (class `result-hit`)

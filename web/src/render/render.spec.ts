@@ -840,6 +840,7 @@ describe('Task 10: render configuration', () => {
       plotAxisColor: '#A29888',
       plotTextColor: '#ECE5DA',
       plotFontSize: 10,
+      plotZeroLineDash: '6 4',
       markUnconnectedPins: true,
       showGridPoints: true,
     });

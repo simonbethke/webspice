@@ -784,7 +784,9 @@ ws-dialog.sim-overlay {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 12px;
+  /* User follow-up 2026-12-13: consistent 8 px padding on all sides
+     (was `8px 12px`). */
+  padding: 8px;
   overflow: auto;
   /* Positioning reference for the `.sim-hint` hover hint. */
   position: relative;
@@ -797,24 +799,53 @@ ws-dialog.sim-overlay {
 /* Plot section of a `.tran` result tab (reuse of the plot SVG styling:
    dark surface, own border). `box-sizing: border-box` (user request
    2026-12-12): `width: 100%` + border under `content-box` overflowed
-   the panel horizontally by 2 px → superfluous scrollbar. */
+   the panel horizontally by 2 px → superfluous scrollbar.
+   `flex: none` (user follow-up 2026-12-13): the plot must never be
+   compressed by flex — its `height` attribute IS its rendered height,
+   so the divider drag is visible; the former shrinkable flex item was
+   the reason dragging appeared to do nothing. */
 .result-plot {
   display: block;
+  flex: none;
   width: 100%;
   box-sizing: border-box;
   background: #141210;
   border: 1px solid #332E27;
   border-radius: 6px;
+  /* 2026-12-13 (plot zoom/pan/units + gesture model): left-drag pan,
+     middle-drag rect zoom. The cursor is `default` when idle (same rule
+     as `.result-schematic`, Task 55); `grab` during a pan drag
+     (`.panning`, from the first ≥ 1 px move), `crosshair` during a
+     rect drag (`.rect-drag`, same timing); Space-pan is removed.
+     `touch-action: none` keeps the browser from scrolling/zooming the
+     page while the plot gestures run; `user-select: none` stops the
+     drag from selecting text. */
+  cursor: default;
+  touch-action: none;
+  user-select: none;
+}
+
+.result-plot.panning {
+  cursor: grab;
+}
+
+.result-plot.rect-drag {
+  cursor: crosshair;
 }
 
 /* Schematic section of a result tab (frozen AST snapshot, read-only —
    pan/zoom via `attachResultPanZoom`). Same `box-sizing` fix as
    `.result-plot`. Task 55 (user request 2026-12-13): the cursor is
    `default` (the former always-on `grab` is gone); `grab` appears only
-   during a drag (`.panning`, from the first ≥ 1 px move) and while
-   Space is held (`.space-pan` = pan mode, clicks do nothing but drag). */
+   during a pan drag (`.panning`, from the first ≥ 1 px move),
+   `crosshair` during a rect-zoom drag (`.rect-drag`) — Space-pan is
+   removed (2026-12-13 gesture model). `flex: 1 1 0` (user follow-up
+   2026-12-13): the schematic fills the height remaining after the
+   (fixed) plot + divider; `min-height` keeps it usable, the panel
+   scrolls when the minimums no longer fit. */
 .result-schematic {
   display: block;
+  flex: 1 1 0;
   width: 100%;
   min-height: 240px;
   box-sizing: border-box;
@@ -827,57 +858,52 @@ ws-dialog.sim-overlay {
   -webkit-user-select: none;
 }
 
-.result-schematic.panning,
-.result-schematic.space-pan {
+.result-schematic.panning {
   cursor: grab;
 }
 
-/* Task 55: clickable `.tran` hit targets — `copy` cursor + hover
-   brightening (a translucent white overlay on the transparent target,
-   which sits directly on the drawn wire). While Space is held the
-   whole schematic is pan mode → `grab` wins over `copy`. */
+.result-schematic.rect-drag {
+  cursor: crosshair;
+}
+
+/* 2026-12-13 (divider without rescale): clip wrapper around the
+   schematic of a `.tran` panel — fills the height remaining after the
+   (fixed) plot + divider and clips the taller frozen svg (the plan
+   keeps its scale at ANY divider position; the divider drag freezes
+   the schematic height on the first real-layout drag). */
+.result-schematic-area {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 240px;
+  overflow: hidden;
+}
+
+/* Clickable `.tran` hit targets — `copy` cursor. The hover highlight
+   is whole-net (JS): `pointerover` on the hit layer fills
+   `[data-result-net-highlight]` with thin bright overlays — the
+   former single-segment CSS `:hover` brightening is gone. */
 .result-schematic .result-hit {
   cursor: copy;
 }
 
-.result-schematic.space-pan .result-hit {
-  cursor: grab;
-}
-
-.result-schematic line.result-hit:hover {
-  stroke: #FFFFFF;
-  stroke-opacity: 0.55;
-}
-
-.result-schematic circle.result-hit:hover {
-  fill: #FFFFFF;
-  fill-opacity: 0.4;
-}
-
-/* Task 55: draggable divider between plot and schematic of a `.tran`
-   result tab (vertical resize; the plot re-renders with the new
-   height). */
+/* Task 55 + user follow-ups 2026-12-13: draggable divider between plot
+   and schematic of a `.tran` result tab (vertical resize; the plot
+   re-renders with the new height). Redesign: a **single margin-like
+   area** — no visible line (the former 2 px `::after` line is gone)
+   and no double margins: 8 px tall (consistent with the panel's 8 px
+   padding), the negative vertical margins cancel the panel row gap, so
+   plot → divider → schematic read as one plain 8 px margin that is the
+   drag handle. */
 .result-divider {
   flex: none;
+  margin-top: -8px;
+  margin-bottom: -8px;
   height: 8px;
-  display: flex;
-  align-items: center;
   cursor: row-resize;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-}
-
-.result-divider::after {
-  content: '';
-  flex: 1;
-  height: 2px;
-  border-radius: 1px;
-  background: #332E27;
-}
-
-.result-divider:hover::after {
-  background: #5A5145;
 }
 
 /* ---- Task 36: Export window (docs „Export (JSON-Bibliotheks-Archiv)") ---- */

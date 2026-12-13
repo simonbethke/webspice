@@ -10,7 +10,7 @@
  * `translate(tx ty) scale(k)` lives on the viewport `<g>`, so labels,
  * hit targets and hints move with the plan.
  *
- * Gestures (mirrors `<ws-canvas>`):
+ * Gestures (mirrors `<ws-canvas>` + the 2026-12-13 gesture model):
  * - **Drag pan** with a 4 px start threshold: a press without a move
  *   stays a click on the hit targets (net wires / FLAG circles), so the
  *   `.tran` curve toggle and `.op` hover hints keep working. The pointer
@@ -20,11 +20,16 @@
  *   (Task 55).
  * - **Wheel zoom** around the cursor (factor 1.25, `k` clamped 0.1…50).
  * - **Two-finger pinch**: distance ratio → `k`, midpoint shift → 1:1 pan.
- * - **Space pan mode** (Task 55): holding Space adds the `space-pan`
- *   class (→ `grab` cursor on the whole schematic); while it is held
- *   the app root's click handlers ignore clicks — dragging is the only
- *   effect. The key listeners live on `document` (removed on detach)
- *   and ignore interactive elements (Space belongs to them).
+ * - **Middle-button rect zoom** (2026-12-13 gesture model): middle-click
+ *   + drag spans a selection rectangle (overlay `[data-result-selection]`,
+ *   `rect-drag` class → `crosshair` cursor) — the **same rule as the
+ *   plot rect** (raw rect from the press corner to the pointer — no
+ *   aspect lock, no dimension clamping, all four directions; a
+ *   degenerate drag zooms nothing). The release **centers the rect**:
+ *   contain fit + the rect world-center maps onto the viewBox center.
+ *   A right-button press during a running drag cancels it.
+ * - **Space-pan is removed** (2026-12-13 gesture model): no key
+ *   listeners, no `space-pan` class — clicks toggle nets at any time.
  *
  * The snapshot carries the **plan grid** (Task 54 follow-up): the same
  * `<pattern>` (50×50 world units, 1-px `non-scaling-stroke` `#38220E`)
@@ -71,13 +76,6 @@ const DRAG_CURSOR_THRESHOLD_PX = 1;
 const ZOOM_STEP = 1.25;
 
 /**
- * Task 55 (Space pan mode): elements Space belongs to — a keydown on
- * them never arms the pan mode (the Space activates the control).
- */
-const INTERACTIVE_SELECTOR =
-  'input, textarea, select, button, a, [contenteditable]';
-
-/**
  * Module counter for the grid `<pattern>` id (Task 54): several result
  * panels share one shadow tree, so the id must be unique per panel
  * (otherwise the `url(#…)` reference would collide).
@@ -113,6 +111,10 @@ export function attachResultPanZoom(
   let pinchState: PinchState | null = null;
   /** The grid `<rect>` (Task 54); bounds re-set on every transform. */
   let gridRectEl: SVGRectElement | null = null;
+  /** Middle-button rect-zoom drag (2026-12-13 gesture model). */
+  let rectDrag: { pointerId: number; down: Point; armed: boolean } | null = null;
+  /** The selection overlay rect (rect mode; null when not running). */
+  let selectionEl: SVGRectElement | null = null;
 
   const applyTransform = (): void => {
     viewport.setAttribute(
@@ -225,6 +227,45 @@ export function attachResultPanZoom(
     applyTransform();
   };
 
+  /**
+   * The selection rectangle for a rect drag (press → current, client
+   * pixels) — **the same rule as the plot rect** (2026-12-13 raw-rect
+   * rule): the overlay always shows the raw rect from the press corner
+   * to the pointer (no aspect lock, no dimension clamping — all four
+   * drag directions). A degenerate offset (one dimension 0) → `null`
+   * (the release zooms nothing).
+   */
+  const rectFromDrag = (
+    a: Point,
+    b: Point
+  ): { x: number; y: number; width: number; height: number } | null => {
+    const w = Math.abs(b.x - a.x);
+    const h = Math.abs(b.y - a.y);
+    if (!(w > 0) || !(h > 0)) return null; // degenerate → no zoom
+    return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: w, height: h };
+  };
+
+  const ensureSelectionEl = (): SVGRectElement => {
+    if (selectionEl === null) {
+      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      rect.setAttribute('data-result-selection', '');
+      rect.setAttribute('fill', 'rgba(236,229,218,0.08)');
+      rect.setAttribute('stroke', '#ECE5DA');
+      rect.setAttribute('stroke-dasharray', '4 3');
+      rect.setAttribute('stroke-width', '1');
+      svg.appendChild(rect);
+      selectionEl = rect;
+    }
+    return selectionEl;
+  };
+
+  const removeSelectionEl = (): void => {
+    if (selectionEl !== null) {
+      selectionEl.remove();
+      selectionEl = null;
+    }
+  };
+
   const endPan = (): void => {
     panning = false;
     pointers.clear();
@@ -277,6 +318,29 @@ export function attachResultPanZoom(
   };
 
   const onPointerDown = (ev: PointerEvent): void => {
+    if (ev.button === 2) {
+      // Right-click cancels a running drag (rect or pan/pinch): the
+      // overlay is removed and the release does nothing.
+      if (rectDrag !== null || panning) {
+        rectDrag = null;
+        removeSelectionEl();
+        svg.classList.remove('rect-drag');
+        endPan();
+      }
+      return;
+    }
+    if (ev.button === 1) {
+      // Middle-button drag = rect zoom (2026-12-13 gesture model);
+      // `preventDefault` suppresses the browser auto-scroll.
+      if (rectDrag !== null || panning) return;
+      rectDrag = {
+        pointerId: ev.pointerId,
+        down: { x: ev.clientX, y: ev.clientY },
+        armed: false,
+      };
+      ev.preventDefault();
+      return;
+    }
     if (ev.button !== 0) return;
     // Three+ pointers ignored — the first two remain the gesture.
     if (panning && pointers.size >= 2) return;
@@ -314,6 +378,32 @@ export function attachResultPanZoom(
   };
 
   const onPointerMove = (ev: PointerEvent): void => {
+    if (rectDrag !== null && ev.pointerId === rectDrag.pointerId) {
+      // Rect-zoom drag: overlay rectangle (viewBox units) following the
+      // gesture-model rule; the `rect-drag` (crosshair) class lands on
+      // the first ≥ 1 px move, the overlay arms at the 4 px threshold.
+      const moved = Math.hypot(ev.clientX - rectDrag.down.x, ev.clientY - rectDrag.down.y);
+      if (!rectDrag.armed) {
+        if (moved >= DRAG_CURSOR_THRESHOLD_PX) {
+          svg.classList.add('rect-drag');
+        }
+        if (moved < PAN_START_THRESHOLD_PX) return;
+        rectDrag.armed = true;
+        setPointerCaptureFinger(ev.pointerId);
+        // The overlay is created below — only once the rectangle is
+        // non-degenerate (a degenerate drag shows no overlay at all).
+      }
+      const raw = rectFromDrag(rectDrag.down, { x: ev.clientX, y: ev.clientY });
+      if (raw === null) return; // degenerate → no overlay, no zoom
+      const rect = ensureSelectionEl();
+      const pa = clientToViewBox({ x: raw.x, y: raw.y });
+      const pb = clientToViewBox({ x: raw.x + raw.width, y: raw.y + raw.height });
+      rect.setAttribute('x', String(pa.x));
+      rect.setAttribute('y', String(pa.y));
+      rect.setAttribute('width', String(Math.abs(pb.x - pa.x)));
+      rect.setAttribute('height', String(Math.abs(pb.y - pa.y)));
+      return;
+    }
     if (!panning || !pointers.has(ev.pointerId)) return;
     pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     if (pointers.size >= 2) {
@@ -364,6 +454,47 @@ export function attachResultPanZoom(
   };
 
   const onPointerUp = (ev: PointerEvent): void => {
+    if (rectDrag !== null && ev.pointerId === rectDrag.pointerId) {
+      // Rect-zoom release (2026-12-13 raw-rect rule): the rect's
+      // **center goes to the view center** — contain fit, then the rect
+      // world-center maps onto the viewBox center.
+      releasePointerCaptureFinger(ev.pointerId);
+      const armed = rectDrag.armed;
+      const down = rectDrag.down;
+      rectDrag = null;
+      removeSelectionEl();
+      svg.classList.remove('rect-drag');
+      // A press without a move (or a cancel) stays a click — no zoom.
+      if (!armed || ev.type === 'pointercancel') return;
+      const rect = rectFromDrag(down, { x: ev.clientX, y: ev.clientY });
+      // Degenerate drag → no zoom (like a click).
+      if (rect === null) return;
+      // The rectangle is in client pixels → viewBox units (the same
+      // conversion the overlay uses; `clientToViewBox` is the identity
+      // without a CTM, so the math stays consistent without layout).
+      const pa = clientToViewBox({ x: rect.x, y: rect.y });
+      const pb = clientToViewBox({
+        x: rect.x + rect.width,
+        y: rect.y + rect.height,
+      });
+      const v = parseViewBox();
+      const worldW = Math.abs(pb.x - pa.x) / k;
+      const worldH = Math.abs(pb.y - pa.y) / k;
+      if (!(worldW > 0) || !(worldH > 0)) return;
+      // Uniform scale: the smaller factor keeps the whole rectangle
+      // visible (contain fit).
+      const k1 = clampK(Math.min(v.w / worldW, v.h / worldH));
+      if (!Number.isFinite(k1) || !(k1 > 0)) return;
+      // Centered: the rect world-center maps onto the viewBox center —
+      // `t = vbCenter − k1·worldCenter`.
+      const wcx = ((pa.x - tx) / k + (pb.x - tx) / k) / 2;
+      const wcy = ((pa.y - ty) / k + (pb.y - ty) / k) / 2;
+      k = k1;
+      tx = v.x + v.w / 2 - k1 * wcx;
+      ty = v.y + v.h / 2 - k1 * wcy;
+      applyTransform();
+      return;
+    }
     if (!panning || !pointers.has(ev.pointerId)) return;
     releasePointerCaptureFinger(ev.pointerId);
     pointers.delete(ev.pointerId);
@@ -391,27 +522,6 @@ export function attachResultPanZoom(
   svg.addEventListener('pointercancel', onPointerUp);
   svg.addEventListener('wheel', onWheel);
 
-  // Task 55 (Space pan mode): while Space is held the svg carries
-  // `space-pan` (grab cursor) and the app root's click handlers ignore
-  // clicks — dragging is the only effect. Document-level listeners
-  // (the svg is not focusable); Space on an interactive element stays
-  // with that control (no preventDefault, no pan mode).
-  const isInteractive = (target: EventTarget | null): boolean =>
-    target instanceof Element && target.closest(INTERACTIVE_SELECTOR) !== null;
-  const isSpace = (ev: KeyboardEvent): boolean =>
-    ev.key === ' ' || ev.code === 'Space';
-  const onKeyDown = (ev: KeyboardEvent): void => {
-    if (!isSpace(ev) || ev.repeat || isInteractive(ev.target)) return;
-    ev.preventDefault();
-    svg.classList.add('space-pan');
-  };
-  const onKeyUp = (ev: KeyboardEvent): void => {
-    if (!isSpace(ev)) return;
-    svg.classList.remove('space-pan');
-  };
-  document.addEventListener('keydown', onKeyDown);
-  document.addEventListener('keyup', onKeyUp);
-
   // Task 54: the grid bounds depend on the element size (letterbox) —
   // re-compute on resize. `ResizeObserver` is absent in jsdom → guard.
   let resizeObserver: ResizeObserver | null = null;
@@ -428,9 +538,10 @@ export function attachResultPanZoom(
     svg.removeEventListener('pointerup', onPointerUp);
     svg.removeEventListener('pointercancel', onPointerUp);
     svg.removeEventListener('wheel', onWheel);
-    document.removeEventListener('keydown', onKeyDown);
-    document.removeEventListener('keyup', onKeyUp);
-    svg.classList.remove('space-pan');
+    svg.classList.remove('panning');
+    svg.classList.remove('rect-drag');
+    rectDrag = null;
+    removeSelectionEl();
     if (resizeObserver !== null) resizeObserver.disconnect();
   };
 }

@@ -9,18 +9,27 @@
 
 /* Moved from `schematic-viewer.css` (values unchanged): the canvas SVG
    fills its host, no touch gestures from the UA, no text selection.
-   Pan is free drag — the canvas cursor is permanently `grab`; active
-   pan drag: `grabbing`. */
+   Cursor rules (user follow-up 2026-12-13, mirrors the result tab,
+   Task 55): `default` when idle; `grab` only during a drag (the
+   `panning` class lands on the first ≥ 1 px move, not on pointerdown;
+   the pinch adds it immediately). */
 svg {
   display: block;
   width: 100%;
   height: 100%;
   touch-action: none;
-  cursor: grab;
+  cursor: default;
   user-select: none;
   -webkit-user-select: none;
 }
 
 svg.panning {
-  cursor: grabbing;
+  cursor: grab;
+}
+
+/* Middle-button rect zoom (follow-up 2026-12-13): crosshair while the
+   rect drag runs (the `rect-drag` class lands on the first ≥ 1 px move,
+   mirroring the result tab). */
+svg.rect-drag {
+  cursor: crosshair;
 }

@@ -71,6 +71,10 @@ interface Canvas {
   downClient: Map<number, { x: number; y: number }>;
   lastClient: { x: number; y: number } | null;
   pinchState: { prevMid: { x: number; y: number }; dist: number; k: number } | null;
+  /** 2026-12-13 follow-up: rect-zoom drag (middle button); `null` = inactive. */
+  rectDrag: { pointerId: number; down: { x: number; y: number }; armed: boolean } | null;
+  /** 2026-12-13 follow-up: selection overlay `[data-canvas-selection]`. */
+  selectionEl: SVGRectElement | null;
   viewportEl: SVGElement | null;
   gridRectEl: SVGRectElement | null;
   box: Box | null;
@@ -459,7 +463,10 @@ describe('<ws-canvas> free pan start/end (no Space)', () => {
     );
     expect(c.panning).toBe(true);
     expect(c.lastClient).toEqual({ x: 100, y: 50 });
-    expect(svg.classList.contains('panning')).toBe(true);
+    // Cursor rules (follow-up 2026-12-13): the `panning` class (grab
+    // cursor) does NOT land on pointerdown — a plain click must never
+    // change the cursor; it lands on the first ≥ 1 px move.
+    expect(svg.classList.contains('panning')).toBe(false);
   });
 
   it('non-primary buttons (1/2) do not start a pan', async () => {
@@ -503,7 +510,8 @@ describe('<ws-canvas> free pan start/end (no Space)', () => {
       pointer({ pointerType: 'mouse', clientX: 0, clientY: 0 })
     );
     expect(c.panning).toBe(true);
-    expect(svg.classList.contains('panning')).toBe(true);
+    // No cursor change on pointerdown (follow-up 2026-12-13).
+    expect(svg.classList.contains('panning')).toBe(false);
 
     c.onPointerUp(
       pointer({ pointerType: 'mouse', clientX: 10, clientY: 10 })
@@ -511,6 +519,165 @@ describe('<ws-canvas> free pan start/end (no Space)', () => {
     expect(c.panning).toBe(false);
     expect(c.lastClient).toBeNull();
     expect(svg.classList.contains('panning')).toBe(false);
+  });
+
+  it('cursor timing: the `panning` class lands on the first ≥ 1 px move, not below (follow-up 2026-12-13)', async () => {
+    const p = await page();
+    const c = canvas(p);
+    const svg = svgOf(p);
+    c.onPointerDown(
+      pointer({ pointerType: 'mouse', clientX: 100, clientY: 100 })
+    );
+    // 0.9 px move — below the 1 px cursor threshold: still `default`.
+    c.onPointerMove(
+      pointer({ pointerType: 'mouse', clientX: 100.9, clientY: 100 })
+    );
+    expect(svg.classList.contains('panning')).toBe(false);
+    // ≥ 1 px move: grab cursor from here on.
+    c.onPointerMove(
+      pointer({ pointerType: 'mouse', clientX: 101, clientY: 100 })
+    );
+    expect(svg.classList.contains('panning')).toBe(true);
+  });
+
+  it('pinch: the second pointerdown adds the `panning` class immediately (follow-up 2026-12-13)', async () => {
+    const p = await page();
+    const c = canvas(p);
+    const svg = svgOf(p);
+    c.onPointerDown(
+      pointer({ pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 })
+    );
+    expect(svg.classList.contains('panning')).toBe(false);
+    c.onPointerDown(
+      pointer({ pointerType: 'touch', pointerId: 2, clientX: 100, clientY: 0 })
+    );
+    expect(svg.classList.contains('panning')).toBe(true);
+  });
+});
+
+describe('<ws-canvas> middle-drag rect zoom (2026-12-13 follow-up)', () => {
+  /** Dispatch a PointerEvent on the SVG (jsdom: `Event` + custom fields). */
+  function pointerOnSvg(
+    type: string,
+    opts: { clientX?: number; clientY?: number; button?: number; pointerId?: number } = {}
+  ): Event {
+    return Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+      clientX: opts.clientX ?? 0,
+      clientY: opts.clientY ?? 0,
+      button: opts.button ?? 0,
+      pointerId: opts.pointerId ?? 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+    });
+  }
+
+  it('middle-button rect drag: crosshair from the first ≥ 1 px move, RAW rect overlay, centered release on pointerup (one `canvas-zoom`)', async () => {
+    const p = await page();
+    const h = host(p);
+    h.ast = miniAst();
+    await p.waitForChanges();
+    const svg = svgOf(p);
+    // client → viewBox scale 2: (20,20) → (10,10), (220,220) → (110,110).
+    stubCtm(svg, 2);
+    const events: string[] = [];
+    p.rootInstance.el.addEventListener('canvas-zoom', () => events.push('canvas-zoom'));
+
+    // Press with the middle button: no overlay yet, no pan, no click.
+    svg.dispatchEvent(pointerOnSvg('pointerdown', { button: 1, clientX: 20, clientY: 20 }));
+    expect(svg.querySelector('[data-canvas-selection]')).toBeNull();
+    expect(svg.classList.contains('rect-drag')).toBe(false);
+    // 2 px move: crosshair cursor, but not yet armed (no overlay).
+    svg.dispatchEvent(
+      pointerOnSvg('pointermove', { button: 1, clientX: 22, clientY: 20 })
+    );
+    expect(svg.classList.contains('rect-drag')).toBe(true);
+    expect(svg.querySelector('[data-canvas-selection]')).toBeNull();
+    // Armed move: the overlay shows the raw rect (press corner → pointer,
+    // no aspect lock).
+    svg.dispatchEvent(
+      pointerOnSvg('pointermove', { button: 1, clientX: 220, clientY: 220 })
+    );
+    const overlay = svg.querySelector('[data-canvas-selection]');
+    expect(overlay).not.toBeNull();
+    expect(Number(overlay!.getAttribute('x'))).toBeCloseTo(10, 6);
+    expect(Number(overlay!.getAttribute('y'))).toBeCloseTo(10, 6);
+    expect(Number(overlay!.getAttribute('width'))).toBeCloseTo(100, 6);
+    expect(Number(overlay!.getAttribute('height'))).toBeCloseTo(100, 6);
+    // Release: overlay gone, the rect centers — contain fit k1 =
+    // min(120/100, 120/100) = 1.2 (clamped to 0.1…50), rect world-center
+    // (60, 60) → viewBox center (60, 60): t = (60, 60) − 1.2·(60, 60) =
+    // (−22, −22). One `canvas-zoom` event.
+    svg.dispatchEvent(
+      pointerOnSvg('pointerup', { button: 1, clientX: 220, clientY: 220 })
+    );
+    expect(svg.querySelector('[data-canvas-selection]')).toBeNull();
+    expect(svg.classList.contains('rect-drag')).toBe(false);
+    const c = canvas(p);
+    expect(c.k).toBeCloseTo(1.2, 6);
+    expect(c.tx).toBeCloseTo(-22, 6);
+    expect(c.ty).toBeCloseTo(-22, 6);
+    expect(events).toEqual(['canvas-zoom']);
+  });
+
+  it('a degenerate drag (one dimension 0) zooms nothing; a plain click survives (no click suppression)', async () => {
+    const p = await page();
+    const h = host(p);
+    h.ast = miniAst();
+    await p.waitForChanges();
+    const svg = svgOf(p);
+    stubCtm(svg, 2);
+    const events: string[] = [];
+    p.rootInstance.el.addEventListener('canvas-zoom', () => events.push('canvas-zoom'));
+    // Purely horizontal drag: no overlay, no zoom on release.
+    svg.dispatchEvent(pointerOnSvg('pointerdown', { button: 1, clientX: 20, clientY: 20 }));
+    svg.dispatchEvent(
+      pointerOnSvg('pointermove', { button: 1, clientX: 120, clientY: 20 })
+    );
+    expect(svg.querySelector('[data-canvas-selection]')).toBeNull();
+    svg.dispatchEvent(
+      pointerOnSvg('pointerup', { button: 1, clientX: 120, clientY: 20 })
+    );
+    const c = canvas(p);
+    expect(c.k).toBe(1);
+    expect(c.tx).toBe(0);
+    expect(c.ty).toBe(0);
+    expect(events).toHaveLength(0);
+    // Press + release in place (plain middle click): no transform change,
+    // no event — the net click handler is not suppressed.
+    svg.dispatchEvent(pointerOnSvg('pointerdown', { button: 1, clientX: 60, clientY: 60 }));
+    svg.dispatchEvent(pointerOnSvg('pointerup', { button: 1, clientX: 60, clientY: 60 }));
+    expect(c.k).toBe(1);
+    expect(events).toHaveLength(0);
+  });
+
+  it('a right-button press during the rect drag cancels it (release zooms nothing)', async () => {
+    const p = await page();
+    const h = host(p);
+    h.ast = miniAst();
+    await p.waitForChanges();
+    const svg = svgOf(p);
+    stubCtm(svg, 2);
+    const events: string[] = [];
+    p.rootInstance.el.addEventListener('canvas-zoom', () => events.push('canvas-zoom'));
+    svg.dispatchEvent(pointerOnSvg('pointerdown', { button: 1, clientX: 20, clientY: 20 }));
+    svg.dispatchEvent(
+      pointerOnSvg('pointermove', { button: 1, clientX: 220, clientY: 220 })
+    );
+    expect(svg.querySelector('[data-canvas-selection]')).not.toBeNull();
+    // Right-click cancels the running rect drag (docs: right-click
+    // cancels a running drag).
+    svg.dispatchEvent(pointerOnSvg('pointerdown', { button: 2, clientX: 100, clientY: 100 }));
+    expect(svg.querySelector('[data-canvas-selection]')).toBeNull();
+    expect(svg.classList.contains('rect-drag')).toBe(false);
+    // The cancelled drag does not zoom on release.
+    svg.dispatchEvent(
+      pointerOnSvg('pointerup', { button: 1, clientX: 220, clientY: 220 })
+    );
+    const c = canvas(p);
+    expect(c.k).toBe(1);
+    expect(c.tx).toBe(0);
+    expect(c.ty).toBe(0);
+    expect(events).toHaveLength(0);
   });
 });
 

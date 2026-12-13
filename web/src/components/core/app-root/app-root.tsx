@@ -39,7 +39,7 @@ import {
 import { extractBlockSubckts } from '../../../sim/block-extract';
 import { formatOpReport } from '../../../sim/op-report';
 import { JobQueue, type JobRunner } from '../../../sim/job-queue';
-import { renderPlot, PLOT_HEIGHT, PLOT_WIDTH } from '../../../sim/plot';
+import { renderPlot, PLOT_HEIGHT, PLOT_WIDTH, PlotModel, PlotView } from '../../../sim/plot';
 import {
   dataFlagTextAnchor,
   DataFlag,
@@ -63,6 +63,7 @@ import { BUILD_TIME, BUILD_VERSION } from '../../../build-info';
 import { ToolbarMenu } from '../ws-toolbar/ws-toolbar';
 import { TaskbarJob } from '../ws-taskbar/ws-taskbar';
 import { attachResultPanZoom } from './result-pan-zoom';
+import { attachPlotGestures } from './plot-gestures';
 
 /**
  * `window.showDirectoryPicker()` (File System Access API; Chromium —
@@ -1941,6 +1942,16 @@ export class AppRoot {
     const selection: string[] = [];
     // Task 55: the plot height (divider drag); the divider clamps it.
     let plotHeight = PLOT_HEIGHT;
+    // 2026-12-13 (plot zoom/pan/units): the visible rectangle in RAW data
+    // coordinates (seconds + waveform values), per result tab; `null` =
+    // the full data range. The gesture module (`attachPlotGestures`)
+    // reads/writes it through the host below.
+    let plotView: PlotView | null = null;
+    let plotModel: PlotModel | null = null;
+    // 2026-12-13 (divider without rescale): forward declaration — the
+    // divider drag (registered before the schematic is created) freezes
+    // its height on the first drag with a real layout.
+    let schematic: SVGSVGElement | null = null;
     const renderPlotForSelection = (): void => {
       if (plotSvg === null) return;
       const filtered: SimulationResult = {
@@ -1955,14 +1966,24 @@ export class AppRoot {
       // viewBox then matches the element's aspect ratio → no letterboxing.
       const measured = plotSvg.clientWidth;
       const width = Number.isFinite(measured) && measured > 0 ? measured : PLOT_WIDTH;
-      renderPlot(filtered, plotSvg, defaultConfig, this.tr('plotHint'), width, plotHeight);
+      plotModel = renderPlot(
+        filtered,
+        plotSvg,
+        defaultConfig,
+        this.tr('plotHint'),
+        width,
+        plotHeight,
+        plotView,
+      );
     };
     if (isTran) {
       plotSvg = document.createElementNS(ns, 'svg');
       plotSvg.classList.add('result-plot');
       plotSvg.setAttribute('data-result-plot', '');
       // Delegated legend click: removes the curve (= re-click of the
-      // net in the schematic; docs „Read-only result viewer").
+      // net in the schematic; docs „Read-only result viewer"). The
+      // click works at any time — the Space-pan mode is removed
+      // (2026-12-13 gesture model).
       plotSvg.addEventListener('click', (ev: Event): void => {
         const target = ev.target as Element | null;
         const entry = target?.closest?.('[data-legend-entry]');
@@ -1975,6 +1996,16 @@ export class AppRoot {
         selection.splice(idx, 1);
         renderPlotForSelection();
       });
+      // 2026-12-13 (plot zoom/pan/units): rect-select zoom + Space-pan +
+      // double-click reset on the plot (mirrors `attachResultPanZoom`).
+      attachPlotGestures(plotSvg, {
+        getView: (): PlotView | null => plotView,
+        getModel: (): PlotModel | null => plotModel,
+        setView: (view: PlotView | null): void => {
+          plotView = view;
+          renderPlotForSelection();
+        },
+      }, defaultConfig);
       // Task 55 (user request 2026-12-13): draggable divider between
       // plot and schematic — dragging re-renders the plot with the new
       // height (the schematic takes the remaining space).
@@ -1987,6 +2018,10 @@ export class AppRoot {
       divider.setAttribute('role', 'separator');
       divider.setAttribute('aria-orientation', 'horizontal');
       let dividerDragging = false;
+      // 2026-12-13 (divider without rescale): the schematic height
+      // freezes on the first drag with a real layout (jsdom: no layout →
+      // the freeze is a no-op there).
+      let schematicFrozen = false;
       divider.addEventListener('pointerdown', (ev: Event): void => {
         const pe = ev as PointerEvent;
         if (pe.button !== 0) return;
@@ -2003,6 +2038,22 @@ export class AppRoot {
       divider.addEventListener('pointermove', (ev: Event): void => {
         if (!dividerDragging) return;
         const pe = ev as PointerEvent;
+        // 2026-12-13 (divider without rescale): on the FIRST drag with
+        // a real layout the schematic height freezes (inline `flex: none`
+        // + measured px) — the clip wrapper `.result-schematic-area`
+        // then simply clips the taller svg: the plan keeps its scale at
+        // ANY divider position (down = pushed out of the viewport, up =
+        // empty space below). jsdom has no layout (clientHeight 0) →
+        // the freeze is a no-op there (structure-only asserts).
+        if (
+          schematic !== null &&
+          !schematicFrozen &&
+          schematic.clientHeight > 0
+        ) {
+          schematicFrozen = true;
+          schematic.style.flex = 'none';
+          schematic.style.height = `${schematic.clientHeight}px`;
+        }
         // Height = distance from the plot's top edge to the pointer;
         // the plot's top edge stays put (the panel does not scroll
         // mid-drag), so this is stable while the height grows.
@@ -2044,7 +2095,7 @@ export class AppRoot {
     }
 
     // --- Snapshot schematic (read-only; current symbol map) -----------
-    const schematic = document.createElementNS(ns, 'svg');
+    schematic = document.createElementNS(ns, 'svg');
     schematic.classList.add('result-schematic');
     schematic.setAttribute('data-result-schematic', '');
     const viewport = renderSchematic(
@@ -2100,10 +2151,61 @@ export class AppRoot {
       // Net clicks toggle the `v(<net>)` curve in the plot (clicks
       // change only the display — the plan stays read-only).
       const hits = buildHitTargets(true);
+      // Whole-net hover highlight: hovering any target of a net
+      // highlights ALL hit targets of that net. The overlays live in
+      // their own layer below the hit targets (pointer-transparent)
+      // so the hit area stays wide while the highlight itself is
+      // thin and subtle. The layer is inside the viewport `<g>` and
+      // moves with the plan.
+      const netHighlight = document.createElementNS(ns, 'g');
+      netHighlight.setAttribute('data-result-net-highlight', '');
+      let hoveredNet: string | null = null;
+      const setNetHighlight = (net: string | null): void => {
+        if (net === hoveredNet) return;
+        hoveredNet = net;
+        netHighlight.textContent = '';
+        if (net === null) return;
+        for (const target of Array.from(hits.children)) {
+          if (target.getAttribute('data-net') !== net) continue;
+          if (target.tagName === 'line') {
+            const line = document.createElementNS(ns, 'line');
+            for (const attr of ['x1', 'y1', 'x2', 'y2']) {
+              line.setAttribute(attr, target.getAttribute(attr) ?? '');
+            }
+            line.setAttribute('stroke', '#FFFFFF');
+            line.setAttribute('stroke-opacity', '0.5');
+            line.setAttribute('stroke-width', '3');
+            line.setAttribute('stroke-linecap', 'round');
+            line.setAttribute('pointer-events', 'none');
+            netHighlight.append(line);
+          } else {
+            const circle = document.createElementNS(ns, 'circle');
+            circle.setAttribute('cx', target.getAttribute('cx') ?? '');
+            circle.setAttribute('cy', target.getAttribute('cy') ?? '');
+            circle.setAttribute('r', '8');
+            circle.setAttribute('fill', '#FFFFFF');
+            circle.setAttribute('fill-opacity', '0.18');
+            circle.setAttribute('pointer-events', 'none');
+            netHighlight.append(circle);
+          }
+        }
+      };
+      hits.addEventListener('pointerover', (ev: Event): void => {
+        const target = ev.target as Element | null;
+        const net = target?.getAttribute?.('data-net');
+        if (net === null || net === undefined || net === '') return;
+        setNetHighlight(net);
+      });
+      hits.addEventListener('pointerout', (ev: Event): void => {
+        // Moving between targets inside the layer keeps the highlight;
+        // leaving the layer (related target outside or null) clears it.
+        const related = (ev as MouseEvent).relatedTarget;
+        if (related instanceof Node && hits.contains(related)) return;
+        setNetHighlight(null);
+      });
       hits.addEventListener('click', (ev: Event): void => {
-        // Task 55: while Space is held the schematic is in pan mode —
-        // a click does nothing but drag (no curve toggle).
-        if (schematic.classList.contains('space-pan')) return;
+        // The click toggles the curve at any time — the Space-pan mode
+        // is removed (2026-12-13 gesture model).
         const target = ev.target as Element | null;
         const net = target?.getAttribute?.('data-net');
         if (net === null || net === undefined || net === '') return;
@@ -2115,8 +2217,16 @@ export class AppRoot {
         }
         renderPlotForSelection();
       });
+      viewport.append(netHighlight);
       viewport.append(hits);
-      panel.append(schematic);
+      // 2026-12-13 (divider without rescale): the clip wrapper around the
+      // schematic — it fills the height remaining after the (fixed) plot
+      // + divider and clips the frozen, taller svg (the plan never
+      // rescales; docs „Read-only result viewer").
+      const schematicArea = document.createElement('div');
+      schematicArea.classList.add('result-schematic-area');
+      schematicArea.append(schematic);
+      panel.append(schematicArea);
     } else {
       // --- `.op`: DATAFLAG labels (last time point) -------------------
       const voltageAt = (net: string): number | null => {

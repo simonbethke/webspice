@@ -23,7 +23,8 @@ function setup(): { svg: SVGSVGElement; viewport: SVGElement } {
   return { svg, viewport };
 }
 
-/** Pointer event for `dispatchEvent` (jsdom: `Event` + custom properties). */
+/** Pointer event for `dispatchEvent` (jsdom: `Event` + custom properties).
+ *  Cancelable so the handlers' `preventDefault` is observable. */
 function pointerEvent(
   type: string,
   opts: {
@@ -33,7 +34,7 @@ function pointerEvent(
     pointerId?: number;
   } = {}
 ): Event {
-  return Object.assign(new Event(type, { bubbles: true }), {
+  return Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
     button: opts.button ?? 0,
     clientX: opts.clientX ?? 0,
     clientY: opts.clientY ?? 0,
@@ -51,18 +52,6 @@ function wheelEvent(opts: {
     clientX: opts.clientX ?? 0,
     clientY: opts.clientY ?? 0,
     deltaY: opts.deltaY ?? -100,
-  });
-}
-
-/** Keyboard event for `dispatchEvent` (jsdom: `Event` + custom properties). */
-function keyEvent(
-  type: string,
-  opts: { key?: string; code?: string } = {}
-): Event {
-  return Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
-    key: opts.key ?? ' ',
-    code: opts.code ?? 'Space',
-    repeat: false,
   });
 }
 
@@ -141,12 +130,12 @@ describe('attachResultPanZoom (result-tab schematic pan/zoom)', () => {
     expect(svg.classList.contains('panning')).toBe(false);
   });
 
-  it('non-primary buttons do not start a pan', () => {
+  it('a right-button press does not start a pan (2026-12-13 gesture model)', () => {
     const { svg, viewport } = setup();
     stubCtm(svg, 2);
     attachResultPanZoom(svg, viewport);
     svg.dispatchEvent(
-      pointerEvent('pointerdown', { button: 1, clientX: 0, clientY: 0 })
+      pointerEvent('pointerdown', { button: 2, clientX: 0, clientY: 0 })
     );
     svg.dispatchEvent(
       pointerEvent('pointermove', { clientX: 50, clientY: 50 })
@@ -265,38 +254,141 @@ describe('attachResultPanZoom (result-tab schematic pan/zoom)', () => {
     expect(viewport.getAttribute('transform')).toBe(before);
   });
 
-  it('Space pan mode (Task 55): keydown adds `space-pan` (grab cursor) + prevents the page scroll, keyup removes it', () => {
+  // --- Middle-button rect zoom (2026-12-13 gesture model) -----------------
+
+  it('middle-button rect drag: preventDefault, crosshair cursor from the first ≥ 1 px move, overlay while dragging', () => {
     const { svg, viewport } = setup();
+    svg.setAttribute('viewBox', '0 0 200 100');
     stubCtm(svg, 2);
     attachResultPanZoom(svg, viewport);
-    const down = keyEvent('keydown');
-    document.dispatchEvent(down);
-    expect(svg.classList.contains('space-pan')).toBe(true);
-    // Space would scroll the page — the handler cancels it.
+    const down = pointerEvent('pointerdown', { button: 1, clientX: 20, clientY: 20 });
+    svg.dispatchEvent(down);
+    // No browser auto-scroll behind the plan.
     expect(down.defaultPrevented).toBe(true);
-    document.dispatchEvent(keyEvent('keyup'));
-    expect(svg.classList.contains('space-pan')).toBe(false);
+    // 1 px move: crosshair cursor, but not yet armed (no overlay).
+    svg.dispatchEvent(
+      pointerEvent('pointermove', { button: 1, clientX: 21, clientY: 20 })
+    );
+    expect(svg.classList.contains('rect-drag')).toBe(true);
+    expect(svg.querySelector('[data-result-selection]')).toBeNull();
+    // Armed move (≥ 4 px): the overlay shows the RAW rect (press corner
+    // → pointer, no aspect lock — 2026-12-13 follow-up).
+    svg.dispatchEvent(
+      pointerEvent('pointermove', { button: 1, clientX: 220, clientY: 220 })
+    );
+    const overlay = svg.querySelector('[data-result-selection]');
+    expect(overlay).not.toBeNull();
+    // Client (20,20)-(220,220) px = viewBox (10,10)-(110,110) (S=2):
+    // raw 100×100 viewBox units.
+    expect(Number(overlay!.getAttribute('x'))).toBeCloseTo(10, 6);
+    expect(Number(overlay!.getAttribute('y'))).toBeCloseTo(10, 6);
+    expect(Number(overlay!.getAttribute('width'))).toBeCloseTo(100, 6);
+    expect(Number(overlay!.getAttribute('height'))).toBeCloseTo(100, 6);
+    svg.dispatchEvent(
+      pointerEvent('pointerup', { button: 1, clientX: 220, clientY: 220 })
+    );
+    expect(svg.querySelector('[data-result-selection]')).toBeNull();
+    expect(svg.classList.contains('rect-drag')).toBe(false);
   });
 
-  it('Space on an interactive element stays with the control (Task 55): no `space-pan`, no preventDefault', () => {
+  it('rect release centers the rect: contain fit into the viewBox + rect world-center to the viewBox center', () => {
+    const { svg, viewport } = setup();
+    svg.setAttribute('viewBox', '0 0 200 100');
+    stubCtm(svg, 2);
+    attachResultPanZoom(svg, viewport);
+    svg.dispatchEvent(
+      pointerEvent('pointerdown', { button: 1, clientX: 20, clientY: 20 })
+    );
+    svg.dispatchEvent(
+      pointerEvent('pointermove', { button: 1, clientX: 220, clientY: 220 })
+    );
+    svg.dispatchEvent(
+      pointerEvent('pointerup', { button: 1, clientX: 220, clientY: 220 })
+    );
+    // Raw rect viewBox (10,10)-(110,110) → world 100×100 (k = 1) →
+    // k1 = min(200/100, 100/100) = 1; rect world-center (60, 60) →
+    // viewBox center (100, 50): t = (100, 50) − 1·(60, 60) = (40, −10).
+    expect(viewport.getAttribute('transform')).toBe('translate(40 -10) scale(1)');
+  });
+
+  it('a degenerate rect drag (one dimension 0) zooms nothing', () => {
+    const { svg, viewport } = setup();
+    svg.setAttribute('viewBox', '0 0 200 100');
+    stubCtm(svg, 2);
+    attachResultPanZoom(svg, viewport);
+    svg.dispatchEvent(
+      pointerEvent('pointerdown', { button: 1, clientX: 20, clientY: 20 })
+    );
+    // Purely horizontal drag (dy = 0) → the rect degenerates.
+    svg.dispatchEvent(
+      pointerEvent('pointermove', { button: 1, clientX: 220, clientY: 20 })
+    );
+    expect(svg.querySelector('[data-result-selection]')).toBeNull();
+    svg.dispatchEvent(
+      pointerEvent('pointerup', { button: 1, clientX: 220, clientY: 20 })
+    );
+    expect(viewport.getAttribute('transform')).toBeNull();
+  });
+
+  it('right-click during a rect drag cancels it (overlay gone, release zooms nothing)', () => {
+    const { svg, viewport } = setup();
+    svg.setAttribute('viewBox', '0 0 200 100');
+    stubCtm(svg, 2);
+    attachResultPanZoom(svg, viewport);
+    svg.dispatchEvent(
+      pointerEvent('pointerdown', { button: 1, clientX: 20, clientY: 20 })
+    );
+    svg.dispatchEvent(
+      pointerEvent('pointermove', { button: 1, clientX: 220, clientY: 220 })
+    );
+    expect(svg.querySelector('[data-result-selection]')).not.toBeNull();
+    // Right-button press cancels the running rect drag.
+    svg.dispatchEvent(
+      pointerEvent('pointerdown', { button: 2, clientX: 220, clientY: 220 })
+    );
+    expect(svg.querySelector('[data-result-selection]')).toBeNull();
+    expect(svg.classList.contains('rect-drag')).toBe(false);
+    // Further moves/releases belong to nothing more.
+    svg.dispatchEvent(
+      pointerEvent('pointermove', { button: 1, clientX: 240, clientY: 240 })
+    );
+    svg.dispatchEvent(
+      pointerEvent('pointerup', { button: 1, clientX: 240, clientY: 240 })
+    );
+    expect(viewport.getAttribute('transform')).toBeNull();
+  });
+
+  it('right-click during a running pan drag ends it (no further transform changes)', () => {
     const { svg, viewport } = setup();
     stubCtm(svg, 2);
     attachResultPanZoom(svg, viewport);
-    const input = document.createElement('input');
-    document.body.appendChild(input);
-    const ev = keyEvent('keydown');
-    input.dispatchEvent(ev);
-    expect(svg.classList.contains('space-pan')).toBe(false);
-    expect(ev.defaultPrevented).toBe(false);
+    svg.dispatchEvent(pointerEvent('pointerdown', { clientX: 100, clientY: 100 }));
+    svg.dispatchEvent(pointerEvent('pointermove', { clientX: 110, clientY: 100 }));
+    expect(viewport.getAttribute('transform')).toBe('translate(5 0) scale(1)');
+    svg.dispatchEvent(
+      pointerEvent('pointerdown', { button: 2, clientX: 110, clientY: 100 })
+    );
+    expect(svg.classList.contains('panning')).toBe(false);
+    svg.dispatchEvent(pointerEvent('pointermove', { clientX: 120, clientY: 100 }));
+    svg.dispatchEvent(pointerEvent('pointerup', { clientX: 120, clientY: 100 }));
+    expect(viewport.getAttribute('transform')).toBe('translate(5 0) scale(1)');
   });
 
-  it('detach() removes the Space key listeners (Task 55)', () => {
+  // --- Space-pan removed ---------------------------------------------------
+
+  it('no Space handling (2026-12-13 gesture model): keydown/keyup never add a space-pan class', () => {
     const { svg, viewport } = setup();
     stubCtm(svg, 2);
-    const detach = attachResultPanZoom(svg, viewport);
-    detach();
-    document.dispatchEvent(keyEvent('keydown'));
+    attachResultPanZoom(svg, viewport);
+    const keydown = Object.assign(
+      new Event('keydown', { bubbles: true, cancelable: true }),
+      { key: ' ', code: 'Space', repeat: false }
+    );
+    document.dispatchEvent(keydown);
     expect(svg.classList.contains('space-pan')).toBe(false);
+    document.dispatchEvent(new Event('keyup', { bubbles: true }));
+    expect(svg.classList.contains('space-pan')).toBe(false);
+    expect(viewport.getAttribute('transform')).toBeNull();
   });
 
   it('the `panning` class (grab cursor) lands on the first ≥ 1 px move, not on pointerdown; a plain click never sets it (Task 55)', () => {

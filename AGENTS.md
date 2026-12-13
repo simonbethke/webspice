@@ -54,6 +54,12 @@ Output rules:
   record the date and time under the task's headline in `tasks/tasklog.md`
   (moved to "Completed") and delete the task file. Only then may the next task start.
 
+## Versioning
+- Bump the patch version (third digit) unasked with every task: `Cargo.toml` and
+  `web/package.json`, kept in sync. The splash `BUILD_VERSION` is generated from
+  `web/package.json` by `web/build-info.cjs` at build time (never edit
+  `web/src/build-info.ts` by hand).
+
 ## Workflow
 1. Read docs (once), then the relevant code. Do not guess APIs.
    Locate with search first, then read only the needed range. Do not re-read unchanged files.

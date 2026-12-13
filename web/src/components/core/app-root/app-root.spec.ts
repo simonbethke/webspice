@@ -4550,7 +4550,7 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     expect(plot!.querySelector('[data-plot-empty]')).not.toBeNull();
   });
 
-  /* ---- Task 55: divider, hover class, Space click suppression ---- */
+  /* ---- Task 55: divider, hover class (+ 2026-12-13 gesture model) ---- */
 
   /** Open a finished `.tran` job's result tab and return the panel. */
   async function openTranResultPanel(p: SpecPage): Promise<HTMLElement> {
@@ -4571,22 +4571,24 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     expect(divider).not.toBeNull();
     expect(divider!.getAttribute('role')).toBe('separator');
     expect(divider!.getAttribute('aria-orientation')).toBe('horizontal');
-    // DOM order: plot → divider → schematic.
-    const order = Array.from(panel.children)
-      .filter(
-        (child) =>
-          child.hasAttribute('data-result-plot') ||
-          child.hasAttribute('data-result-divider') ||
-          child.hasAttribute('data-result-schematic')
-      )
-      .map((child) =>
-        child.hasAttribute('data-result-plot')
-          ? 'plot'
-          : child.hasAttribute('data-result-divider')
-            ? 'divider'
-            : 'schematic'
-      );
-    expect(order).toEqual(['plot', 'divider', 'schematic']);
+    // DOM order: plot → divider → clip wrapper (2026-12-13
+    // divider-without-rescale); the schematic svg sits INSIDE the
+    // wrapper `.result-schematic-area`.
+    const children = Array.from(panel.children);
+    const plotIdx = children.findIndex((c) =>
+      c.hasAttribute('data-result-plot')
+    );
+    const dividerIdx = children.findIndex((c) =>
+      c.hasAttribute('data-result-divider')
+    );
+    const areaIdx = children.findIndex((c) =>
+      c.classList.contains('result-schematic-area')
+    );
+    expect(plotIdx).toBeGreaterThanOrEqual(0);
+    expect(dividerIdx).toBe(plotIdx + 1);
+    expect(areaIdx).toBe(dividerIdx + 1);
+    const area = children[areaIdx]!;
+    expect(area.querySelector('[data-result-schematic]')).not.toBeNull();
   });
 
   it('`.op` result tab: no divider, hit targets carry no `result-hit` (Task 55)', async () => {
@@ -4598,6 +4600,9 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     await clickTaskResult(p, 'job-1');
     const panel = resultPanelOf(p, 'job-1');
     expect(panel.querySelector('[data-result-divider]')).toBeNull();
+    // No clip wrapper either (2026-12-13 divider-without-rescale: the
+    // wrapper exists in `.tran` panels only).
+    expect(panel.querySelector('.result-schematic-area')).toBeNull();
     const hits = panel.querySelector('[data-result-hits]')!;
     expect(hits.children.length).toBeGreaterThan(0);
     expect(hits.querySelector('.result-hit')).toBeNull();
@@ -4636,6 +4641,78 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     expect(plot.getAttribute('height')).toBe('360');
   });
 
+  it('`.tran` result tab: rect-select zoom re-renders the plot with the zoomed section (2026-12-13)', async () => {
+    await seedReferenceLibrary();
+    simState.ast = TRAN_AST;
+    simState.result = TRAN_SIM_JSON;
+    const p = await page();
+    await flush();
+    await loadAst(p);
+    await runSimulation(p);
+    const panel = await openTranResultPanel(p);
+    const plot = panel.querySelector<SVGSVGElement>('[data-result-plot]')!;
+    // Draw a curve (net click on `1`).
+    panel
+      .querySelector('[data-result-hits] [data-net="1"]')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(plot.querySelectorAll('polyline[data-curve]')).toHaveLength(1);
+    // jsdom has no layout: stub the plot size (the fallback render
+    // already used `PLOT_WIDTH` 720 — the box matches the viewBox 1:1).
+    fixSize(plot, 720, 400);
+    (plot as unknown as { getBoundingClientRect: () => unknown })
+      .getBoundingClientRect = () => ({
+      left: 0,
+      top: 0,
+      width: 720,
+      height: 400,
+      x: 0,
+      y: 0,
+      right: 720,
+      bottom: 400,
+    });
+    // Rect select (middle button, 2026-12-13 gesture model): press
+    // (164, 68) → drag to (400, 300) → release.
+    plot.dispatchEvent(
+      pointerEvent('pointerdown', { clientX: 164, clientY: 68, button: 1 })
+    );
+    plot.dispatchEvent(
+      pointerEvent('pointermove', { clientX: 400, clientY: 300, button: 1 })
+    );
+    plot.dispatchEvent(
+      pointerEvent('pointerup', { clientX: 400, clientY: 300, button: 1 })
+    );
+    // The plot re-rendered with the zoomed section: TRAN_SIM_JSON times
+    // 0…1e-3 s → display 0…1 ms; the raw-rect rule (2026-12-13
+    // follow-up) takes the rect's data range as the view: press (164, 68)
+    // → (400, 300) spans raw 100/636/1e3…336/636/1e3 s (dx = 236 px →
+    // span ≈ 0.37 ms → unit µs, powers of 1000) → display 157…528 µs →
+    // the x tick labels (anchor `middle`) fall inside that range (ticks
+    // 200…500, step 50).
+    const labelTexts = Array.from(
+      plot.querySelectorAll('[data-plot-labels] text'),
+    );
+    const xLabels = labelTexts
+      .filter((t) => t.getAttribute('text-anchor') === 'middle')
+      .map((t) => parseFloat(t.textContent ?? ''));
+    expect(xLabels.length).toBeGreaterThan(0);
+    for (const value of xLabels) {
+      expect(value).toBeGreaterThanOrEqual(157);
+      expect(value).toBeLessThanOrEqual(529);
+    }
+    // The unit stands after every tick number (2026-12-13 follow-up —
+    // the standalone `[data-plot-units]` labels are gone): x ticks end
+    // in the visible-span unit `µs`, y ticks in `V` (voltage curve).
+    expect(plot.querySelector('[data-plot-units]')).toBeNull();
+    for (const t of labelTexts) {
+      const text = t.textContent ?? '';
+      if (t.getAttribute('text-anchor') === 'middle') {
+        expect(text).toMatch(/ µs$/);
+      } else {
+        expect(text).toMatch(/ V$/);
+      }
+    }
+  });
+
   it('`.tran` hit targets carry `result-hit` (hover highlight + copy cursor) (Task 55)', async () => {
     await seedReferenceLibrary();
     simState.ast = TRAN_AST;
@@ -4652,7 +4729,7 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     }
   });
 
-  it('Space held (`space-pan` on the schematic): a hit-target click does not toggle the curve (Task 55)', async () => {
+  it('`.tran` hover highlights the whole net, not just the hovered segment (follow-up)', async () => {
     await seedReferenceLibrary();
     simState.ast = TRAN_AST;
     simState.result = TRAN_SIM_JSON;
@@ -4661,21 +4738,80 @@ describe('<app-root> since Task 52: async simulation jobs', () => {
     await loadAst(p);
     await runSimulation(p);
     const panel = await openTranResultPanel(p);
-    const plot = panel.querySelector<SVGSVGElement>('[data-result-plot]')!;
-    const schematic = panel.querySelector('[data-result-schematic]')!;
-    const clickNet = (): void => {
-      const target = panel.querySelector('[data-result-hits] [data-net="1"]');
-      if (target === null) throw new Error('hit target for net 1 not found');
-      target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    };
-    // Space pan mode: the click does nothing (drag is the only effect).
-    schematic.classList.add('space-pan');
-    clickNet();
-    expect(plot.querySelector('[data-legend-entry]')).toBeNull();
-    // Without Space the same click toggles the curve again.
-    schematic.classList.remove('space-pan');
-    clickNet();
-    expect(plot.querySelectorAll('[data-legend-entry]')).toHaveLength(1);
+    const hits = panel.querySelector('[data-result-hits]')!;
+    const layer = panel.querySelector('[data-result-net-highlight]')!;
+    expect(layer).not.toBeNull();
+    // Group the hit targets by net; the reference AST has a net whose
+    // two wire segments share the endpoint (150, 200).
+    const targets = Array.from(hits.children) as Element[];
+    const byNet = new Map<string, Element[]>();
+    for (const target of targets) {
+      const net = target.getAttribute('data-net') ?? '';
+      const group = byNet.get(net) ?? [];
+      group.push(target);
+      byNet.set(net, group);
+    }
+    let hoverTarget: Element | null = null;
+    let hoverNet = '';
+    for (const [net, group] of byNet) {
+      const lines = group.filter((t) => t.tagName === 'line');
+      if (lines.length >= 2) {
+        hoverNet = net;
+        hoverTarget = lines[0];
+        break;
+      }
+    }
+    expect(hoverTarget).not.toBeNull();
+    const group = byNet.get(hoverNet)!;
+    // Hover one segment → the whole net highlights: one overlay per
+    // hit target of the net (nothing for the other nets — the layer
+    // holds exactly the group's targets).
+    hoverTarget.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+    expect(layer.children).toHaveLength(group.length);
+    // Wire overlays mirror the hit-target geometry exactly.
+    for (const line of group.filter((t) => t.tagName === 'line')) {
+      const overlay = Array.from(layer.children).find(
+        (child) =>
+          child.tagName === 'line' &&
+          child.getAttribute('x1') === line.getAttribute('x1') &&
+          child.getAttribute('y1') === line.getAttribute('y1') &&
+          child.getAttribute('x2') === line.getAttribute('x2') &&
+          child.getAttribute('y2') === line.getAttribute('y2')
+      );
+      expect(overlay).toBeDefined();
+    }
+    // Moving to another target of the same net keeps the highlight
+    // (no rebuild — the very same nodes stay in the layer).
+    const before = Array.from(layer.children);
+    const sibling = group.find((t) => t !== hoverTarget)!;
+    sibling.dispatchEvent(
+      new MouseEvent('pointerover', {
+        bubbles: true,
+        relatedTarget: hoverTarget,
+      })
+    );
+    expect(Array.from(layer.children)).toEqual(before);
+    // Leaving the layer (related target outside) clears it.
+    const outside = panel.querySelector('[data-result-schematic]')!;
+    sibling.dispatchEvent(
+      new MouseEvent('pointerout', { bubbles: true, relatedTarget: outside })
+    );
+    expect(layer.children).toHaveLength(0);
+    // Hovering a FLAG circle highlights its net's targets too (the
+    // circle overlay path).
+    const circle = targets.find((t) => t.tagName === 'circle');
+    if (circle !== undefined) {
+      circle.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }));
+      const circleNet = circle.getAttribute('data-net') ?? '';
+      expect(layer.children).toHaveLength(byNet.get(circleNet)!.length);
+      const overlay = Array.from(layer.children).find(
+        (child) =>
+          child.tagName === 'circle' &&
+          child.getAttribute('cx') === circle.getAttribute('cx') &&
+          child.getAttribute('cy') === circle.getAttribute('cy')
+      );
+      expect(overlay).toBeDefined();
+    }
   });
 
   it('`.tran` progress: the first sample switches the bar to determinate (fill 50 % + `50 %` text, Task 54: no timer text); a run without samples stays indeterminate without percent', async () => {

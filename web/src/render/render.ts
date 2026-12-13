@@ -66,6 +66,8 @@ export interface RenderConfig {
   plotTextColor: string;
   /** Plot window (Task 47): tick label font size (px). */
   plotFontSize: number;
+  /** Plot (2026-12-13): dash pattern of the horizontal 0 V line. */
+  plotZeroLineDash: string;
   markUnconnectedPins: boolean;
   showGridPoints: boolean;
 }

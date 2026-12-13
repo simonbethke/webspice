@@ -3,21 +3,21 @@ Circuit: * D:\rust\webspice\Lumex.asc
 WARNING: Less than two connections to node BIAS.  This node is used by V3.
 Direct Newton iteration for .op point succeeded.
 
-Date: Sat Dec 12 17:15:06 2026
-Total elapsed time: 63.500 seconds.
+Date: Sun Dec 13 10:38:49 2026
+Total elapsed time: 52.540 seconds.
 
 tnom = 27
 temp = 27
 method = modified trap
-totiter = 6291761
-traniter = 6291746
-tranpoints = 1559408
-accept = 1066524
-rejected = 492884
+totiter = 6292214
+traniter = 6292199
+tranpoints = 1559526
+accept = 1066440
+rejected = 493086
 matrix size = 123
 fillins = 104
 solver = Normal
-Thread vector: 25.0/3.9[6] 2.0/1.0[6] 2.1/1.1[6] 0.3/0.6[1]  2592/500
-Matrix Compiler1:     839 opcodes  2.5/[0.9]/1.0
-Matrix Compiler2: 12.40 KB object code size  0.7/0.8/[0.6]
+Thread vector: 26.2/4.2[6] 2.5/1.5[6] 2.4/1.1[6] 0.3/0.6[1]  2592/500
+Matrix Compiler1:     839 opcodes  2.5/[0.9]/1.1
+Matrix Compiler2: 12.40 KB object code size  0.7/0.9/[0.7]
 

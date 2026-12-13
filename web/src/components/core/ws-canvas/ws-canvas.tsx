@@ -24,6 +24,15 @@ import {
 const PAN_START_THRESHOLD_PX = 4;
 
 /**
+ * Drag-cursor threshold (client pixels, user follow-up 2026-12-13;
+ * docs „Hover highlight + cursor rules"): the `panning` class (→ grab
+ * cursor) lands on the **first ≥ 1 px move** — a plain click (press +
+ * release in place) never changes the cursor. Mirrors
+ * `result-pan-zoom.ts` (Task 55).
+ */
+const DRAG_CURSOR_THRESHOLD_PX = 1;
+
+/**
  * `<ws-canvas>` (docs „Canvas component (Task 45)"): the drawing area —
  * SVG host + pan/zoom viewport + plan grid, extracted from
  * `<app-root>`. The component does **not** render autonomously:
@@ -111,6 +120,16 @@ export class WsCanvas {
     dist: number;
     k: number;
   } | null = null;
+  /**
+   * Rect-zoom drag (follow-up 2026-12-13; docs „Behavior of
+   * `<ws-canvas>`"): middle-button press → pointer, the **raw rect**
+   * from the press corner to the pointer; `armed` lands at the 4 px
+   * threshold (late capture), `null` outside a rect drag.
+   */
+  private rectDrag: { pointerId: number; down: Point; armed: boolean } | null =
+    null;
+  /** Dashed overlay rect of the running rect drag (`null` when idle). */
+  private selectionEl: SVGRectElement | null = null;
 
   /**
    * The rendered viewport `<g>` (`null` before the first render). The
@@ -173,8 +192,13 @@ export class WsCanvas {
       this.viewportEl = null;
       this.gridRectEl = null;
       this.box = null;
+      // The rect-drag overlay (if any) was removed with the host.
+      this.selectionEl = null;
       return;
     }
+    // `renderSchematic()` empties the host — the overlay reference dies
+    // with it (the drag re-creates it on the next move).
+    this.selectionEl = null;
     this.viewportEl = renderSchematic(ast, svg, this.symbols, this.renderConfig);
     this.installPlanGrid();
     this.box = contentBox(ast);
@@ -472,8 +496,110 @@ export class WsCanvas {
     svg.releasePointerCapture(pointerId);
   }
 
+  /**
+   * The selection rectangle for a rect drag (press → current, client
+   * pixels) — the **2026-12-13 raw-rect rule** (same as the plot rect
+   * and the result schematic): the overlay always shows the raw rect
+   * from the press corner to the pointer (no aspect lock, no dimension
+   * clamping — all four drag directions). A degenerate offset (one
+   * dimension 0) → `null` (the release zooms nothing).
+   */
+  private rectFromDrag(
+    a: Point,
+    b: Point
+  ): { x: number; y: number; width: number; height: number } | null {
+    const w = Math.abs(b.x - a.x);
+    const h = Math.abs(b.y - a.y);
+    if (!(w > 0) || !(h > 0)) return null; // degenerate → no zoom
+    return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: w, height: h };
+  }
+
+  /** The dashed overlay rect of the running rect drag (created on first
+   *  use, appended to the shadow `<svg>`); `null` without an `<svg>`. */
+  private ensureSelectionEl(): SVGRectElement | null {
+    const svg = this.svgEl;
+    if (svg === null) return null;
+    if (this.selectionEl === null) {
+      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      rect.setAttribute('data-canvas-selection', '');
+      rect.setAttribute('fill', 'rgba(236,229,218,0.08)');
+      rect.setAttribute('stroke', '#ECE5DA');
+      rect.setAttribute('stroke-dasharray', '4 3');
+      rect.setAttribute('stroke-width', '1');
+      svg.appendChild(rect);
+      this.selectionEl = rect;
+    }
+    return this.selectionEl;
+  }
+
+  /** Remove the rect-drag overlay (idempotent). */
+  private removeSelectionEl(): void {
+    if (this.selectionEl !== null) {
+      this.selectionEl.remove();
+      this.selectionEl = null;
+    }
+  }
+
+  /**
+   * Rect-zoom release (2026-12-13 raw-rect rule): the rect's **center
+   * goes to the view center** — contain fit (`k1 = clampK(min(vb.w/worldW,
+   * vb.h/worldH))`, the whole rect stays visible), then the rect
+   * world-center maps onto the viewBox center: `t = vbCenter −
+   * k1·worldCenter`. Writes through `setViewport` (fires `canvas-zoom`).
+   */
+  private releaseRectZoom(a: Point, b: Point): void {
+    const raw = this.rectFromDrag(a, b);
+    if (raw === null) return; // degenerate → nothing to zoom
+    const pa = this.clientToViewBox({ x: raw.x, y: raw.y });
+    const pb = this.clientToViewBox({
+      x: raw.x + raw.width,
+      y: raw.y + raw.height,
+    });
+    const vb = this.parseViewBox();
+    const worldW = Math.abs(pb.x - pa.x) / this.k;
+    const worldH = Math.abs(pb.y - pa.y) / this.k;
+    if (!(worldW > 0) || !(worldH > 0)) return;
+    const k1 = clampK(Math.min(vb.w / worldW, vb.h / worldH));
+    if (!Number.isFinite(k1) || !(k1 > 0)) return;
+    // World corners of the rect (undo the current transform), then the
+    // centered mapping.
+    const wcx = ((pa.x - this.tx) / this.k + (pb.x - this.tx) / this.k) / 2;
+    const wcy = ((pa.y - this.ty) / this.k + (pb.y - this.ty) / this.k) / 2;
+    this.setViewport(k1, {
+      x: vb.x + vb.w / 2 - k1 * wcx,
+      y: vb.y + vb.h / 2 - k1 * wcy,
+    });
+  }
+
   private onPointerDown = (ev: PointerEvent): void => {
-    if (ev.button !== 0 || this.svgEl === null) return;
+    if (this.svgEl === null) return;
+    if (ev.button === 2) {
+      // Right-click cancels a running drag (rect or pan/pinch): the
+      // overlay is removed and the release does nothing.
+      if (this.rectDrag !== null || this.panning) {
+        this.rectDrag = null;
+        this.removeSelectionEl();
+        this.svgEl.classList.remove('rect-drag');
+        this.endPan();
+      }
+      return;
+    }
+    if (ev.button === 1) {
+      // Middle-button drag = rect zoom (follow-up 2026-12-13);
+      // `preventDefault` suppresses the browser auto-scroll.
+      if (this.rectDrag !== null || this.panning) return;
+      this.rectDrag = {
+        pointerId: ev.pointerId,
+        down: { x: ev.clientX, y: ev.clientY },
+        armed: false,
+      };
+      ev.preventDefault();
+      return;
+    }
+    if (ev.button !== 0) return;
+    // The rect drag owns its pointer — a left-button press during it is
+    // ignored (no pan on top of a running rect zoom).
+    if (this.rectDrag !== null) return;
     // Docs „Verhalten" → pinch zoom (Task 21): three+ pointers ignored —
     // the first two remain the gesture.
     if (this.panning && this.pointers.size >= 2) return;
@@ -481,8 +607,11 @@ export class WsCanvas {
     if (!this.panning) {
       // Gesture start (Task 19): free drag pan with the primary button,
       // Space key dropped; 2nd finger begins the pinch (Task 21).
+      // Cursor rules (follow-up 2026-12-13): NO class on pointerdown —
+      // a plain click must never change the cursor; the `panning` class
+      // (grab) lands on the first ≥ 1 px move (`onPointerMove`) or
+      // immediately with the 2nd pinch finger.
       this.panning = true;
-      this.svgEl.classList.add('panning');
       this.pinchState = null;
       this.lastClient = { x: ev.clientX, y: ev.clientY };
     }
@@ -508,6 +637,9 @@ export class WsCanvas {
         this.panArmed.add(id);
         this.setPointerCaptureFinger(id);
       }
+      // Follow-up 2026-12-13: a pinch is a drag — grab cursor from the
+      // start (mirrors `result-pan-zoom.ts`, Task 55).
+      this.svgEl.classList.add('panning');
       return;
     }
     // Task 48: a single pointer does NOT capture yet — the pan (and
@@ -517,6 +649,46 @@ export class WsCanvas {
   };
 
   private onPointerMove = (ev: PointerEvent): void => {
+    if (this.rectDrag !== null && ev.pointerId === this.rectDrag.pointerId) {
+      const svg = this.svgEl;
+      if (svg === null) return;
+      // Rect-zoom drag: overlay rectangle (viewBox units) — the **raw
+      // rect** from the press corner to the pointer (2026-12-13
+      // raw-rect rule); the `rect-drag` (crosshair) class lands on the
+      // first ≥ 1 px move, the overlay arms at the 4 px threshold
+      // (late capture — a plain middle click stays a click).
+      const moved = Math.hypot(
+        ev.clientX - this.rectDrag.down.x,
+        ev.clientY - this.rectDrag.down.y
+      );
+      if (!this.rectDrag.armed) {
+        if (moved >= DRAG_CURSOR_THRESHOLD_PX) {
+          svg.classList.add('rect-drag');
+        }
+        if (moved < PAN_START_THRESHOLD_PX) return;
+        this.rectDrag.armed = true;
+        this.setPointerCaptureFinger(ev.pointerId);
+        // The overlay is created below — only once the rectangle is
+        // non-degenerate (a degenerate drag shows no overlay at all).
+      }
+      const raw = this.rectFromDrag(this.rectDrag.down, {
+        x: ev.clientX,
+        y: ev.clientY,
+      });
+      if (raw === null) return; // degenerate → no overlay, no zoom
+      const rect = this.ensureSelectionEl();
+      if (rect === null) return;
+      const pa = this.clientToViewBox({ x: raw.x, y: raw.y });
+      const pb = this.clientToViewBox({
+        x: raw.x + raw.width,
+        y: raw.y + raw.height,
+      });
+      rect.setAttribute('x', String(pa.x));
+      rect.setAttribute('y', String(pa.y));
+      rect.setAttribute('width', String(Math.abs(pb.x - pa.x)));
+      rect.setAttribute('height', String(Math.abs(pb.y - pa.y)));
+      return;
+    }
     if (!this.panning || this.svgEl === null) return;
     if (!this.pointers.has(ev.pointerId)) return;
     this.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
@@ -559,6 +731,12 @@ export class WsCanvas {
       const down = this.downClient.get(ev.pointerId);
       if (down === undefined) return;
       const moved = Math.hypot(ev.clientX - down.x, ev.clientY - down.y);
+      // Follow-up 2026-12-13 (mirrors `result-pan-zoom.ts`, Task 55):
+      // grab cursor from the first ≥ 1 px move — a plain click never
+      // sets it. The pan itself still arms at the 4 px threshold below.
+      if (moved >= DRAG_CURSOR_THRESHOLD_PX) {
+        this.svgEl.classList.add('panning');
+      }
       if (moved < PAN_START_THRESHOLD_PX) return;
       this.panArmed.add(ev.pointerId);
       this.setPointerCaptureFinger(ev.pointerId);
@@ -578,6 +756,21 @@ export class WsCanvas {
   };
 
   private onPointerUp = (ev: PointerEvent): void => {
+    if (this.rectDrag !== null && ev.pointerId === this.rectDrag.pointerId) {
+      // Rect-zoom release: overlay gone; an armed drag centers the rect
+      // (contain fit + rect world-center → viewBox center).
+      const armed = this.rectDrag.armed;
+      const down = this.rectDrag.down;
+      this.rectDrag = null;
+      this.removeSelectionEl();
+      const svg = this.svgEl;
+      if (svg !== null) svg.classList.remove('rect-drag');
+      this.releasePointerCaptureFinger(ev.pointerId);
+      // A press without a move (or a cancel) stays a click — no zoom.
+      if (!armed || ev.type === 'pointercancel') return;
+      this.releaseRectZoom(down, { x: ev.clientX, y: ev.clientY });
+      return;
+    }
     if (!this.panning || !this.pointers.has(ev.pointerId)) return;
     this.releasePointerCaptureFinger(ev.pointerId);
     this.pointers.delete(ev.pointerId);

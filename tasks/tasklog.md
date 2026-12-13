@@ -10,6 +10,15 @@ und die Task-Datei löschen. Danach beginnt der nächste Task.
 Reihenfolge: strikt aufsteigend nach Nummer.
 
 ## Pending
+- Stencil-Komponenten: Plot-Host, Tab-Leiste, Ergebnis-Pane/Split-Divider,
+  Kontextmenü (`tasks/56-stencil-plot-tab-split-components.md`)
+  User-Frage 2026-12-13 → User-Wunsch: extrahieren. Hintergrund: die drei
+  Bereiche sind aktuell imperativer Monolith-Code in `app-root.tsx`
+  (Re-Render-Schutz, Task-46-Muster) — das Task-Spec behält dieses Muster
+  bei (ws-canvas-Vorbild) und kapselt nur die Bereiche. Zusätzlich
+  `<ws-context-menu>` (Rechtsklick, generisch — Menüeinträge vom Consumer
+  je Klickziel; erster/einziger Eintrag: „Zoom to fit view" in Plot +
+  Skematik).
 
 ## Backlog
 - GitHub Action Build+Deploy bei Push (ultimativ) (`tasks/backlog-github-action.md`)
@@ -18,6 +27,72 @@ Reihenfolge: strikt aufsteigend nach Nummer.
   freien Nummer in „Pending" aufnehmen.
 
 ## Completed
+
+### 57 — Plot/Plan-Follow-ups: einheitliches Gesten-Modell, Zoom-Out-Limit, neue Rechteck-Regel, 0V-Linie, Divider ohne Rescale
+2026-12-13 15:49 — Fünf User-Requests (2026-12-13), nur Web, kein Rust,
+keine neuen i18n-Keys: (1) **Einheitliches Gesten-Modell** — Plot und
+Ergebnis-Schematic: Links-Klick + Drag **pannt**, Mittel-Klick + Drag
+**zoomt ins Rechteck** (auch in der Skematik, neu), Rad/2-Finger-Pinch
+**zoomt**, Rechtsklick **bricht** einen laufenden Drag ab, Doppelklick
+setzt zurück (Plot); Space-Pan **überall entfernt** (keine Key-Listener,
+keine `space-pan`-Klasse). `plot-gestures.ts` neu geschrieben
+(lokaler 2-Finger-Pinch — die `viewport.ts`-Pure-Funktionen passen
+nicht auf die Datenkoordinaten-Ansicht); Skematik-Mittel-Drag-Rechteck
+gemappt auf `k`/`tx`/`ty`. (2) **Zoom-Out-Limit** — Wheel-Zoom-Out im
+Plot-Bereich klemmt am vollen Datenbereich (`PlotModel.fullRange`,
+Rand-Clamp pro Achse); Ausnahmen: y-Achsen-Streifen-Rad zoomt y
+**frei**, x-Achsen-Streifen bleibt geclampt; Rechteck-Zoom
+safety-geclampt, Pan bleibt unbegrenzt. (3) **Neue Rechteck-Regel**
+(ersetzt „expanded — never shrunk"): das Rechteck behält die
+Viewport-Aspekt, **keine Dimension über den Mouse-Offset**
+(`w = min(|dx|, |dy| × aspect)`, `h = w / aspect`), verankert am
+**top-left der Press-/Cursor-Box** (alle vier Richtungen);
+degenerierter Drag (eine Dimension 0) → kein Zoom, **kein Overlay**.
+(4) **0V-Linie** — horizontal, gestrichelt (`plotZeroLineDash`,
+Default `"6 4"`; Farbe `plotGridColor`), volle Plotbreite,
+Hintergrund-Layer (`[data-plot-zero-line]`), gezeichnet solange
+`yMin ≤ 0 ≤ yMax` (Randfall `yMax === 0` inklusive). (5) **Divider
+ohne Rescale** — der Divider-Drag skaliert den Plan nie neu:
+Schematic-Höhe friert beim ersten Drag mit echtem Layout ein
+(inline `flex: none` + gemessene px), Clip-Wrapper
+`.result-schematic-area` clipped — Drag nach unten schiebt den Plan
+aus dem Viewport, Drag nach oben zeigt leeren Raum. Cursor-Regeln:
+idle = Pfeil, Netz-Hover = `copy`, Pan-Drag = `grab`, Rechteck-Drag
+= `crosshair` (`.rect-drag`), Divider = `row-resize`.
+- **Bugfixes aus den neuen Tests**: Auswahl-Overlay erst nach dem
+Degeneracy-Check anlegen (Plot + Skematik — degenerierter Drag lässt
+kein leeres Overlay zurück); Skematik-Rechteck-Release mappt
+Client-px über `clientToViewBox` vor `k1`/`t'` (zuvor viewBox-
+Einheiten); x-Achsen-Streifen-Wheel-Zweig bekommt den `sameView`-
+No-Op-Guard.
+- **Tests**: `npm run test` grün — **637/637, 22 Suites**
+(`plot-gestures.spec.ts` neu geschrieben, `result-pan-zoom.spec.ts`,
+`app-root.spec.ts`, `plot.spec.ts` neue `fullRange`- + `0 V line`-
+Blöcke, `render.spec.ts` Strict-Config mit `plotZeroLineDash`).
+`npx tsc --noEmit` + `npm run build` grün. Rust unverändert:
+`cargo clippy … -D warnings`, `cargo test -q` (96+1+20+1),
+`cargo fmt --all` sauber.
+- **GUI-Evidenz** (DOM-verifiziert; Screenshot nicht visuell prüfbar
+— kein Bild-Input): `plot-gestures-zeroline-2026-12-13.jpeg`
+(`sine-demo.asc`: V1 `SINE(0 5 1k)` + R1 1k, `.tran 1u 5m`,
+Bibliothek `sym.zip` 60 Symbole, Job „Fertig", Netz 1 → `v(1)`):
+Links-Pan (+60 px Inhalt folgt, `panning` → `grab`, Doppelklick-
+Reset), Mittel-Rechteck-Zoom (in den Bereich 0.8–1.4 ms / 1.5–3.5 V,
+`rect-drag` → `crosshair`), rein horizontaler Drag → kein Zoom/kein
+Overlay, Wheel-Clamp (Zoom-Out am vollen Bereich = No-Op), y-Streifen
+freier Zoom-Out (−4…4 V → −10…10 V), x-Streifen geclampt, 0V-Linie
+(Dash `6 4`, Grid-Farbe, y = 192 zentriert, DOM-Reihenfolge
+grid → zero → axes), Divider-Drag (Plot 400 → 350 → 254 px,
+Schematic fixiert bei 1435 px — viewBox unverändert), Rechtsklick-Abbruch
+(Plot + Skematik: Overlay weg, Zoom erhalten), Netz-Hover `copy`,
+Divider `row-resize`, Space = No-Op.
+- **Docs**: „Plot zoom/pan/units" (Gesten-Modell, Zoom-Limits,
+Rechteck-Regel, 0V-Linie), „Read-only result viewer" (Cursor-
+Regeln, Divider ohne Rescale), „Render configuration"
+(`plotZeroLineDash`), „Required test cases", „Evidence (GUI
+acceptance)" (1 Eintrag), Changelog.
+- Task-Datei `57-plot-zoom-rect-zeroline-divider.md` mit Abschluss
+gelöscht.
 
 ### 55 — Ergebnis-Tab: Hover-Highlight, Cursor-Regeln (inkl. Space-Pan), ziehbarer Plot/Schematic-Divider
 2026-12-13 00:59 — Drei User-Follow-ups (2026-12-13), nur Web, kein Rust,

@@ -28,6 +28,10 @@
   max-width: 360px;
   max-height: 220px;
   overflow-y: auto;
+  /* No horizontal scrollbar (user follow-up 2026-12-13): rows may not
+     push the list wider than `max-width` — the analyzed directive is
+     the shrinkable item (ellipsis, see `.taskbar-analysis`). */
+  overflow-x: hidden;
   border: 1px solid #332E27;
   border-radius: 4px;
   background: #17140F;
@@ -57,11 +61,17 @@
   white-space: nowrap;
 }
 
-/* Analyzed directive after the label (Task 54, e. g. `.tran 0 10m`). */
+/* Analyzed directive after the label (Task 54, e. g. `.tran 0 10m`).
+   The shrinkable item of the row (user follow-up 2026-12-13): an
+   over-long directive truncates with an ellipsis instead of pushing
+   the row into a horizontal scrollbar. */
 .taskbar-analysis {
   font-family: ui-monospace, Consolas, monospace;
   color: #A29888;
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .taskbar-status {
